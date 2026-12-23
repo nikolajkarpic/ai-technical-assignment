@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Chat } from "@/components/chat";
-import { brandsOf, Picker } from "@/components/picker";
+import { Picker } from "@/components/picker";
+import { ReportPanel } from "@/components/report-panel";
+import { Sidebar, useLists } from "@/components/sidebar";
+import { TopBar } from "@/components/top-bar";
 import { Button } from "@/components/ui/button";
 import {
   ApiError,
@@ -11,6 +14,7 @@ import {
   newChat,
   openChat,
   readSaved,
+  reason,
   status,
   writeSaved,
   type Executive,
@@ -22,9 +26,6 @@ import {
 const SETUP_POLL_MS = 2000;
 
 type OpenChat = { key: number; chatId: number; messages: Message[]; run: RunRef | null };
-
-const reason = (error: unknown) =>
-  error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
 
 async function findChat(executive: string, chatId: number) {
   try {
@@ -55,6 +56,14 @@ export default function Page() {
   const [setup, setSetup] = useState<Status | null>(null);
   const latest = useRef(0); // only the answer of the last thing opened counts
   const started = useRef(false);
+  const [version, setVersion] = useState(0); // of the lists
+  const [reportId, setReportId] = useState<number | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false); // small screens only
+  const lists = useLists(executive?.id, version);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const returnTo = useRef<number | null>(null); // the report whose entry gets the focus back
+  const reload = () => setVersion((version) => version + 1);
 
   async function open(next: Executive, chatId: number | null) {
     const mine = ++latest.current;
@@ -93,6 +102,39 @@ export default function Page() {
     start();
   }, []);
 
+  function closeReport(moveFocus = true) {
+    returnTo.current = moveFocus ? reportId : null;
+    setReportId(null);
+  }
+
+  useEffect(() => {
+    const id = returnTo.current;
+    if (reportId !== null || id === null) return;
+    returnTo.current = null;
+    const entry = document.getElementById(`report-${id}`);
+    entry?.focus();
+    // Deleted, or hidden on a small screen.
+    if (!entry || document.activeElement !== entry) document.getElementById("question")?.focus();
+  }, [reportId]);
+
+  // Deleted reports close.
+  const gone = reportId !== null && lists.reports.items?.every((report) => report.report_id !== reportId);
+  useEffect(() => {
+    if (gone) closeReport(!!panel.current?.contains(document.activeElement));
+  }, [gone]);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    document.getElementById("sidebar")?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      setSidebarOpen(false);
+      toggle.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [sidebarOpen]);
+
   useEffect(() => {
     setSetup(null);
     if (!executive) return;
@@ -120,20 +162,28 @@ export default function Page() {
     return <Picker executives={executives} error={listError} onRetry={start} onPick={(picked) => open(picked, null)} />;
   }
 
+  function goToChat(next: Executive, chatId: number | null) {
+    setSidebarOpen(false);
+    // Where the report covers the chat, it has to make way.
+    if (window.matchMedia("(max-width: 1023px)").matches) closeReport(false);
+    open(next, chatId);
+  }
+
   const notices = setup ? [...setup.problems, ...setup.warnings] : [];
   return (
     <div className="flex h-dvh flex-col">
-      {/* T014: the executive menu replaces the name here. */}
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3">
-        <h1 className="mr-auto text-lg font-semibold">Retail data assistant</h1>
-        <p className="text-sm">
-          <span className="font-medium">{executive.name}</span>
-          <span className="text-muted-foreground"> ({brandsOf(executive)})</span>
-        </p>
-        <Button variant="outline" onClick={() => open(executive, null)}>
-          New chat
-        </Button>
-      </header>
+      <TopBar
+        executives={executives!}
+        executive={executive}
+        onSwitch={(next) => {
+          closeReport(false);
+          goToChat(next, null);
+        }}
+        onNewChat={() => goToChat(executive, null)}
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)}
+        toggleRef={toggle}
+      />
       {notices.length > 0 && (
         <div role="status" className="border-b bg-muted px-4 py-2 text-sm">
           {notices.map((notice) => (
@@ -141,9 +191,29 @@ export default function Page() {
           ))}
         </div>
       )}
-      <div className="flex min-h-0 flex-1">
-        {/* T018: the sidebar goes here. */}
-        <main className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1">
+        <Sidebar
+          {...lists}
+          chatId={chat?.chatId ?? null}
+          reportId={reportId}
+          className={sidebarOpen ? "flex max-md:absolute max-md:inset-0 max-md:z-20" : "hidden"}
+          onNewChat={() => goToChat(executive, null)}
+          onOpenChat={(chatId) => {
+            // Opening it again would cancel a deletion list that waits there.
+            if (chatId !== chat?.chatId) return goToChat(executive, chatId);
+            setSidebarOpen(false);
+            if (sidebarOpen) toggle.current?.focus();
+          }}
+          onOpenReport={(id) => {
+            setSidebarOpen(false);
+            setReportId(id);
+          }}
+          onRetry={reload}
+        />
+        {/* Covered parts are invisible, not removed: the chat keeps its state and its place. */}
+        <main
+          className={`flex min-w-0 flex-1 flex-col ${sidebarOpen ? "max-md:invisible" : ""} ${reportId !== null ? "max-lg:invisible" : ""}`}
+        >
           {chat ? (
             <Chat
               key={chat.key}
@@ -151,10 +221,12 @@ export default function Page() {
               chatId={chat.chatId}
               initialMessages={chat.messages}
               initialRun={chat.run}
+              chats={lists.chats.items}
               onChatId={(chatId) => {
                 writeSaved(executive.id, chatId);
                 setChat((current) => current && { ...current, chatId });
               }}
+              onResult={reload}
               onOpenChat={(chatId) => open(executive, chatId)}
             />
           ) : openError ? (
@@ -168,7 +240,14 @@ export default function Page() {
             </p>
           )}
         </main>
-        {/* T018: the report panel goes here. */}
+        {reportId !== null && (
+          <div
+            ref={panel}
+            className={`min-h-0 max-lg:absolute max-lg:inset-0 max-lg:z-10 lg:w-md lg:shrink-0 lg:border-l xl:w-lg ${sidebarOpen ? "max-md:invisible" : ""}`}
+          >
+            <ReportPanel executive={executive.id} reportId={reportId} onClose={() => closeReport()} />
+          </div>
+        )}
       </div>
     </div>
   );

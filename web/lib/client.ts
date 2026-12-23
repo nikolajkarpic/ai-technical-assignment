@@ -54,6 +54,8 @@ export class ApiError extends Error {
   }
 }
 
+export const reason = (error: unknown) => (error instanceof ApiError ? error.message : WENT_WRONG);
+
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   let response: Response | undefined;
   let data: any;

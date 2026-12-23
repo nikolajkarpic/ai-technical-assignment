@@ -1,15 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { DeletionCard } from "@/components/deletion-card";
 import { ResultMessage, StoredMessage, UserMessage } from "@/components/message";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  answerDeletion,
   ApiError,
   followRun,
+  reason,
   send as sendMessage,
   status,
   stop,
+  type ChatInfo,
   type Executive,
   type Message,
   type RunRef,
@@ -20,9 +24,21 @@ import {
 const MAX_CHARS = 2000;
 const COUNTER_FROM = MAX_CHARS - 200;
 const STATUS_POLL_MS = 3000;
-const DELETION_TEXT = "Deleting is not available here yet. Nothing was deleted.";
+// The API cancels a waiting list when a message is sent. These are its words (CANCELLED_TEXT).
+const CANCELLED: TurnResult = {
+  status: "ok",
+  reply: null,
+  pending_deletion: null,
+  message: "Cancelled. Nothing was deleted.",
+  code: null,
+  saved_report_id: null,
+};
 
-type Item = { message: Message } | { user: { text: string; hidden: boolean } } | { result: TurnResult };
+/** `tries`: how often the same list came back, so that its card starts afresh. */
+type Item =
+  | { message: Message }
+  | { user: { text: string; hidden: boolean } }
+  | { result: TurnResult; tries?: number };
 /** The message being answered. Not masked yet: it is still the text as typed, shown as pending. */
 type Mine = { text: string; hidden: boolean; masked: boolean };
 
@@ -36,11 +52,11 @@ function examples({ all_brands, brands }: Executive): string[] {
   ];
 }
 
-const reason = (error: unknown) =>
-  error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
-
 function announcementOf({ status, reply, message, pending_deletion }: TurnResult): string {
-  if (pending_deletion) return DELETION_TEXT;
+  if (pending_deletion) {
+    const count = pending_deletion.reports.length;
+    return `Nothing is deleted yet. Confirm or cancel the deletion of ${count} ${count === 1 ? "report" : "reports"}.`;
+  }
   if (status === "stopped") return "Stopped";
   const text = (reply?.text ?? message ?? "").replace(/[#*`|>]+|-{2,}/g, " ").replace(/\s+/g, " ");
   return text.length > 150 ? `${text.slice(0, 150)}...` : text;
@@ -51,12 +67,14 @@ type Props = {
   chatId: number;
   initialMessages: Message[];
   initialRun: RunRef | null; // the executive's running question, of this chat or of another
+  chats: ChatInfo[] | null; // for the title of a busy chat
   onChatId: (chatId: number) => void;
+  onResult: () => void; // chats and reports may have changed
   onOpenChat: (chatId: number) => void;
 };
 
 /** Give it a new `key` for another chat or executive, so that nothing of the old one can show up. */
-export function Chat({ executive, chatId, initialMessages, initialRun, onChatId, onOpenChat }: Props) {
+export function Chat({ executive, chatId, initialMessages, initialRun, chats, onChatId, onResult, onOpenChat }: Props) {
   const own = initialRun?.chat_id === chatId;
   const [log, setLog] = useState<{ items: Item[]; mine: Mine | null }>(() => ({
     items: initialMessages.map((message) => ({ message })),
@@ -66,6 +84,7 @@ export function Chat({ executive, chatId, initialMessages, initialRun, onChatId,
   const [elsewhere, setElsewhere] = useState(own ? null : initialRun);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [answering, setAnswering] = useState(false); // a deletion list
   const [steps, setSteps] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -77,10 +96,12 @@ export function Chat({ executive, chatId, initialMessages, initialRun, onChatId,
   const posting = useRef(false); // `sending` updates too late to stop a double press
   const typed = useRef(""); // to put back into the box if the message did not get through
   const masked = useRef(false);
+  const alive = useRef(true); // an answer that arrives after another chat or executive was opened changes nothing
 
   const { items, mine } = log;
   const running = sending || runId !== null;
-  const blocked = running || elsewhere !== null;
+  const blocked = running || answering || elsewhere !== null;
+  const busyTitle = chats?.find((chat) => chat.chat_id === elsewhere?.chat_id)?.title;
   const text = draft.trim();
   const length = [...text].length; // characters as Python counts them
   const tooLong = length > MAX_CHARS;
@@ -91,6 +112,13 @@ export function Chat({ executive, chatId, initialMessages, initialRun, onChatId,
     setStopping(false);
     setSteps([]);
   };
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!runId) return;
@@ -111,6 +139,7 @@ export function Chat({ executive, chatId, initialMessages, initialRun, onChatId,
         }));
         setAnnouncement(announcementOf(result));
         finishRun();
+        onResult();
       },
       onLost: (message) => {
         setError(message);
@@ -132,6 +161,7 @@ export function Chat({ executive, chatId, initialMessages, initialRun, onChatId,
         if (gone || run?.run_id === elsewhere.run_id) return;
         setElsewhere(run);
         setStopping(false);
+        onResult();
       } catch {
         // Asked again at the next tick.
       }
@@ -162,8 +192,15 @@ export function Chat({ executive, chatId, initialMessages, initialRun, onChatId,
     setLog((log) => ({ ...log, mine: { text: value, hidden: false, masked: false } }));
     try {
       const run = await sendMessage(executive.id, chatId, value);
+      if (!alive.current) return;
       onChatId(run.chat_id);
       setRunId(run.run_id);
+      setLog((log) => ({
+        ...log,
+        items: log.items.map((item) =>
+          "result" in item && item.result.pending_deletion ? { result: CANCELLED } : item,
+        ),
+      }));
     } catch (failure) {
       restore();
       setLog((log) => ({ ...log, mine: null }));
@@ -176,6 +213,32 @@ export function Chat({ executive, chatId, initialMessages, initialRun, onChatId,
     } finally {
       posting.current = false;
       setSending(false);
+    }
+  }
+
+  /** Returns why the answer did not get through, or null. */
+  async function decide(index: number, requestId: number, answer: string) {
+    box.current?.focus(); // the buttons are disabled now and would lose the focus
+    atBottom.current = true;
+    setAnswering(true);
+    setAnnouncement("");
+    try {
+      const result = await answerDeletion(executive.id, requestId, answer);
+      setLog((log) => ({
+        ...log,
+        items: log.items.map((item, i) =>
+          i === index && "result" in item
+            ? { result, tries: result.pending_deletion ? (item.tries ?? 0) + 1 : 0 }
+            : item,
+        ),
+      }));
+      setAnnouncement(announcementOf(result));
+      return null;
+    } catch (failure) {
+      return reason(failure);
+    } finally {
+      setAnswering(false);
+      onResult(); // also after a failure: the answer may have arrived and only the reply got lost
     }
   }
 
@@ -229,10 +292,13 @@ export function Chat({ executive, chatId, initialMessages, initialRun, onChatId,
             ) : "user" in item ? (
               <UserMessage key={index} {...item.user} />
             ) : item.result.pending_deletion ? (
-              // T015: the deletion card goes here.
-              <p key={index} className="rounded-lg border bg-card px-4 py-3">
-                {DELETION_TEXT}
-              </p>
+              <DeletionCard
+                key={`${index}/${item.tries ?? 0}`}
+                pending={item.result.pending_deletion}
+                again={!!item.tries}
+                disabled={blocked || index !== items.length - 1}
+                onAnswer={(answer) => decide(index, item.result.pending_deletion!.request_id, answer)}
+              />
             ) : (
               <ResultMessage
                 key={index}
@@ -286,7 +352,10 @@ export function Chat({ executive, chatId, initialMessages, initialRun, onChatId,
           )}
           {elsewhere && (
             <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
-              <p>A question is still running in another chat. You can ask when it is done.</p>
+              <p>
+                A question is still running in {busyTitle ? `the chat "${busyTitle}"` : "another chat"}. You can ask
+                when it is done.
+              </p>
               <Button variant="outline" size="sm" onClick={() => onOpenChat(elsewhere.chat_id)}>
                 Open that chat
               </Button>
@@ -304,6 +373,7 @@ export function Chat({ executive, chatId, initialMessages, initialRun, onChatId,
           >
             <Textarea
               ref={box}
+              id="question"
               autoFocus
               rows={1}
               aria-label="Your question"

@@ -1,23 +1,6 @@
 // User story 1: ask questions in the browser. The scripted models of tests/fake_api.py answer by keyword.
-import { expect, test, type Page } from "@playwright/test";
-
-const box = (page: Page) => page.getByRole("textbox", { name: "Your question" });
-const send = (page: Page) => page.getByRole("button", { name: "Send" });
-const stop = (page: Page) => page.getByRole("button", { name: "Stop", exact: true });
-const progress = (page: Page) => page.getByRole("list", { name: "Progress" });
-const said = (page: Page) => page.getByRole("article").filter({ hasText: "You:" });
-const answers = (page: Page) => page.getByRole("article").filter({ hasText: "Assistant:" });
-
-async function choose(page: Page, name = "CEO") {
-  await page.goto("/");
-  await page.getByRole("button", { name: new RegExp(`^${name}`) }).click();
-  await expect(box(page)).toBeVisible();
-}
-
-async function ask(page: Page, text: string) {
-  await box(page).fill(text);
-  await box(page).press("Enter");
-}
+import { expect, test } from "@playwright/test";
+import { answers, ask, box, choose, progress, said, send, stop } from "./helpers";
 
 test("the first visit asks who you are", async ({ page }) => {
   await page.goto("/");
