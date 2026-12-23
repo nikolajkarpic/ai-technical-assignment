@@ -104,3 +104,4 @@ Demo executives (made up, approach confirmed by the client), defined by brand in
 
 Spec Kit: `/speckit-specify` → `/speckit-plan` → `/speckit-tasks` → `/speckit-implement`.
 The grill, triage, dispatch and review hooks run automatically.
+Pull requests follow `.github/pull_request_template.md` and are merged into `main` with a merge commit after CI passes.
