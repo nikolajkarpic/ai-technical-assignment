@@ -19,7 +19,8 @@ test("Cancel, a reload and a new message delete nothing", async ({ page }) => {
   const title = await makeReport(page);
 
   await askToDelete(page);
-  await expect(card(page).getByRole("listitem").filter({ hasText: title })).toBeVisible();
+  const entry = card(page).getByRole("listitem").filter({ hasText: title });
+  await expect(entry).toContainText(/\d:\d\d/); // when it was saved: versions of a report share its title
   await cancel(page).click();
   await expect(answers(page).last()).toContainText(CANCELLED);
   await expect(card(page)).toBeHidden();

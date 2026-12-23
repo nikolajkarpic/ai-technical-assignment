@@ -48,7 +48,7 @@ test("the file named in .env is used, relative to the repository root as in the 
   }
 });
 
-test("a # inside a value of .env is kept, as in the API", () => {
+test("a # and a ${NAME} inside a value of .env are read as in the API", () => {
   const root = mkdtempSync(path.join(tmpdir(), "root-"));
   mkdirSync(path.join(root, "web"));
   writeFileSync(path.join(root, "a#b.toml"), "[executives.d]\nall_brands = true");
@@ -56,8 +56,9 @@ test("a # inside a value of .env is kept, as in the API", () => {
   process.chdir(path.join(root, "web"));
   try {
     delete process.env.EXECUTIVES_PATH;
-    for (const value of ["a#b.toml", "a#b.toml # a note", '"a#b.toml" # a note', "'a#b.toml'"]) {
-      writeFileSync(path.join(root, ".env"), `EXECUTIVES_PATH=\nEXECUTIVES_PATH=${value}\r\nOTHER=1\n`);
+    const values = ["a#b.toml", "a#b.toml # a note", '"a#b.toml" # a note', "'a#b.toml'", "${FOLDER}/a#b.toml"];
+    for (const value of values) {
+      writeFileSync(path.join(root, ".env"), `FOLDER=${root}\nEXECUTIVES_PATH=\nEXECUTIVES_PATH=${value}\r\nOTHER=1\n`);
       assert.equal(listExecutives()[0]?.id, "d", value);
     }
   } finally {

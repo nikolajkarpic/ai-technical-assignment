@@ -40,6 +40,8 @@ export type RunResult = { chat_id: number; result: TurnResult };
 const UNREACHABLE = "The assistant cannot be reached. Check that it is running, then try again.";
 const WENT_WRONG = "Something went wrong. Please try again.";
 const LOST = "The question was lost. You can ask it again.";
+// The run does not need the page: it goes on, and its answer is stored.
+const DISCONNECTED = "The connection was lost. Your question may still be running: reload the page before you ask again.";
 const LOST_AFTER_MS = 10_000;
 
 export class ApiError extends Error {
@@ -117,13 +119,13 @@ export function followRun(executive: string, runId: string, handlers: RunHandler
     clearTimeout(timer);
     source.close();
   };
-  const lose = () => {
+  const lose = (message: string) => {
     if (closed) return;
     close();
-    handlers.onLost(LOST);
+    handlers.onLost(message);
   };
   const waitForConnection = () => {
-    timer ??= setTimeout(lose, LOST_AFTER_MS);
+    timer ??= setTimeout(() => lose(DISCONNECTED), LOST_AFTER_MS);
   };
   const on = <T>(event: string, handle: (data: T) => void) =>
     source.addEventListener(event, (e) => {
@@ -137,7 +139,7 @@ export function followRun(executive: string, runId: string, handlers: RunHandler
     if (!closed) handlers.onStart();
   };
   // CLOSED means an HTTP error, after which EventSource gives up. Otherwise it reconnects by itself.
-  source.onerror = () => (source.readyState === EventSource.CLOSED ? lose() : waitForConnection());
+  source.onerror = () => (source.readyState === EventSource.CLOSED ? lose(LOST) : waitForConnection());
   on("message", handlers.onMessage);
   on("progress", handlers.onProgress);
   on<RunResult>("result", (data) => {

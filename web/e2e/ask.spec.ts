@@ -126,3 +126,13 @@ test("a text that is too long cannot be sent", async ({ page }) => {
   await box(page).fill("a".repeat(2000));
   await expect(send(page)).toBeEnabled();
 });
+
+test("a lost connection does not claim that the question is lost", async ({ page }) => {
+  await page.route("**/runs/*/events", (route) => route.abort());
+  await choose(page);
+  await ask(page, "Still there?");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("may still be running", { timeout: 15_000 });
+  await expect(box(page)).toHaveValue("Still there?");
+  await page.reload();
+  await expect(answers(page)).toContainText("You asked: Still there?");
+});

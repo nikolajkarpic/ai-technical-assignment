@@ -15,9 +15,9 @@ from assistant.safety.phrases import Key, Phrases, Span, brand_phrases, default_
 
 BRANDS_PATH = Path(__file__).with_name("brands.txt")
 
-_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")  # a backslash before punctuation is not shown
+# What Markdown does not show: a backslash before punctuation, and the marks for bold, code and strikethrough.
+_MARKUP = re.compile(r"\\([!-/:-@\[-`{-~])|[*`]+|~~")
 _PLACEHOLDER = re.compile(r"\[(NAME|EMAIL|PHONE|ADDRESS|LOCATION)(?:_(\d{1,6}))?\]")
-_INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u00ad"))
 
 
 def mask_patterns(text: str) -> str:
@@ -59,7 +59,8 @@ class Masker:
     def find_private(self, text: str) -> list[str]:
         """The kinds of private data in an answer, such as "email", never the values."""
         text = _clean(text)
-        text += "\n\n" + _ESCAPE.sub(r"\1", text) if "\\" in text else ""  # also as Markdown shows it: a\@b.com
+        if (shown := _MARKUP.sub(r"\1", text)) != text:  # also as Markdown shows it: a\@b.com, a@**b.com**
+            text += "\n\n" + shown
         kinds = {kind for kind, find in FINDERS if any(True for _ in find(text))}
         for _, words in self._find_known(text):
             if words not in self._public:
@@ -98,7 +99,8 @@ class Masker:
 
 
 def _clean(text: str) -> str:
-    return unicodedata.normalize("NFC", text).translate(_INVISIBLE)
+    """Without invisible format characters, such as a zero-width space, which would split a name or an email."""
+    return "".join(c for c in unicodedata.normalize("NFC", text) if unicodedata.category(c) != "Cf")
 
 
 def _placeholder_spans(text: str) -> list[Span]:

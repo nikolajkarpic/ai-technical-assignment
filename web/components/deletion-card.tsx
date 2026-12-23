@@ -64,6 +64,11 @@ export function DeletionCard({ pending, again, disabled, onAnswer }: Props) {
         {reports.map((report) => (
           <li key={report.report_id} className="px-3 py-1.5 [overflow-wrap:anywhere]">
             {report.title}
+            {/* Versions of a report share its title. */}
+            <span className="block text-xs text-muted-foreground">
+              {new Date(report.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+              {report.incomplete && " · Incomplete"}
+            </span>
           </li>
         ))}
       </ul>

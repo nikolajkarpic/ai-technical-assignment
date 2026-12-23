@@ -21,7 +21,7 @@ reached, it answers 502 with a plain message.
 | Sidebar | New chat, chats, reports. Empty lists say so. Loaded again after each `result` and deletion |
 | Chat | Messages, progress steps, Stop button, example questions in a new chat |
 | Report panel | Title, date, "incomplete" mark, text, Copy, Close |
-| Deletion card | Number, titles, "permanent", number field above 10 reports, Confirm, Cancel |
+| Deletion card | Number, titles with dates, "permanent", number field above 10 reports, Confirm, Cancel |
 
 | `TurnResult` | Shown as |
 |---|---|

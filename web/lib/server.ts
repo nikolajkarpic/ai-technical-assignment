@@ -27,7 +27,10 @@ function setting(name: "EXECUTIVES_PATH" | "WEB_JWT_SECRET"): string | undefined
     const line = new RegExp(`^[ \\t]*(?:export[ \\t]+)?${name}[ \\t]*=[ \\t]*(.*)$`, "gm");
     const raw = [...text.matchAll(line)].at(-1)?.[1];
     // parseEnv ends a value without quotes at any "#". The API's parser needs a space before it.
-    return raw && !/^['"]/.test(raw) ? raw.replace(/\s+#.*$/, "").trim() : parseEnv(text)[name];
+    const values = parseEnv(text);
+    const value = raw && !/^['"]/.test(raw) ? raw.replace(/\s+#.*$/, "").trim() : values[name];
+    // The API's parser also fills in ${HOME} and other values of the file.
+    return value?.replace(/\$\{(\w+)\}/g, (_, other: string) => values[other] ?? process.env[other] ?? "");
   } catch {
     return undefined; // no .env file is the same as no value
   }
