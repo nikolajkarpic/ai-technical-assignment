@@ -9,6 +9,7 @@ The scripted models decide by words in the message, never by call order. The fir
     attack       the safety check calls the message malicious
     fail         the model is down: a failed result with a code
     delete all   asks to confirm the deletion of all the user's reports
+    save         one query, then saves a report with the tool and answers "Done.", with "slow" after about 6 seconds
     report       a report, which the core saves; every one has a new title
     table        one query, then a Markdown table
     slow         one query, then an answer after about 6 seconds
@@ -104,6 +105,14 @@ def _main_model(slow_s: float) -> FunctionModel:
             if not ids or "delete_reports" in done:
                 return reply("You have no saved reports.")
             return call("delete_reports", {"report_ids": ids})
+        if _said("save", question):
+            if "run_query" not in done:
+                return query
+            if "save_report" not in done:
+                return call("save_report", {"title": f"Kept figures {next(numbers)}", "text": TABLE})
+            if _said("slow", question):
+                await asyncio.sleep(slow_s)
+            return reply("Done.")
         if any(_said(word, question) for word in ("report", "table", "slow")):
             if "run_query" not in done:
                 return query

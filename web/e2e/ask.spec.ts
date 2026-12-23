@@ -58,6 +58,21 @@ test("Stop ends a question without an answer", async ({ page }) => {
   await expect(answers(page).last()).toContainText("You asked: And now?");
 });
 
+test("a report saved with an answer or before a stop is mentioned", async ({ page }) => {
+  await choose(page);
+  await ask(page, "Save the figures");
+  await expect(answers(page).last()).toContainText("Done.");
+  await expect(answers(page).last()).toContainText("Saved to your reports");
+
+  const kept = async () => (await (await page.request.get("/api/agent/ceo/reports")).json()).length;
+  const before = await kept();
+  await ask(page, "Save the slow figures");
+  await expect.poll(kept).toBe(before + 1);
+  await stop(page).click();
+  await expect(answers(page).last()).toContainText("Stopped");
+  await expect(answers(page).last()).toContainText("Saved to your reports");
+});
+
 test("a running question survives a reload", async ({ page }) => {
   await choose(page);
   await ask(page, "Another slow one");

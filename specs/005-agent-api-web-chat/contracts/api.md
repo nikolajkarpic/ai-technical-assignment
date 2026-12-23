@@ -47,6 +47,7 @@ A failed, refused or blocked question is not an HTTP error. It arrives as a `res
 - `POST /chats/{chat_id}/open` also cancels a list that waits in that chat, so it is not for refreshing.
 - The API contains no safety rule. It verifies the token and calls `assistant/service.py`.
 - Closing a stream does not stop the run. Only `stop` does.
-- When a run ends with a deletion list and nobody follows it, the API cancels the list, and the `result` says
-  so. A repeated stream offers a list only while it is still waiting.
+- When a run ends with a deletion list and no stream has sent it within 10 seconds, the API cancels the list, and
+  the `result` says so. The page may connect only after a short run has ended. A repeated stream offers a
+  list only while it is still waiting.
 - When the API shuts down, running questions are stopped and recorded as stopped.

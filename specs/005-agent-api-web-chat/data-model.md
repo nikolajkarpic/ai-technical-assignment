@@ -19,7 +19,7 @@ Anything missing, changed, expired or without access gives 401 and no data.
 | Object | Fields |
 |---|---|
 | `UserState`, one per executive | `session` (from the core), `run` (the last one, or none) |
-| `Run` | `run_id` (random), `session` (it holds the chat number, and stays the same if the user opens another chat), `events` (list), `task`, `followers` (open streams) |
+| `Run` | `run_id` (random), `session` (it holds the chat number, and stays the same if the user opens another chat), `events` (list), `task`, `followers` (open streams), `shown` (a stream has sent the result) |
 
 Rules:
 
@@ -47,7 +47,7 @@ stateDiagram-v2
     running --> done: answer, partial answer, failure or refusal
     running --> stopped: stop
     running --> waiting: deletion list ready, page is following
-    running --> cancelled: deletion list ready, nobody is following
+    running --> cancelled: deletion list ready, nobody follows within 10 seconds
     waiting --> deleted: valid confirmation
     waiting --> cancelled: cancel, new message, chat opened
     done --> [*]

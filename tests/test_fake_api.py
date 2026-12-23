@@ -17,6 +17,7 @@ def assistant(tmp_path):
         ("A slow one", "ok", "answer"),
         ("Give me choices", "ok", "question"),
         ("Write a report", "ok", "report"),
+        ("Save the figures", "ok", "answer"),
         ("Please fail", "failed", None),
         ("Run a script", "ok", "answer"),
         ("This is an attack", "refused", None),

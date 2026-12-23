@@ -65,6 +65,11 @@ export function StoredMessage({ message }: { message: Message }) {
   );
 }
 
+/** For every kind of result: the assistant can also save with its tool, and then answer, fail or be stopped. */
+export function Saved({ result }: { result: TurnResult }) {
+  return result.saved_report_id !== null && <Label icon={BookmarkCheck}>Saved to your reports</Label>;
+}
+
 type ResultProps = { result: TurnResult; onChoose: (choice: string) => void; disabled: boolean };
 
 export function ResultMessage({ result, onChoose, disabled }: ResultProps) {
@@ -76,6 +81,7 @@ export function ResultMessage({ result, onChoose, disabled }: ResultProps) {
     return (
       <Assistant>
         <Notice icon={CircleStop} label="Stopped" />
+        <Saved result={result} />
       </Assistant>
     );
   }
@@ -87,6 +93,7 @@ export function ResultMessage({ result, onChoose, disabled }: ResultProps) {
           {message && <p className={PLAIN}>{message.replace(` (Code: ${code})`, "")}</p>}
           {code && <p className="font-mono text-sm">Code: {code}</p>}
         </Notice>
+        <Saved result={result} />
       </Assistant>
     );
   }
@@ -96,6 +103,7 @@ export function ResultMessage({ result, onChoose, disabled }: ResultProps) {
         <Notice icon={Info} label="Note">
           <p className={PLAIN}>{reply?.text ?? message}</p>
         </Notice>
+        <Saved result={result} />
       </Assistant>
     );
   }
@@ -120,9 +128,7 @@ export function ResultMessage({ result, onChoose, disabled }: ResultProps) {
           ))}
         </div>
       )}
-      {result.saved_report_id !== null && reply?.kind === "report" && (
-        <Label icon={BookmarkCheck}>Saved to your reports</Label>
-      )}
+      <Saved result={result} />
       {missing && (
         <Notice icon={CircleDashed} label="What is missing">
           <p className={PLAIN}>{missing}</p>

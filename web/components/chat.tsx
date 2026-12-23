@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { DeletionCard } from "@/components/deletion-card";
-import { ResultMessage, StoredMessage, UserMessage } from "@/components/message";
+import { ResultMessage, Saved, StoredMessage, UserMessage } from "@/components/message";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -292,13 +292,15 @@ export function Chat({ executive, chatId, initialMessages, initialRun, chats, on
             ) : "user" in item ? (
               <UserMessage key={index} {...item.user} />
             ) : item.result.pending_deletion ? (
-              <DeletionCard
-                key={`${index}/${item.tries ?? 0}`}
-                pending={item.result.pending_deletion}
-                again={!!item.tries}
-                disabled={blocked || index !== items.length - 1}
-                onAnswer={(answer) => decide(index, item.result.pending_deletion!.request_id, answer)}
-              />
+              <div key={`${index}/${item.tries ?? 0}`} className="space-y-3">
+                <DeletionCard
+                  pending={item.result.pending_deletion}
+                  again={!!item.tries}
+                  disabled={blocked || index !== items.length - 1}
+                  onAnswer={(answer) => decide(index, item.result.pending_deletion!.request_id, answer)}
+                />
+                <Saved result={item.result} />
+              </div>
             ) : (
               <ResultMessage
                 key={index}

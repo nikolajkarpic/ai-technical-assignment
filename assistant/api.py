@@ -50,6 +50,7 @@ HOST, PORT = "127.0.0.1", 8000
 MAX_BODY_BYTES = 64 * 1024
 _STREAMS_S = 2  # open event streams would otherwise hold up the shutdown for as long as a page is open
 _STOP_S = 5  # for stopped questions to be recorded
+_UNSEEN_S = 10  # for a page to connect, or to connect again, before a deletion list that nobody saw is cancelled
 
 SETUP_FAILED_TEXT = "The setup could not be checked. Restart the assistant to try again."
 NOT_READABLE_TEXT = "Your chats and reports cannot be reached right now. Please try again in a minute."
@@ -77,6 +78,7 @@ class Run:
     task: asyncio.Task | None = None  # set as soon as the run exists
     events: list[ServerSentEvent] = field(default_factory=list)  # `result` comes once and last
     followers: int = 0  # open streams
+    shown: bool = False  # a stream has sent `result`
     changed: asyncio.Event = field(default_factory=asyncio.Event)  # a new one after each event
 
     def add(self, name: str, **data: Any) -> None:
@@ -106,8 +108,14 @@ class Run:
         finally:
             # No await from here on: whoever sees the result can ask the next question.
             self.add("result", chat_id=self.session.chat_id, result=result)
-            if not self.followers:  # nobody saw the deletion list, if there is one
-                assistant.stop(self.session)
+            waiting = self.session._waiting
+            if waiting is not None and not self.followers:  # the run can end before its page has connected
+                asyncio.get_running_loop().call_later(_UNSEEN_S, self._cancel_unseen, assistant, waiting)
+
+    def _cancel_unseen(self, assistant: Assistant, waiting: Any) -> None:
+        # Only this list: `stop` would otherwise end a newer question of the same session.
+        if not self.shown and self.session._waiting is waiting:
+            assistant.stop(self.session)
 
 
 class UserState:
@@ -283,6 +291,7 @@ async def events(run: Annotated[Run, Depends(_followed_run)]) -> AsyncIterator[S
             await run.changed.wait()
         run.close_list(TurnResult(status="ok", message=CANCELLED_TEXT))
         event = run.events[number]
+        run.shown = run.shown or event.event == "result"
         yield event
         if event.event == "result":
             return

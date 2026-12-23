@@ -26,12 +26,13 @@ reached, it answers 502 with a plain message.
 | `TurnResult` | Shown as |
 |---|---|
 | `answer` | Formatted text |
-| `report` | Formatted text with title, and "Saved to your reports" if it was saved |
+| `report` | Formatted text with title |
 | `question` | Text with a button for each choice |
 | `declined`, `refused` | Neutral notice |
 | `partial`, or `missing` is set | The answer and a "What is missing" box |
 | `failed` | Notice with the short code |
 | `stopped` | "Stopped" |
+| Any, if `saved_report_id` is set | Also "Saved to your reports" |
 
 - Progress uses a polite live region. When a result arrives, only its start is announced, not a whole report.
 - After sending, focus stays in the message box. When a deletion card appears, focus moves to the card, not to

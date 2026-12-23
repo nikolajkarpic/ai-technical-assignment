@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from assistant import api
 from assistant.service import CANCELLED_TEXT, NOT_WAITING_TEXT
 from tests.test_api import assert_plain, serve
 from tests.test_api_runs import Hold, _limit, ask, follow, new_chat  # noqa: F401  (`_limit` is a fixture)
@@ -123,7 +124,39 @@ async def test_old_unknown_and_foreign_requests(waiting, signed, diesel):
         assert (await page.answer("yes"))["message"] == "Deleted 2 reports."
 
 
-async def test_nobody_follows_when_the_list_is_ready(make, signed, ceo):
+async def test_a_page_that_connects_after_the_end_gets_the_list(make, signed, ceo, monkeypatch):
+    monkeypatch.setattr(api, "_UNSEEN_S", 0.2)
+    assistant, me = make(DELETE), signed(ceo)
+    add(assistant, "Client X")
+    async with serve(assistant) as (app, client):
+        page = Page(assistant, app, client, me)
+        page.chat_id = await new_chat(client, me)
+        page.run_id = await ask(client, me, page.chat_id, ASK)
+        await app.state.users["ceo"].run.task
+        page.request = (await page.result())["pending_deletion"]
+        await asyncio.sleep(0.3)
+        assert (await page.answer("yes"))["message"] == "Deleted 1 report." and left(assistant) == []
+
+
+async def test_an_unseen_list_does_not_stop_the_next_question(make, signed, ceo, monkeypatch):
+    monkeypatch.setattr(api, "_UNSEEN_S", 0.2)
+    assistant, me = make(DELETE, HELLO), signed(ceo)
+    add(assistant, "Client X")
+    async with serve(assistant) as (app, client):
+        page = Page(assistant, app, client, me)
+        page.chat_id = await new_chat(client, me)
+        await ask(client, me, page.chat_id, ASK)
+        await app.state.users["ceo"].run.task
+        hold = Hold(assistant)
+        page.run_id = await ask(client, me, page.chat_id, "Hi")
+        await hold.reached.wait()
+        await asyncio.sleep(0.3)
+        hold.go.set()
+        assert (await page.result())["reply"]["text"] == HELLO["text"] and len(left(assistant)) == 1
+
+
+async def test_nobody_follows_when_the_list_is_ready(make, signed, ceo, monkeypatch):
+    monkeypatch.setattr(api, "_UNSEEN_S", 0.05)
     assistant, me = make(DELETE), signed(ceo)
     report = add(assistant, "Client X")
     async with serve(assistant) as (app, client):
@@ -132,7 +165,9 @@ async def test_nobody_follows_when_the_list_is_ready(make, signed, ceo):
         page.run_id = await ask(client, me, page.chat_id, ASK)
         run = app.state.users["ceo"].run
         await run.task
-        assert run.session._waiting is None and page.texts()[-1] == CANCELLED_TEXT
+        while run.session._waiting:
+            await asyncio.sleep(0.01)
+        assert page.texts()[-1] == CANCELLED_TEXT
         result = await page.result()
         assert (result["status"], result["message"], result["pending_deletion"]) == ("ok", CANCELLED_TEXT, None)
         with assistant._store._connect() as conn:

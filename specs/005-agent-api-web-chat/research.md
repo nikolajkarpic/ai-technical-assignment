@@ -29,10 +29,11 @@
 |---|---|
 | Reload, another chat, switching back to this executive | Opening a chat always cancels it |
 | Another message | The core, in `send` |
-| List becomes ready while nobody follows the run | The API, when the run ends |
+| List becomes ready while nobody follows the run | The API, 10 seconds after the run ends |
 | Page closed and never opened again | Nothing deletes it. The next start or opened chat cancels it |
 
-A connection that drops at the very moment the list becomes ready also cancels it. That is the safe side.
+A connection that drops before the list arrives and does not come back within 10 seconds also cancels it. That is
+the safe side.
 
 ## R5. Signing and verifying
 
