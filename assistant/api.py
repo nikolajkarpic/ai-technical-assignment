@@ -7,18 +7,20 @@ loop, because the assistant is not thread-safe: use `async def` for every route 
 import asyncio
 import logging
 import os
+import secrets
 import sqlite3
 import sys
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
-from typing import Annotated
+from dataclasses import dataclass, field
+from typing import Annotated, Any
 
 import uvicorn
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 from starlette.routing import Route
@@ -27,8 +29,9 @@ from starlette.types import ASGIApp, Message, Receive, Send
 from assistant.cli import STORAGE_TEXT, WRONG_TEXT, _quiet_logging
 from assistant.config import Settings, load_settings
 from assistant.identity import IdentityError, SecretError, check_secret, verify_identity
-from assistant.models import Scope
-from assistant.service import Assistant, Session, Setup
+from assistant.models import FailureReason, Scope, TurnResult
+from assistant.service import BUSY_TEXT, FAILURE_TEXTS, STOPPED_TEXT, Assistant, Session, Setup
+from assistant.tracing.trace import CODE_ALPHABET
 
 logger = logging.getLogger("assistant.api")  # __name__ is "__main__" when run as a program
 
@@ -60,7 +63,30 @@ class Run:
 
     run_id: str
     session: Session  # not always the user's current one: a new chat does not stop the question
-    task: asyncio.Task
+    task: asyncio.Task | None = None  # set as soon as the run exists
+    events: list[ServerSentEvent] = field(default_factory=list)  # `result` comes once and last
+    followers: int = 0  # open streams
+    changed: asyncio.Event = field(default_factory=asyncio.Event)  # a new one after each event
+
+    def add(self, name: str, **data: Any) -> None:
+        self.events.append(ServerSentEvent(event=name, data=data))
+        self.changed.set()
+        self.changed = asyncio.Event()
+
+    async def answer(self, turn: Coroutine[Any, Any, TurnResult]) -> None:
+        """Gets the started `send` and not the text, which must not be kept once it is masked."""
+        result = TurnResult(status="stopped", message=STOPPED_TEXT)  # if the task is cancelled at shutdown
+        try:
+            result = await turn
+        except Exception as error:
+            code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
+            logger.error("A question failed: %s (Code: %s)", type(error).__name__, code)
+            text = f"{FAILURE_TEXTS[FailureReason.internal_error]} (Code: {code})"
+            result = TurnResult(status="failed", message=text, code=code)
+        finally:
+            # No await from here on: whoever sees the result can ask the next question.
+            # T016: cancel a deletion list here if `followers` is 0.
+            self.add("result", chat_id=self.session.chat_id, result=result)
 
 
 class UserState:
@@ -70,6 +96,33 @@ class UserState:
         self.assistant = assistant
         self.session = assistant.start_for(scope)
         self.run: Run | None = None
+
+    @property
+    def busy(self) -> bool:
+        return self.run is not None and not self.run.task.done()
+
+    def new_chat(self) -> None:
+        if not self.busy:  # while a question runs, no deletion is waiting
+            self.stop()
+        self.session = self.assistant.start_for(self.session.scope)
+
+    def ask(self, chat_id: int, text: str) -> bool:
+        """Start a run, only if not `busy`. False: no such chat, or not the user's."""
+        if chat_id != self.session.chat_id:
+            if (opened := self.assistant.open_chat(self.session, chat_id)) is None:
+                return False
+            self.session = opened[0]
+        if self.run is not None and self.run.session is not self.session:
+            self.assistant.stop(self.run.session)  # its deletion list may still wait
+        run = self.run = Run(secrets.token_hex(16), self.session)
+        turn = self.assistant.send(
+            run.session,
+            text,
+            lambda step: run.add("progress", text=step),
+            on_message=lambda masked, hidden: run.add("message", text=masked, hidden=hidden),
+        )
+        run.task = asyncio.create_task(run.answer(turn))
+        return True
 
     def stop(self) -> None:
         self.assistant.stop(self.session)
@@ -99,6 +152,24 @@ async def _current_user(
 CurrentUser = Annotated[UserState, Depends(_current_user)]
 
 
+async def _current_run(run_id: str, user: CurrentUser) -> Run:
+    if user.run is None or user.run.run_id != run_id:
+        raise HTTPException(404)
+    return user.run
+
+
+CurrentRun = Annotated[Run, Depends(_current_run)]
+
+
+async def _followed_run(run: CurrentRun) -> AsyncIterator[Run]:
+    """Counted here and not in the stream: this always ends with the request, a paused generator does not."""
+    run.followers += 1
+    try:
+        yield run
+    finally:
+        run.followers -= 1
+
+
 # Routes. `create_app` puts the identity check in front of all of them, also of those that do not use CurrentUser.
 
 router = APIRouter()
@@ -118,15 +189,62 @@ class Status(BaseModel):
 
 @router.get("/status")
 async def status(request: Request, user: CurrentUser) -> Status:
-    setup, run = request.app.state.setup, user.run
-    if run is not None and run.task.done():
-        run = None
+    setup, run = request.app.state.setup, user.run if user.busy else None
     return Status(
         checked=setup is not None,
         problems=setup.problems if setup else [],
         warnings=setup.warnings if setup else [],
         run=RunInfo(run_id=run.run_id, chat_id=run.session.chat_id) if run else None,
     )
+
+
+class NewChat(BaseModel):
+    chat_id: int
+
+
+@router.post("/chats")
+async def new_chat(user: CurrentUser) -> NewChat:
+    user.new_chat()
+    return NewChat(chat_id=user.session.chat_id)
+
+
+class Question(BaseModel):
+    text: str  # its length and content are checked by the core
+
+
+@router.post("/chats/{chat_id}/messages", status_code=202, response_model=RunInfo)
+async def ask(chat_id: int, question: Question, user: CurrentUser) -> RunInfo | JSONResponse:
+    # No await in here: of two requests at the same moment, the second one must see the run of the first.
+    if user.busy:
+        info = RunInfo(run_id=user.run.run_id, chat_id=user.run.session.chat_id)
+        return JSONResponse({"message": BUSY_TEXT, **info.model_dump()}, 409)
+    if not user.ask(chat_id, question.text):
+        raise HTTPException(404)
+    return RunInfo(run_id=user.run.run_id, chat_id=user.run.session.chat_id)
+
+
+@router.get("/runs/{run_id}/events", response_class=EventSourceResponse)
+async def events(run: Annotated[Run, Depends(_followed_run)]) -> AsyncIterator[ServerSentEvent]:
+    """All events from the first one on. Closing the stream does not stop the run."""
+    sent = 0
+    while True:
+        changed = run.changed
+        for event in run.events[sent:]:
+            yield event
+            if event.event == "result":
+                return
+            sent += 1
+        await changed.wait()
+
+
+class Stopped(BaseModel):
+    stopped: bool  # false: the answer was already there
+
+
+@router.post("/runs/{run_id}/stop")
+async def stop(run: CurrentRun, user: CurrentUser) -> Stopped:
+    # Without the first check, the core would cancel a deletion list that the finished run left waiting.
+    return Stopped(stopped=not run.task.done() and user.assistant.stop(run.session))
 
 
 async def _health(request: Request) -> JSONResponse:

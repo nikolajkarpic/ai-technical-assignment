@@ -36,6 +36,10 @@ A failed, refused or blocked question is not an HTTP error. It arrives as a `res
 
 ## Rules
 
+- Only the last run of each user is kept. An older `run_id` gives 404.
+- While a question runs, every new message gets 409, also one to an unknown chat.
+- The `chat_id` in the 202 answer and in `result` can differ from the one in the path, if the user's brands have
+  changed.
 - The API contains no safety rule. It verifies the token and calls `assistant/service.py`.
 - Closing a stream does not stop the run. Only `stop` does.
 - When a run ends with a deletion list and nobody follows it, the API cancels the list, and the `result` says
