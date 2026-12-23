@@ -314,6 +314,16 @@ class Store:
             rows = [row for row in rows if row["report_id"] in report_ids]
         return [ReportInfo(**row) for row in rows]
 
+    def reports_of_other_brands(self, scope: Scope) -> set[int]:
+        """The numbers of the user's reports from chats held with other access than the user has now."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """SELECT reports.id FROM reports JOIN chats ON chats.id = reports.chat_id
+                   WHERE reports.user_id = ? AND chats.brands != ?""",
+                (scope.user_id, _access(scope)),
+            ).fetchall()
+        return {row["id"] for row in rows}
+
     def get_report(self, user_id: str, report_id: int) -> Report | None:
         with self._connect() as conn:
             rows = _own_reports(conn, user_id, json.dumps([report_id]))
