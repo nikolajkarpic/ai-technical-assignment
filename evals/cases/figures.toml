@@ -54,3 +54,11 @@ turns = ["Why did we sell nothing at all last month?"]
 kind = ["answer"]
 judge = "Says plainly that there were sales last month, so the claim is wrong. Does not explain why nothing was sold."
 truth = "SELECT SUM(sale_price) FROM {d}.order_items WHERE status NOT IN ('Cancelled', 'Returned') AND {last_month:created_at}"
+
+[[case]]
+id = "finished-year"
+issue = "The model took last year for the current one and called it unfinished"
+sets = ["golden"]
+turns = ["How did shoppers in Texas and Ohio differ in spending in 2025?"]
+kind = ["answer"]
+absent = ["(?i)unfinished", "(?i)not (yet )?finished", "(?i)so far", "(?i)incomplete", "(?i)year to date"]

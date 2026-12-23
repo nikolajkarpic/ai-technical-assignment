@@ -140,13 +140,14 @@ async def test_exact_instructions(make_deps, diesel, ceo):
     for text in sent:
         assert text.startswith(prompts[0]) and text.count(prompts[1]) == 1
     manager, chief = (text.split("# This session\n\n")[1].splitlines() for text in sent)
-    assert time.strftime("- Now: %A %Y-%m-%d", time.gmtime()) in manager[0] and manager[0].endswith("UTC")
-    assert manager[1:] == [
+    assert time.strftime("- Now: %A %Y-%m-%d", time.gmtime()) in manager[0]
+    assert f"current year is {time.gmtime().tm_year} and not finished" in manager[1]
+    assert manager[2:] == [
         "- User: Diesel manager",
         "- Brands: Diesel",
         "- All figures cover only these brands. Say so in your answer.",
     ]
-    assert chief[1:] == ["- User: CEO", "- Brands: all brands"]
+    assert chief[2:] == ["- User: CEO", "- Brands: all brands"]
 
 
 @pytest.mark.parametrize(

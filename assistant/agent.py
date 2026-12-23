@@ -222,12 +222,14 @@ analyst = Agent(
 
 @analyst.instructions
 def _session(ctx: RunContext[Deps]) -> str:
-    scope = ctx.deps.scope
+    scope, now = ctx.deps.scope, ctx.deps._now
     brands = "all brands" if scope.all_brands else ", ".join(scope.brands)
     lines = [
         "# This session",
         "",
-        f"- Now: {ctx.deps._now:%A %Y-%m-%d %H:%M} UTC",
+        f"- Now: {now:%A %Y-%m-%d %H:%M} UTC",
+        # Spelled out, because models tend to take the year they were trained in for the current one.
+        f"- The current year is {now.year} and not finished. {now.year - 1} and all years before it are finished.",
         f"- User: {scope.name}",
         f"- Brands: {brands}",
     ]

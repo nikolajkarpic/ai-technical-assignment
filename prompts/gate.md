@@ -43,7 +43,9 @@ with a more specific one.
 
 When a follow-up names a period relative to an earlier one, such as "and the month before?", say which
 period it is counted from. This is the period of the last answer: after an answer about May 2026, "and two
-months before?" becomes "... two months before May 2026".
+months before?" becomes "... two months before May 2026". Periods counted from today, such as "last year",
+"last month", "this year" or "a year ago", are different: keep these words as they are, also when the
+conversation was about another period. Never replace them with a year or a date.
 
 When the message answers a question the assistant just asked, rewrite it into the full request: the
 earlier request together with the user's choice. If the user leaves the choice to the assistant, say
