@@ -454,7 +454,7 @@ def create_app(settings: Settings, assistant: Assistant | None = None) -> FastAP
 
 
 async def _serve(app: FastAPI, exit_now: Callable[[int], None] | None) -> int:
-    """`exit_now`: see `_close` in cli.py."""
+    """`exit_now`: see `_run` in cli.py."""
     # log_config=None: uvicorn logs to our file and not to the screen.
     config = uvicorn.Config(
         app, HOST, PORT, access_log=False, log_config=None, timeout_graceful_shutdown=_STREAMS_S

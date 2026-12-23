@@ -38,12 +38,12 @@ services:
     restart: unless-stopped
     depends_on:
       web: { condition: service_healthy }  # which prepares the databases
-    image: docker.langfuse.com/langfuse/langfuse-worker:4
+    image: docker.langfuse.com/langfuse/langfuse-worker:4.104.0
     environment: *environment
 
   web:
     <<: *langfuse
-    image: docker.langfuse.com/langfuse/langfuse:4
+    image: docker.langfuse.com/langfuse/langfuse:4.104.0
     ports:
       - 127.0.0.1:${LANGFUSE_PORT:-3100}:3000
     environment:
@@ -100,7 +100,7 @@ services:
     healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 3s, timeout: 5s, retries: 20 }
 
   minio:
-    image: cgr.dev/chainguard/minio
+    image: cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
     restart: unless-stopped
     entrypoint: sh
     command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" /data'

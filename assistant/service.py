@@ -507,8 +507,13 @@ class Assistant:
     def _new_turn(
         session: Session, on_progress: Callable[[str], None], on_message: Callable[[str, bool], None] = _ignore
     ) -> _Turn:
+        def mask(text: str) -> str:
+            """Also the names this user has typed, which a database error could repeat."""
+            text = mask_patterns(text)
+            return session._masker.mask(text) if session._masker.find_private(text) else text
+
         recorder = TurnRecorder(
-            chat_id=session.chat_id, user_id=session.scope.user_id, message=NOT_PROCESSED, mask=mask_patterns
+            chat_id=session.chat_id, user_id=session.scope.user_id, message=NOT_PROCESSED, mask=mask
         )
         return _Turn(recorder, _careful(on_progress), _careful(on_message))
 

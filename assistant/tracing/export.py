@@ -9,7 +9,6 @@ import json
 import logging
 import threading
 from collections.abc import Mapping
-from datetime import timedelta
 from queue import Full, Queue
 from typing import Any
 
@@ -61,7 +60,7 @@ class _Spans:
     def __init__(self):
         self._ids, self._memory = _Ids(), InMemorySpanExporter()
         provider = TracerProvider(
-            resource=Resource.create({"service.name": "retail-assistant"}),
+            resource=Resource({"service.name": "retail-assistant"}),  # `create` would add details of this computer
             id_generator=self._ids,
             shutdown_on_exit=False,
         )
@@ -76,8 +75,9 @@ class _Spans:
         end = start + record.duration_ms * 1_000_000
         shared = _shared(record) | extra  # Langfuse can only filter by what every span has
         root = self._tracer.start_span("turn", Context(), attributes=shared | _root(record), start_time=start)
-        for step in record.steps:
-            begin = start + step.start_ms * 1_000_000
+        for number, step in enumerate(record.steps):
+            # Steps can start in the same millisecond. The microseconds keep them in order.
+            begin = start + step.start_ms * 1_000_000 + number * 1000
             name = f"{step.kind}: {step.name}"
             child = self._tracer.start_span(
                 name, set_span_in_context(root, Context()), attributes=shared | _step(step), start_time=begin
@@ -106,6 +106,7 @@ def _shared(record: TurnRecord) -> dict[str, Any]:
 
 
 def _root(record: TurnRecord) -> dict[str, Any]:
+    used_model = any("cost_usd" in step.detail for step in record.steps)
     details = {
         "status": record.status,
         "failure": record.failure.value if record.failure else None,
@@ -115,7 +116,7 @@ def _root(record: TurnRecord) -> dict[str, Any]:
         "input_tokens": record.input_tokens,
         "output_tokens": record.output_tokens,
         # Langfuse adds up the costs of the model calls. Here, a missing price is visible.
-        "cost_usd": "unknown" if record.cost_usd is None and record.model else record.cost_usd,
+        "cost_usd": "unknown" if record.cost_usd is None and used_model else record.cost_usd,
         "bytes_scanned": record.bytes_scanned,
         "seconds": record.duration_ms / 1000,
     }
@@ -155,7 +156,7 @@ class Sender:
     """One background thread and a queue of limited size. No method raises or waits, except `close`."""
 
     def __init__(self, exporter: SpanExporter):
-        self._exporter = exporter
+        self._exporter, self._spans = exporter, _Spans()
         self._queue: Queue = Queue(_MAX_WAITING)
         self._closing = threading.Event()
         self._failing = False
@@ -181,13 +182,12 @@ class Sender:
         return not self._thread.is_alive()
 
     def _work(self) -> None:
-        spans = _Spans()
         while not (self._closing.is_set() and self._queue.empty()):
             item = self._queue.get()
             if item is None:
                 continue
             try:
-                sent = self._exporter.export(spans.build(*item)) is SpanExportResult.SUCCESS
+                sent = self._exporter.export(self._spans.build(*item)) is SpanExportResult.SUCCESS
                 problem = "it did not accept the trace"
             except Exception as error:
                 sent, problem = False, type(error).__name__

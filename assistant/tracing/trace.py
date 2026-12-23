@@ -35,7 +35,7 @@ REMOVED = "[removed]"
 UNAVAILABLE = "[unavailable]"
 _MAX_DEPTH = 20
 _SETTABLE = ("question", "label", "model", "cost_usd")
-_API_KEY = re.compile(r"sk-ant-[\w-]{8,}|AIza[\w-]{20,}|\bAQ\.[\w-]{20,}")
+_API_KEY = re.compile(r"sk-(?:ant|lf)-[\w-]{8,}|AIza[\w-]{20,}|\bAQ\.[\w-]{20,}")
 _WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 # Plural "tokens" is left out on purpose: input_tokens and output_tokens are counts.
 _SECRET_WORDS = {"key", "keys", "secrets", "passwords", "credential", "credentials"}
