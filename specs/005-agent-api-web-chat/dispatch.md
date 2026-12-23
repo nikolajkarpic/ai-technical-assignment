@@ -1,6 +1,7 @@
 # Dispatch: Agent API and Web Chat
 
-**Do not start before spec 001 has passed its step 1 check and is merged into this branch.**
+The project owner decided on 2026-12-23 to start before the last check of spec 001 (T033). Fixes from that check
+are merged into this branch when they arrive.
 
 Tasks in one wave do not depend on each other and touch different files. After each wave, all offline tests must
 pass, and from wave 2 on the web app must build. The API is finished before the first browser test, so that no

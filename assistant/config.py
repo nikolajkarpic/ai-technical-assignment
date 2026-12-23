@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     google_application_credentials: OptionalStr = None
     gemini_api_key: OptionalSecret = None
     anthropic_api_key: OptionalSecret = None
+    web_jwt_secret: OptionalSecret = None  # web chat only, checked when the API starts
 
     main_models: ModelList = [
         "claude-sonnet-5-6",

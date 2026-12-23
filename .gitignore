@@ -12,3 +12,9 @@ __pycache__/
 *.sqlite*
 logs/
 .serena/
+
+# Web app
+web/node_modules/
+web/.next/
+web/test-results/
+web/playwright-report/

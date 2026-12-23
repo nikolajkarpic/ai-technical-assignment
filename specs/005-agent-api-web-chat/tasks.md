@@ -9,7 +9,8 @@ run against the real API with fake models.
 
 **Organization**: grouped by user story. Identity checks come in Phase 2, because no story may run without them.
 
-**Start condition**: spec 001 has passed its step 1 check, and its last commits are merged into this branch.
+**Start condition**: the project owner decided on 2026-12-23 to start before the last check of spec 001 (T033).
+Its fixes are merged into this branch when they arrive.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -18,15 +19,15 @@ run against the real API with fake models.
 
 ## Phase 1: Setup
 
-- [ ] T001 Add fastapi 0.168.4, uvicorn 0.58.0, pyjwt 2.15.1 and httpx 0.29.0 to `requirements.txt`, `WEB_JWT_SECRET` to `.env.example`, and `web/node_modules`, `web/.next` and Playwright output to `.gitignore`. All existing tests must still pass [tier:sonnet]
+- [X] T001 Add fastapi 0.168.4, uvicorn 0.58.0, pyjwt 2.15.1 and httpx 0.29.0 to `requirements.txt`, `WEB_JWT_SECRET` to `.env.example`, and `web/node_modules`, `web/.next` and Playwright output to `.gitignore`. All existing tests must still pass [tier:sonnet]
 - [ ] T002 [P] Create the Next.js app in `web/` with TypeScript, Tailwind and shadcn/ui, versions from research.md R7, a committed `web/package-lock.json`, and `npm start` and `npm run dev` listening on 127.0.0.1 only. Add only shadcn components that a later task uses [tier:sonnet]
 
 ---
 
 ## Phase 2: Foundation (blocks all stories)
 
-- [ ] T003 Add `start_for(scope)`, `read_chat(session, chat_id)` and the optional `on_message` to `assistant/service.py`, as in contracts/service.md. `start(user_id)` uses `start_for`. `read_chat` changes nothing: a running question and a waiting deletion stay. A failing `on_message` never affects the turn. Tests in `tests/test_service_api.py` [tier:opus]
-- [ ] T004 [P] Add `web_jwt_secret` to `assistant/config.py` and implement `assistant/identity.py`: verify HS256 only, require `iss` = `retail-web`, `aud` = `retail-agent-api`, `sub`, `iat` and `exp`, reject a lifetime above 60 seconds, and build the existing `Scope` from the claims. Reject a secret below 32 characters. Tests in `tests/test_identity.py`: missing, malformed, changed, expired, wrong secret, `alg: none`, other algorithm, wrong issuer or audience, no brands, both `all_brands` and `brands`, and no token or secret in errors and logs [tier:opus]
+- [X] T003 Add `start_for(scope)`, `read_chat(session, chat_id)` and the optional `on_message` to `assistant/service.py`, as in contracts/service.md. `start(user_id)` uses `start_for`. `read_chat` changes nothing: a running question and a waiting deletion stay. A failing `on_message` never affects the turn. Tests in `tests/test_service_api.py` [tier:opus]
+- [X] T004 [P] Add `web_jwt_secret` to `assistant/config.py` and implement `assistant/identity.py`: verify HS256 only, require `iss` = `retail-web`, `aud` = `retail-agent-api`, `sub`, `iat` and `exp`, reject a lifetime above 60 seconds, and build the existing `Scope` from the claims. Reject a secret below 32 characters. Tests in `tests/test_identity.py`: missing, malformed, changed, expired, wrong secret, `alg: none`, other algorithm, wrong issuer or audience, no brands, both `all_brands` and `brands`, and no token or secret in errors and logs [tier:opus]
 - [ ] T005 Create `assistant/api.py`: app with `python -m assistant.api` on 127.0.0.1:8000 and one worker, `UserState` per verified user (data-model.md), a new session when the scope in the token differs from the session's, `GET /health`, `GET /status`, the error bodies from contracts/api.md without repeating input, a body size limit, and stopping all runs at shutdown. It starts even if the setup has problems, but not without a valid secret. Tests in `tests/test_api.py`: 401 for every endpoint except `/health`, and changed brands give a new session (needs T003, T004) [tier:opus]
 - [ ] T006 [P] Implement `web/lib/server.ts` and the routes `web/app/api/executives/route.ts` and `web/app/api/agent/[executive]/[...path]/route.ts` as in contracts/web.md: read `executives.toml` and only `WEB_JWT_SECRET` from the root `.env`, sign a 60-second token for each request, forward method, path, JSON body and `request.signal`, pass event streams on without buffering, require JSON and a matching `Origin` for changes, 404 for an unknown executive, 502 with a plain message if the API is down. Mark the file as server-only. The path must not be able to leave the API's address (needs T002) [tier:opus]
 - [ ] T007 [P] Create `web/lib/client.ts`: types for the models in `contracts/api.md`, a request function that turns every error into a plain message, a function that follows a run with `EventSource`, starts over on each connection and closes on `result`, and the executive and chat number in `sessionStorage` (needs T002) [tier:sonnet]
