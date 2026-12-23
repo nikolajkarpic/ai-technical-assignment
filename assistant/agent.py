@@ -70,6 +70,10 @@ _CLOSING_PROMPT = (
     "shorter period."
 )
 REPORT_NOT_FOUND = "Report not found. Use find_reports to see the user's reports."
+OTHER_BRANDS = (
+    "This report was made when the user had access to other brands, so it cannot be used here. Tell the user that they "
+    "can still read it with the /report command."
+)
 NO_MATCH = (
     "No saved report matches, so nothing was deleted and the user was not asked anything. Say so and offer to list "
     "the user's saved reports."
@@ -77,6 +81,8 @@ NO_MATCH = (
 _MAX_FOUND = 50
 # With or without brackets, so that a changed placeholder is recognized too.
 _PLACEHOLDER = re.compile(r"\b(?:NAME|EMAIL|PHONE|ADDRESS|LOCATION)(?:_\d|\])", re.I)
+_NUMBERED = re.compile(r"\[(NAME|EMAIL|PHONE|ADDRESS|LOCATION)_\d+\]")
+_ESCAPED = re.compile(r"\\(?:[nrt]|x[0-9a-f]{2}|u[0-9a-f]{4})")  # white space in the repr of a model or dict
 _MIN_QUERY_S = 10  # with less time left, another attempt after a timeout makes no sense
 _NUMBER = re.compile(
     r"""(?P<money>[$€£]\s?|\b(?:USD|EUR|GBP)\s?)?
@@ -114,6 +120,7 @@ class Deps(BaseModel):
     _has_data: bool = PrivateAttr(False)
     _figures_refused: bool = PrivateAttr(False)
     _asked_for_reply_tool: bool = PrivateAttr(False)
+    _instead_of_report: Reply | None = PrivateAttr(None)  # a checked answer, while we ask for it as a report
     _failure: FailureReason | None = PrivateAttr(None)
     _saved: list[ReportInfo] = PrivateAttr(default_factory=list)
     _to_delete: list[int] = PrivateAttr(default_factory=list)  # found, not confirmed
@@ -122,6 +129,11 @@ class Deps(BaseModel):
     def saved(self) -> list[ReportInfo]:
         """The reports saved in this turn."""
         return self._saved
+
+    @property
+    def query_worked(self) -> bool:
+        """Whether a query has worked in this turn."""
+        return self._query_worked
 
 
 class Outcome(BaseModel):
@@ -171,6 +183,13 @@ async def _record_response(ctx: RunContext[Deps], *, request_context, response: 
 
 
 # The agent
+
+
+_REPORT_REQUEST = re.compile(
+    r"\b(?:(?:create|write|make|prepare|generate|build|draft|produce)\b[^.?!\n]{0,40}?|give me an? (?:\w+ ){0,3})"
+    r"\breport\b",
+    re.I,
+)
 
 
 def _plain_text(ctx: RunContext[Deps], text: str) -> Reply:
@@ -237,6 +256,10 @@ def _after_failed_query(deps: Deps, error: FixableQuery | QueryTimeout) -> Model
     if deps._errors_in_a_row > deps.settings.max_corrections:
         deps._errors_in_a_row = 0
         return ToolFailed(f"{error} This query was corrected too often, so give it up. {USE_WHAT_YOU_HAVE}")
+    if isinstance(error, FixableQuery):
+        # A corrected query uses one of the allowed queries, not one per attempt. Giving up uses one too, so
+        # there are never more than max_queries * (max_corrections + 1) attempts.
+        deps._queries -= 1
     return ModelRetry(f"{error} Correct the query and try again.")
 
 
@@ -365,9 +388,22 @@ def _reading_reports() -> Iterator[None]:
         raise ToolFailed("The saved reports cannot be read right now. Tell the user to try again later.") from None
 
 
-def safe_text(masker: Masker, text: str) -> str:
-    """Stored text for the model. It was checked when it was saved, but not against what the user typed since."""
+def safe_text(masker: Masker, text: str, same_chat: bool = False) -> str:
+    """Stored text for the model. It was checked when it was saved, but not against what the user typed since.
+
+    Its placeholders lose their numbers, unless it was saved in this chat: in another one they may stand for
+    somebody else.
+    """
+    if not same_chat:
+        text = _NUMBERED.sub(r"[\1]", text)
     return masker.mask(text) if masker.find_private(text) else text
+
+
+def title_for_model(masker: Masker, info: ReportInfo, hidden: set[int], same_chat: bool = False) -> str:
+    """`hidden`: reports of other brands. Their titles can hold figures, so only the user sees them."""
+    if info.report_id in hidden:
+        return "(made with access to other brands, title not available here)"
+    return safe_text(masker, info.title, same_chat)
 
 
 def _search_words(text: str | None) -> str | None:
@@ -405,8 +441,12 @@ async def find_reports(
                 found = deps.store.find_reports(deps.scope.user_id, chat_id=deps.chat_id)
             else:
                 found = deps.store.list_reports(deps.scope.user_id, limit=-1)  # all
+            hidden = deps.store.reports_of_other_brands(deps.scope)
         step.detail["reports"] = len(found)
-    shown = [info.model_copy(update={"title": safe_text(deps.masker, info.title)}) for info in found[:_MAX_FOUND]]
+    shown = [
+        info.model_copy(update={"title": title_for_model(deps.masker, info, hidden, same_chat=this_conversation)})
+        for info in found[:_MAX_FOUND]
+    ]
     return FoundReports(total=len(found), reports=shown)
 
 
@@ -424,10 +464,14 @@ async def open_report(ctx: RunContext[Deps], report_id: int) -> Report:
     with deps.recorder.step("tool", "open_report", report_id=report_id):
         with _reading_reports():
             report = deps.store.get_report(deps.scope.user_id, report_id)
+            readable = report is not None and deps.store.same_brands(deps.scope, report.chat_id)
         if report is None:
             raise ToolFailed(REPORT_NOT_FOUND)
+        if not readable:  # as with old chats: figures of other brands must not reach the model
+            raise ToolFailed(OTHER_BRANDS)
+    same_chat = report.chat_id == deps.chat_id
     return report.model_copy(
-        update={"title": safe_text(deps.masker, report.title), "text": safe_text(deps.masker, report.text)}
+        update={name: safe_text(deps.masker, getattr(report, name), same_chat) for name in ("title", "text")}
     )
 
 
@@ -518,7 +562,7 @@ def _unverified(ctx: RunContext[Deps], text: str) -> bool:
         for message in ctx.messages
         for part in message.parts
         if isinstance(part, UserPromptPart) or (isinstance(part, ToolReturnPart) and part.outcome == "success")
-        for value, _ in _numbers(str(part.content).replace("\\n", " "))  # a line break in a model or dict
+        for value, _ in _numbers(_ESCAPED.sub(" ", str(part.content)))
     }
     return any(is_figure and value not in known for value, is_figure in _numbers(text))
 
@@ -541,6 +585,22 @@ def _check_reply(ctx: RunContext[Deps], reply: Reply) -> Reply:
             "No query has worked in this conversation, so there are no verified figures. Get them with run_query. If "
             "you cannot, reply without any figures, not as a report, and say that the data could not be retrieved. "
             "To change a saved report, read it with open_report, keep to its figures and give its number in version_of."
+        )
+    if (
+        reply.kind == "answer"
+        and not reply.missing
+        and deps._query_worked
+        and not deps._saved  # with its tool
+        and deps._instead_of_report is None
+        and not ctx.last_attempt
+        and _REPORT_REQUEST.search(str(ctx.prompt or ""))
+    ):
+        # Asked once: only a reply of the kind "report" is saved, and small models forget to say so.
+        deps._instead_of_report = reply
+        deps.recorder.add_step("check", "report sent as an answer")
+        raise ModelRetry(
+            "The user asked for a report. If this is that report, send the same content with kind report and a title, "
+            "so that it is saved. If it is not, send your reply again unchanged."
         )
     return reply
 
@@ -644,6 +704,12 @@ async def _close(
     return _outcome(reply, [*so_far, *result.new_messages()[1:]], deps)
 
 
+def _kept_answer(messages: list[ModelMessage], deps: Deps) -> Outcome:
+    """Asking for a report failed, but the answer before it was complete and checked."""
+    reply = deps._instead_of_report
+    return _outcome(reply, [*messages, ModelResponse(parts=[TextPart(reply.text)])], deps)
+
+
 async def run_analyst(question: str, history: list[ModelMessage], deps: Deps, model: Model) -> Outcome:
     """Answer one masked and checked question. Raises only model errors (`classify_error`) and CancelledError."""
     run_id = uuid.uuid4().hex
@@ -656,7 +722,7 @@ async def run_analyst(question: str, history: list[ModelMessage], deps: Deps, mo
                 model=model,
                 run_id=run_id,
                 usage_limits=UsageLimits(
-                    request_limit=deps.settings.max_queries * 2 + 6,
+                    request_limit=deps.settings.max_queries * (deps.settings.max_corrections + 1) + 6,
                     total_tokens_limit=deps.settings.max_tokens_per_question,
                 ),
                 timeout=max(deps.deadline - time.monotonic(), 0.1),
@@ -668,6 +734,9 @@ async def run_analyst(question: str, history: list[ModelMessage], deps: Deps, mo
             logger.info("The question reached a limit: %s", type(error).__name__)
         except Exception as error:
             record_attempts(deps.recorder, getattr(error, "attempts", None))
+            if deps._instead_of_report:
+                logger.warning("Asking for a report failed: %s", type(error).__name__)
+                return _kept_answer([m for m in messages if m.run_id == run_id], deps)
             if classify_error(error):
                 raise
             # Such as a reply that failed the output check three times. Its text may be private: log the type only.
@@ -675,4 +744,7 @@ async def run_analyst(question: str, history: list[ModelMessage], deps: Deps, mo
             so_far = [message for message in messages if message.run_id == run_id]
             text = NO_FIGURES_TEXT if deps._figures_refused else NOT_SHOWN_TEXT
             return _fixed_outcome(text, "declined", FailureReason.internal_error, so_far, deps)
-    return await _close(history, [m for m in messages if m.run_id == run_id], deps, model)
+    so_far = [message for message in messages if message.run_id == run_id]
+    if deps._instead_of_report:
+        return _kept_answer(so_far, deps)
+    return await _close(history, so_far, deps, model)

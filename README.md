@@ -85,11 +85,12 @@ flowchart LR
 
 ```bash
 pytest                          # no keys or network needed
-python -m evals pr --offline    # evaluation cases that need no model
+python -m evals full --offline  # evaluation cases that need no model
 python -m evals pr              # a small set with real models and BigQuery
 ```
 
-The evaluation sets are described in [evals/README.md](evals/README.md).
+The evaluation sets are described in [evals/README.md](evals/README.md). GitHub Actions runs the first two on every
+pull request (`.github/workflows/ci.yml`). Cases that need real models are run by hand.
 
 ## Known limits
 

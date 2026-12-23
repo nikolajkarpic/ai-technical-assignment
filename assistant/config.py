@@ -75,7 +75,7 @@ class Settings(BaseSettings):
     max_queries: PositiveInt = 6
     max_corrections: PositiveInt = 2
     max_bytes_per_query: PositiveInt = 500_000_000
-    max_tokens_per_question: PositiveInt = 400_000  # normal questions use 10,000 to 25,000
+    max_tokens_per_question: PositiveInt = 1_000_000  # often 10,000 to 50,000, far more late in a long chat
     turn_timeout_s: PositiveFloat = 120
     query_phase_s: PositiveFloat = 100
     max_message_chars: PositiveInt = 2000

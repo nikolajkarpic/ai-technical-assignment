@@ -124,6 +124,30 @@ async def test_private_data_in_an_old_report_does_not_reach_the_model(deps, save
     assert "kowalska" not in seen[-1] and "601 234" not in seen[-1] and "[EMAIL_1]" in seen[-1]
 
 
+async def test_placeholder_numbers_of_another_chat_do_not_reach_the_model(deps, save):
+    assert deps.masker.mask("Anna Kowalska") == "[NAME_1]"
+    save("About [NAME_1]", "[NAME_1] returned 3 items.")
+    seen = []
+    await ask(deps, ("find_reports", {}), ("open_report", {"report_id": 1}), HELLO, seen=seen)
+    assert "[NAME_1] returned" not in seen[-1] and "[NAME] returned" in seen[-1] and "About [NAME]" in seen[-1]
+
+
+async def test_placeholder_numbers_of_this_chat_are_kept(deps, save):
+    save("About [NAME_1]", "[NAME_1] returned more than [NAME_2].", chat_id=deps.chat_id)
+    seen = []
+    found = ("find_reports", {"this_conversation": True})
+    await ask(deps, found, ("open_report", {"report_id": 1}), HELLO, seen=seen)
+    assert "[NAME_1] returned more than [NAME_2]" in seen[-1] and "[NAME]" not in seen[-1]
+
+
+async def test_a_report_from_before_a_brand_change_does_not_reach_the_model(deps):
+    before = deps.scope.model_copy(update={"brands": ("Levi's",)})
+    chat = deps.store.create_chat(before)
+    deps.store.save_report(before.user_id, chat.chat_id, "Old", "Secret figures")
+    part = await call(deps, "open_report", report_id=1)
+    assert part.outcome == "failed" and "/report" in part.content and "Secret" not in part.content
+
+
 async def test_a_broken_store_is_not_a_crash(deps, monkeypatch):
     def broken(*args, **kwargs):
         raise sqlite3.OperationalError("locked Anna Kowalska")
@@ -138,8 +162,9 @@ async def test_a_broken_store_is_not_a_crash(deps, monkeypatch):
 # Figures from a report are known, but do not vouch for others
 
 
-async def test_figures_of_an_opened_report_can_be_quoted(deps, save):
-    save("Returns", "Revenue:\n$1,234 in May")
+@pytest.mark.parametrize("space", ["\n", "\t", "\u00a0", "\u202f"])
+async def test_figures_of_an_opened_report_can_be_quoted(deps, save, space):
+    save("Returns", f"Revenue:{space}1,234 in May")
     outcome = await ask(deps, ("open_report", {"report_id": 1}), ANSWER)
     assert outcome.reply.text == ANSWER["text"]
 

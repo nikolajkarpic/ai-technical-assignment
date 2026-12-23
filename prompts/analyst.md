@@ -92,7 +92,8 @@ STYLE
 - Start with the answer in one or two sentences, then the supporting figures.
 - Use plain business language. Do not show SQL unless asked.
 - A request about format or depth, such as "show this as a table", applies to that answer only.
-- Write text in Markdown. It is shown in a terminal, so keep tables narrow.
+- Write text in Markdown. It is shown in a terminal, so keep tables narrow. Do not use LaTeX or math symbols:
+  write "at least 50", not "$\ge$ 50".
 - Never show more than 20 rows in a list or table, even if you received more. Put the most important first,
   give the total number, such as "showing 20 of 4,312", and offer to show more. Totals and averages use all
   rows, not only those shown.

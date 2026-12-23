@@ -260,10 +260,17 @@ def _read(console: Console) -> str:
 
 def _discard_typed_ahead() -> None:
     """What was typed before the list appeared must not answer it."""
-    if os.name == "posix" and sys.stdin.isatty():
+    if not sys.stdin.isatty():
+        return
+    if os.name == "posix":
         import termios
 
         termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    elif os.name == "nt":
+        import msvcrt
+
+        while msvcrt.kbhit():
+            msvcrt.getwch()
 
 
 def _enable_line_editing() -> None:
@@ -370,7 +377,7 @@ async def _chat(console: Console, settings: Settings, executives: list[Scope], u
             console.print()
             console.print(CANCELLED_TEXT)
             continue
-        if not text:
+        if not text and pending is None:  # just Enter also answers a deletion list, with no
             continue
         if text.startswith("/"):
             command, *words = text.split()

@@ -558,9 +558,74 @@ async def test_deadline_already_passed(make_deps, diesel):
 async def test_request_limit(make_deps, diesel, fake_runner):
     deps = make_deps(diesel, max_queries=1)
     fake_runner.results = [frame()]
-    outcome = await ask(deps, *[QUERY] * 8, ANSWER)
+    outcome = await ask(deps, *[QUERY] * 9, ANSWER)  # the limit is 9 requests
     assert len(fake_runner.executed) == 1
     assert (outcome.failure, outcome.reply.missing) == (FailureReason.limit_reached, MISSING_TEXT)
+
+
+async def test_corrections_do_not_use_up_the_queries(make_deps, diesel, fake_runner):
+    # Two corrected mistakes took 2 of the 6 queries, so a complete report was marked incomplete and not saved.
+    deps = make_deps(diesel, max_queries=2)
+    fake_runner.results = [frame(), frame()]
+    outcome = await ask(deps, BROKEN, BROKEN, query(1), BROKEN, query(2), REPORT)
+    assert (outcome.failure, outcome.reply.missing) == (None, None) and len(fake_runner.executed) == 2
+
+
+async def test_every_query_can_be_corrected_twice(deps, fake_runner):
+    # The request limit was reached first, so the finished report was never asked for.
+    fake_runner.results = [frame()] * 6
+    steps = [step for number in range(1, 7) for step in (BROKEN, BROKEN, query(number))]
+    outcome = await ask(deps, *steps, REPORT)
+    assert (outcome.reply.kind, outcome.failure, outcome.reply.missing) == ("report", None, None)
+
+
+async def test_only_broken_queries_end_too(make_deps, diesel, fake_runner):
+    deps = make_deps(diesel, max_queries=2)
+    outcome = await ask(deps, [BROKEN] * 30, SORRY)
+    assert len(query_steps(deps)) == 6 and outcome.failure == FailureReason.limit_reached
+
+
+async def test_a_report_sent_as_an_answer_is_asked_for_once(deps, fake_runner):
+    # Gemini wrote a full report as an answer, so it was not saved.
+    fake_runner.results = [frame()]
+    outcome = await ask(deps, QUERY, ANSWER, REPORT, question="Create a short report on returns in Q3")
+    assert outcome.reply.kind == "report"
+
+
+@pytest.mark.parametrize("problem", ["model down", "time", "private data"])
+async def test_the_answer_is_kept_if_asking_for_the_report_fails(make_deps, diesel, fake_runner, problem):
+    deps = limited(make_deps, diesel) if problem == "time" else make_deps(diesel)
+    private = {"kind": "report", "title": "Returns", "text": f"Ask {EMAIL}."}
+    last = {
+        "model down": [ModelHTTPError(503, "gemini")],
+        "time": [0.6, REPORT],
+        "private data": [private] * 2,
+    }
+    fake_runner.results = [frame()]
+    outcome = await ask(deps, QUERY, ANSWER, *last[problem], question="Create a report on returns")
+    assert (outcome.reply.text, outcome.reply.missing, outcome.failure) == (ANSWER["text"], None, None)
+    assert ANSWER["text"] in dumped(outcome) and EMAIL not in dumped(outcome)
+
+
+async def test_a_report_saved_with_the_tool_is_not_asked_for_again(deps, fake_runner):
+    fake_runner.results = [frame()]
+    seen, saved = [], ("save_report", {"title": "Returns", "text": "Revenue was $1,234."})
+    await ask(deps, QUERY, saved, ANSWER, question="Create a report on returns and save it", seen=seen)
+    assert len(seen) == 3 and len(deps.saved) == 1
+
+
+async def test_an_answer_that_stays_an_answer_is_accepted(deps, fake_runner):
+    fake_runner.results = [frame()]
+    outcome = await ask(deps, QUERY, ANSWER, ANSWER, question="Write a report on returns")
+    assert outcome.reply.kind == "answer" and outcome.failure is None
+
+
+@pytest.mark.parametrize("question", ["What was revenue?", "Which report did I create?", "Give me my report 3"])
+async def test_other_questions_are_not_asked_again(deps, fake_runner, question):
+    fake_runner.results = [frame()]
+    seen = []
+    await ask(deps, QUERY, ANSWER, question=question, seen=seen)
+    assert len(seen) == 2
 
 
 async def test_a_repeated_query_is_not_run_again(deps, fake_runner):

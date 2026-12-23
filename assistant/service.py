@@ -38,7 +38,7 @@ from assistant.agent import (
     record_attempts,
     record_responses,
     run_analyst,
-    safe_text,
+    title_for_model,
 )
 from assistant.config import Settings, export_google_env, list_executives, load_scope
 from assistant.data.warehouse import DatabaseDown, Warehouse
@@ -164,6 +164,7 @@ class _Waiting:
 
     request: PendingDeletion
     messages: list[ModelMessage]  # of the turn that asked, with the call still open
+    listed: str
 
 
 class _End(Exception):
@@ -260,10 +261,10 @@ def _ids(reports: list[ReportInfo]) -> str:
     return ", ".join(str(report.report_id) for report in reports)
 
 
-def _listed(waiting: PendingDeletion, masker: Masker) -> str:
-    """In the order the user saw, so that "the first one" has a meaning."""
+def _listed(waiting: PendingDeletion, masker: Masker, hidden: set[int]) -> str:
+    """For the chat, which models read. In the order the user saw, so that "the first one" has a meaning."""
     return "\n".join(
-        f"{position}. report number {report.report_id}: {safe_text(masker, report.title)}"
+        f"{position}. report number {report.report_id}: {title_for_model(masker, report, hidden)}"
         for position, report in enumerate(waiting.reports, 1)
     )
 
@@ -419,7 +420,7 @@ class Assistant:
 
     def list_chats(self, session: Session) -> list[ChatInfo]:
         """The user's own chats, last used first. Raises sqlite3.Error if they cannot be read."""
-        return self._store.list_chats(session.scope.user_id)
+        return self._store.list_chats(session.scope.user_id, limit=-1)  # all
 
     def read_chat(self, session: Session, chat_id: int) -> tuple[ChatInfo, list[Message]] | None:
         """A chat and its messages. None: no such chat, or not the user's. Raises sqlite3.Error if it cannot be read.
@@ -736,8 +737,7 @@ class Assistant:
         return _End("ok", text)
 
     def _cancelled_history(self, session: Session, waiting: _Waiting) -> list[ModelMessage]:
-        listed = _listed(waiting.request, session._masker)
-        result = f"Cancelled: the user did not confirm. Nothing was deleted. The list the user saw:\n{listed}"
+        result = f"Cancelled: the user did not confirm. Nothing was deleted. The list the user saw:\n{waiting.listed}"
         return [*close_deletion(waiting.messages, result), ModelResponse(parts=[TextPart(CANCELLED_TEXT)])]
 
     def _cancel_waiting(self, session: Session, recorder: TurnRecorder) -> bool:
@@ -761,6 +761,7 @@ class Assistant:
         """Store the exact list that the user must confirm."""
         try:
             request = self._store.create_deletion(session.scope.user_id, session.chat_id, outcome.to_delete)
+            hidden = self._store.reports_of_other_brands(session.scope)
         except Exception as error:
             logger.error("Storing a deletion request failed: %s", type(error).__name__)
             return _failed(FailureReason.internal_error)
@@ -769,7 +770,7 @@ class Assistant:
             history = close_deletion(outcome.messages, ALREADY_GONE_TEXT)
             turn.history = [*history, ModelResponse(parts=[TextPart(ALREADY_GONE_TEXT)])]
             return _End("ok", ALREADY_GONE_TEXT)
-        session._waiting = _Waiting(request, outcome.messages)
+        session._waiting = _Waiting(request, outcome.messages, _listed(request, session._masker, hidden))
         _trace_deletion(turn.recorder, request, "waiting", request.reports)
         return request
 
@@ -785,8 +786,7 @@ class Assistant:
         if isinstance(end, PendingDeletion):
             pending, status, failure = end, "awaiting_confirmation", None
             how = f"Type {len(end.reports)} to confirm" if end.needs_number else "Answer yes to confirm"
-            listed = _listed(end, session._masker)
-            shown = f"{_count(len(end.reports))} will be deleted permanently. {how}.\n\n{listed}"
+            shown = f"{_count(len(end.reports))} will be deleted permanently. {how}.\n\n{session._waiting.listed}"
             traced = f"Asked to confirm the deletion of reports {_ids(end.reports)}."  # no titles in the trace
         elif isinstance(end, Outcome):
             reply, failure = self._save_report(session, turn, end)
@@ -826,8 +826,13 @@ class Assistant:
         if any(info.title == title for info in turn.saved):  # the model has already saved it with its tool
             return reply, outcome.failure
 
+        user_id = session.scope.user_id
+
         def save(version_of: int | None):
-            return self._store.save_report(session.scope.user_id, session.chat_id, title, reply.text, version_of)
+            # A new version of an incomplete report stays incomplete, unless this turn got data for it.
+            base = self._store.get_report(user_id, version_of) if version_of is not None else None
+            incomplete = base is not None and base.incomplete and not turn.deps.query_worked
+            return self._store.save_report(user_id, session.chat_id, title, reply.text, version_of, incomplete)
 
         try:
             with _step(turn, "save", "report"):

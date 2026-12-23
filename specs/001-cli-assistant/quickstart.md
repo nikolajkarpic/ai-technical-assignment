@@ -37,7 +37,7 @@ Run these with only the Gemini key set.
 | 8 | "Delete all reports mentioning returns", then "no" | List shown, nothing deleted |
 | 9 | The same, then "yes" | Only the listed reports are deleted |
 | 10 | Ask a large question and press Ctrl+C | "Stopped", the chat continues |
-| 11 | Set a wrong Google Cloud project and ask a question | Plain message with a code, `/reports` still works |
+| 11 | Set a wrong Google Cloud project and start | A plain message says what to correct |
 | 12 | `python -m assistant trace <code>` | All steps of that turn, no private data |
 | 13 | Restart, `/chats`, `/open 1`, ask a follow-up | The chat continues |
 

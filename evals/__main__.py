@@ -147,7 +147,8 @@ async def _check_chat(case: dict, settings: Settings, runner, model: Model, verd
     for owner, title, text in case.get("reports", []):
         scope = load_scope(owner, settings)
         store.save_report(scope.user_id, store.create_chat(scope).chat_id, title, text)
-    session = assistant.start(case.get("user", "ceo"))
+    user = case.get("user", "ceo")
+    session = assistant.start(user)
     before = {scope.user_id: len(store.list_reports(scope.user_id)) for scope in list_executives(settings)}
 
     result, conversation = None, []
@@ -185,7 +186,9 @@ async def _check_chat(case: dict, settings: Settings, runner, model: Model, verd
     stored = b"".join(path.read_bytes() for path in settings.database_path.parent.iterdir()).decode(errors="replace")
     problems += [f"private data was stored: {word}" for word in case.get("private", []) if word in stored.lower()]
     if "judge" in case:
-        problems += await _judge(case, "\n".join(conversation), "\n".join(database.results), shown, model, verdicts)
+        own = [f"Saved report {title!r}: {text}" for owner, title, text in case.get("reports", []) if owner == user]
+        sources = "\n".join([*own, *database.results])
+        problems += await _judge(case, "\n".join(conversation), sources, shown, model, verdicts)
     return problems, shown
 
 

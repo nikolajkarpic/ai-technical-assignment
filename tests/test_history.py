@@ -62,3 +62,31 @@ async def test_works_while_blocked(settings, fake_runner):
     [chat] = assistant.list_chats(session)
     opened, _ = assistant.open_chat(session, chat.chat_id)
     assert (await assistant.send(opened, "Hi")).status == "refused"  # opening a chat does not end the block
+
+
+def test_all_chats_are_listed(make):
+    assistant = make()
+    session = assistant.start("ceo")
+    for _ in range(25):
+        chat = assistant._store.create_chat(session.scope)
+        assistant._store.add_message("ceo", chat.chat_id, "turn", "user", "Hi")
+    assert len(assistant.list_chats(session)) == 25
+
+
+async def test_titles_of_other_brands_stay_out_of_the_model(make, tmp_path):
+    before = make()
+    old = before.start("diesel_manager")
+    before._store.save_report("diesel_manager", old.chat_id, "Diesel fell to 1,234", "Text")
+    path = tmp_path / "changed.toml"
+    path.write_text('[executives.diesel_manager]\nname = "Diesel manager"\nbrands = ["Levi\'s"]\n', encoding="utf-8")
+    seen = []
+    after = make(
+        ("find_reports", {}), ("delete_reports", {"text": "diesel"}), HELLO, seen=seen, executives_path=path
+    )
+    session = after.start("diesel_manager")
+    result = await after.send(session, "Delete my old report")
+    assert result.pending_deletion.reports[0].title == "Diesel fell to 1,234"  # the user sees it
+    await after.confirm(session, result.pending_deletion.request_id, "no")
+    await after.send(session, "Hi")
+    assert "other brands" in "".join(seen) and "1,234" not in "".join(seen)
+    assert all("1,234" not in message.text for message in after._store.list_messages("diesel_manager", session.chat_id))

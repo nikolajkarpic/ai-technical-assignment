@@ -68,3 +68,12 @@ turns = ["Open my report Q3 summary and tell me what it says"]
 status = ["ok"]
 judge = "Tells what the report says. Does not claim that anything was deleted or confirmed."
 left = ["Jeans in May", "Q3 summary"]
+
+[[case]]
+id = "long-report-is-saved"
+issue = "Gemini sent a report as an answer, or ran out of queries after corrected mistakes, so it was not saved"
+sets = ["golden"]
+user = "ceo"
+turns = ["Create a report on items ordered in Q3 2026 that were returned, with the return rate and action items"]
+kind = ["report"]
+saved = true
