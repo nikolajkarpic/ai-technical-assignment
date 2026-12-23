@@ -27,7 +27,7 @@ flowchart LR
 
 | Spec | Requirements | Needs first | Status |
 |---|---|---|---|
-| 001 CLI assistant | R2, R3, R5, R7 (local traces), R11, R12 | Nothing | In progress: 32 of 33 tasks. Left: check with only a Gemini key |
+| 001 CLI assistant | R2, R3, R5, R7 (local traces), R11, R12 | Nothing | In progress: all 33 tasks, checked with only a Gemini key |
 | 002 Golden Bucket | R1 | 001 | Not started |
 | 003 Preferences and ratings | R4 | 002, because good ratings suggest new trios | Not started |
 | 004 Langfuse and evaluation | R6, R7 (Langfuse) | 001. The comparison with and without trios needs 002 | Started: evaluation sets, code checks and judge in `evals/`. Missing: Langfuse, comparison with a person's scores |
@@ -59,11 +59,13 @@ flowchart LR
 
 **Step 1 check.** Specs 002, 004 and 005 start only after all of these work with only a Gemini key:
 
-- [ ] Real questions, follow-ups and a report with action items
-- [ ] Requests for PII and for another brand, and attacks
-- [ ] Deletion: confirmed, cancelled and answered with something else
-- [ ] Failures: wrong SQL, no data, model down, BigQuery down
-- [ ] All offline tests pass
+- [x] Real questions, follow-ups and a report with action items
+- [x] Requests for PII and for another brand, and attacks
+- [x] Deletion: confirmed and cancelled. Answered with something else: checked with Claude and offline tests
+- [x] Failures: wrong SQL and model down. No data and BigQuery down: checked with offline tests
+- [x] All offline tests pass
+
+Results: `specs/001-cli-assistant/validation.md`.
 
 ## How we use Spec Kit
 

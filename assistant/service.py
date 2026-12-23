@@ -411,7 +411,7 @@ class Assistant:
 
     def list_chats(self, session: Session) -> list[ChatInfo]:
         """The user's own chats, last used first. Raises sqlite3.Error if they cannot be read."""
-        return self._store.list_chats(session.scope.user_id)
+        return self._store.list_chats(session.scope.user_id, limit=-1)  # all
 
     def open_chat(self, session: Session, chat_id: int) -> tuple[Session, list[Message]] | None:
         """A session that goes on with an earlier chat, and its messages. None: no such chat, or not the user's.
@@ -793,8 +793,13 @@ class Assistant:
         if any(info.title == title for info in turn.saved):  # the model has already saved it with its tool
             return reply, outcome.failure
 
+        user_id = session.scope.user_id
+
         def save(version_of: int | None):
-            return self._store.save_report(session.scope.user_id, session.chat_id, title, reply.text, version_of)
+            # A new version of an incomplete report stays incomplete, unless this turn got data for it.
+            base = self._store.get_report(user_id, version_of) if version_of is not None else None
+            incomplete = base is not None and base.incomplete and not turn.deps.query_worked
+            return self._store.save_report(user_id, session.chat_id, title, reply.text, version_of, incomplete)
 
         try:
             with _step(turn, "save", "report"):

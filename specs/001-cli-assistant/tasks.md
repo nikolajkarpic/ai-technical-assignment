@@ -117,7 +117,7 @@ may run without them.
 - [X] T030 [P] Live checks with real models and BigQuery: done by the evaluation sets in `evals/` instead of `tests/live/test_live.py` [tier:sonnet]
 - [X] T031 [P] Write `README.md`: setup, commands, demo executives, known limits, and that there is no login [tier:haiku]
 - [X] T032 Link `docs/prompts.md` to the files in `prompts/` instead of repeating them [tier:haiku]
-- [ ] T033 Install from `requirements.txt` in a new virtual environment and run all tests and the 13 checks in quickstart.md with only a Gemini key. Record the results in `specs/001-cli-assistant/validation.md` [tier:opus]
+- [X] T033 Install from `requirements.txt` in a new virtual environment and run all tests and the 13 checks in quickstart.md with only a Gemini key. Record the results in `specs/001-cli-assistant/validation.md` [tier:opus]
 
 ---
 

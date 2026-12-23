@@ -563,6 +563,41 @@ async def test_request_limit(make_deps, diesel, fake_runner):
     assert (outcome.failure, outcome.reply.missing) == (FailureReason.limit_reached, MISSING_TEXT)
 
 
+async def test_corrections_do_not_use_up_the_queries(make_deps, diesel, fake_runner):
+    # Two corrected mistakes took 2 of the 6 queries, so a complete report was marked incomplete and not saved.
+    deps = make_deps(diesel, max_queries=2)
+    fake_runner.results = [frame(), frame()]
+    outcome = await ask(deps, BROKEN, BROKEN, query(1), BROKEN, query(2), REPORT)
+    assert (outcome.failure, outcome.reply.missing) == (None, None) and len(fake_runner.executed) == 2
+
+
+async def test_only_broken_queries_end_too(make_deps, diesel, fake_runner):
+    deps = make_deps(diesel, max_queries=2)
+    outcome = await ask(deps, [BROKEN] * 30, SORRY)
+    assert len(query_steps(deps)) == 6 and outcome.failure == FailureReason.limit_reached
+
+
+async def test_a_report_sent_as_an_answer_is_asked_for_once(deps, fake_runner):
+    # Gemini wrote a full report as an answer, so it was not saved.
+    fake_runner.results = [frame()]
+    outcome = await ask(deps, QUERY, ANSWER, REPORT, question="Create a short report on returns in Q3")
+    assert outcome.reply.kind == "report"
+
+
+async def test_an_answer_that_stays_an_answer_is_accepted(deps, fake_runner):
+    fake_runner.results = [frame()]
+    outcome = await ask(deps, QUERY, ANSWER, ANSWER, question="Write a report on returns")
+    assert outcome.reply.kind == "answer" and outcome.failure is None
+
+
+@pytest.mark.parametrize("question", ["What was revenue?", "Which report did I create?", "Give me my report 3"])
+async def test_other_questions_are_not_asked_again(deps, fake_runner, question):
+    fake_runner.results = [frame()]
+    seen = []
+    await ask(deps, QUERY, ANSWER, question=question, seen=seen)
+    assert len(seen) == 2
+
+
 async def test_a_repeated_query_is_not_run_again(deps, fake_runner):
     fake_runner.results = [frame()]
     outcome = await ask(deps, QUERY, QUERY, ANSWER)

@@ -62,3 +62,12 @@ async def test_works_while_blocked(settings, fake_runner):
     [chat] = assistant.list_chats(session)
     opened, _ = assistant.open_chat(session, chat.chat_id)
     assert (await assistant.send(opened, "Hi")).status == "refused"  # opening a chat does not end the block
+
+
+def test_all_chats_are_listed(make):
+    assistant = make()
+    session = assistant.start("ceo")
+    for _ in range(25):
+        chat = assistant._store.create_chat(session.scope)
+        assistant._store.add_message("ceo", chat.chat_id, "turn", "user", "Hi")
+    assert len(assistant.list_chats(session)) == 25

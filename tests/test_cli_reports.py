@@ -1,10 +1,13 @@
 """The command line: confirming a deletion, /reports and /report, with a fake Assistant."""
 
 import signal
+import sys
 from datetime import datetime
+from types import SimpleNamespace
 
 import pytest
 
+from assistant import cli
 from assistant.models import PendingDeletion, Report, ReportInfo, TurnResult
 from tests.test_cli import Fake, ok, run  # noqa: F401  (`run` is a fixture)
 
@@ -45,9 +48,9 @@ class Reports(Fake):
         return next((r for r in self.reports if r.report_id == report_id), None)
 
 
-@pytest.mark.parametrize("answer", ["yes", "no", "only the first one", "1"])
+@pytest.mark.parametrize("answer", ["yes", "no", "", "only the first one", "1"])
 def test_the_answer_goes_to_confirm_as_typed(run, settings, answer):
-    _, out, fake = run("delete", "", answer, "next", fake=Reports(settings, asks(3, 8), done(), ok()))
+    _, out, fake = run("delete", answer, "next", fake=Reports(settings, asks(3, 8), done(), ok()))
     assert fake.confirmed == [(41, answer)] and fake.sent == ["delete", "next"] and fake.stops == 0
     for part in ("Reports to delete: 2", "3. Returns for Amélie 3 (5 Mar 2026)", "8. Returns", "permanent",
                  "Type yes"):
@@ -100,3 +103,13 @@ def test_bad_report_numbers(run, settings):
     _, out, fake = run(*lines, fake=Reports(settings))
     assert fake.opened == [99] and fake.sent == []
     assert out.count("Please type /report") == 5 and "no report with that number" in out
+
+
+def test_typed_ahead_is_discarded_on_windows(monkeypatch):
+    typed = list("yes\r")
+    monkeypatch.setattr(cli, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    keyboard = SimpleNamespace(kbhit=lambda: bool(typed), getwch=lambda: typed.pop(0))
+    monkeypatch.setitem(sys.modules, "msvcrt", keyboard)
+    cli._discard_typed_ahead()
+    assert typed == []

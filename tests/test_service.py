@@ -656,3 +656,14 @@ async def test_two_sessions_run_at_the_same_time(make):
     one, two = assistant.start("ceo"), assistant.start("diesel_manager")
     results = await asyncio.gather(assistant.send(one, "Hi"), assistant.send(two, "Hi"))
     assert all(isinstance(result, TurnResult) and result.status == "ok" for result in results)
+
+
+@pytest.mark.parametrize("queries", [False, True])
+async def test_a_version_of_an_incomplete_report_stays_incomplete_without_new_data(make, fake_runner, queries):
+    fake_runner.results = [frame()]
+    shorter = {"kind": "report", "title": "Short", "text": "Fell.", "version_of": 1}
+    assistant = make(("open_report", {"report_id": 1}), *([QUERY] if queries else []), shorter)
+    session = assistant.start("ceo")
+    assistant._store.save_report("ceo", session.chat_id, "Returns, incomplete", "Q3 is missing.", incomplete=True)
+    await assistant.send(session, "Make report 1 shorter")
+    assert assistant.list_reports(session)[0].incomplete is not queries
