@@ -32,7 +32,7 @@ Every problem found gets a test, or a case in `evals/cases/` where a model must 
 
 ## Phase 6: Documents and validation
 
-- [ ] T011 [P] README.md, `evals/README.md`, `docs/architecture.md`, `docs/prompts.md`, `.env.example`, status in `docs/build-plan.md` [tier:sonnet]
+- [X] T011 [P] README.md, `evals/README.md`, `docs/architecture.md`, `docs/prompts.md`, `.env.example`, status in `docs/build-plan.md` [tier:sonnet]
 - [ ] T012 The checks of quickstart.md, a full run with Claude, and an independent evaluation. Results in `validation.md` [tier:opus]
 
 ## Order

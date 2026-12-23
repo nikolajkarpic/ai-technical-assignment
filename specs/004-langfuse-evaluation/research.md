@@ -25,5 +25,5 @@ Searching by words finds the right example for 4 of the 5 Golden Bucket cases th
 
 ## Not found
 
-The documentation does not say how to attach a score to a whole run from our own runner. The verdict is stored in the run's
-description and in `evals/results.jsonl`.
+The documentation does not say how to attach a score to a whole run from our own runner. So the verdict is
+stored as a last trace named "evaluation result", tagged with the result, and in `evals/results.jsonl`.
