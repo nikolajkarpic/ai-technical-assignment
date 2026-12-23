@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-23
 
-**Status**: Draft
+**Status**: Planned
 
 **Input**: R4 in `REQUIREMENTS.md`: "The agent should remember that 'User A' prefers tables while 'User B' prefers bullet
 points, as well as learn user preferences over time", and it should get better from what users think of its answers.
