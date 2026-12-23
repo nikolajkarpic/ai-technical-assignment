@@ -198,7 +198,9 @@ export function Chat({ executive, chatId, initialMessages, initialRun, chats, on
       setLog((log) => ({
         ...log,
         items: log.items.map((item) =>
-          "result" in item && item.result.pending_deletion ? { result: CANCELLED } : item,
+          "result" in item && item.result.pending_deletion
+            ? { result: { ...CANCELLED, saved_report_id: item.result.saved_report_id } }
+            : item,
         ),
       }));
     } catch (failure) {
@@ -226,11 +228,17 @@ export function Chat({ executive, chatId, initialMessages, initialRun, chats, on
       const result = await answerDeletion(executive.id, requestId, answer);
       setLog((log) => ({
         ...log,
-        items: log.items.map((item, i) =>
-          i === index && "result" in item
-            ? { result, tries: result.pending_deletion ? (item.tries ?? 0) + 1 : 0 }
-            : item,
-        ),
+        items: log.items.map((item, i) => {
+          if (i !== index || !("result" in item)) return item;
+          // The question can also have saved a report. The API's answer does not repeat that.
+          const { saved_report_id: saved, pending_deletion: list } = item.result;
+          const deleted =
+            answer !== "no" && result.status === "ok" && list?.reports.some((report) => report.report_id === saved);
+          return {
+            result: { ...result, saved_report_id: deleted ? null : saved },
+            tries: result.pending_deletion ? (item.tries ?? 0) + 1 : 0,
+          };
+        }),
       }));
       setAnnouncement(announcementOf(result));
       return null;

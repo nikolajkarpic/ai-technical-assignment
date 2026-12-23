@@ -162,10 +162,14 @@ export default function Page() {
     return <Picker executives={executives} error={listError} onRetry={start} onPick={(picked) => open(picked, null)} />;
   }
 
-  function goToChat(next: Executive, chatId: number | null) {
+  function showChat() {
     setSidebarOpen(false);
     // Where the report covers the chat, it has to make way.
     if (window.matchMedia("(max-width: 1023px)").matches) closeReport(false);
+  }
+
+  function goToChat(next: Executive, chatId: number | null) {
+    showChat();
     open(next, chatId);
   }
 
@@ -201,7 +205,7 @@ export default function Page() {
           onOpenChat={(chatId) => {
             // Opening it again would cancel a deletion list that waits there.
             if (chatId !== chat?.chatId) return goToChat(executive, chatId);
-            setSidebarOpen(false);
+            showChat();
             if (sidebarOpen) toggle.current?.focus();
           }}
           onOpenReport={(id) => {

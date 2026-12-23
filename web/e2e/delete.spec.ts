@@ -40,6 +40,31 @@ test("Cancel, a reload and a new message delete nothing", async ({ page }) => {
   await expect(listed(page, title)).toBeVisible();
 });
 
+test("a report saved before the list stays mentioned, unless it was deleted", async ({ page }) => {
+  await choose(page, "Diesel manager");
+  const saveAndDelete = async () => {
+    await ask(page, "Save the figures, then delete all my reports");
+    await expect(card(page)).toBeFocused();
+    await expect(page.getByRole("main")).toContainText("Saved to your reports");
+  };
+
+  await saveAndDelete();
+  await cancel(page).click();
+  await expect(answers(page).last()).toContainText(CANCELLED);
+  await expect(answers(page).last()).toContainText("Saved to your reports");
+
+  await saveAndDelete();
+  await ask(page, "Never mind that");
+  await expect(answers(page).last()).toContainText("You asked: Never mind that");
+  await expect(answers(page).nth(-2)).toContainText(CANCELLED);
+  await expect(answers(page).nth(-2)).toContainText("Saved to your reports");
+
+  await saveAndDelete();
+  await confirm(page).click();
+  await expect(answers(page).last()).toContainText(/Deleted \d+ reports?\./);
+  await expect(answers(page).last()).not.toContainText("Saved to your reports");
+});
+
 test("Confirm deletes what was listed, and an open report closes", async ({ page }) => {
   await choose(page, "Diesel manager");
   const title = await makeReport(page);

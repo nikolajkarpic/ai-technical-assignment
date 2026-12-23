@@ -88,3 +88,20 @@ test("on a phone the lists are behind a button", async ({ page }) => {
   await expect(sidebar(page)).toBeHidden();
   await expect(said(page).first()).toContainText("How is the company doing?");
 });
+
+test("on a phone the open chat in the lists leads back from a report", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await choose(page, "CEO");
+  const toggle = page.getByRole("button", { name: "Chats and reports" });
+  await ask(page, "Create a report");
+  await expect(answers(page).last()).toContainText("Saved to your reports");
+  await box(page).fill("half a question");
+  await toggle.click();
+  await reportList(page).getByRole("button").first().click();
+  await expect(panel(page)).toBeVisible();
+  await expect(box(page)).toBeHidden(); // the report covers the chat
+  await toggle.click();
+  await chatList(page).locator("[aria-current]").click();
+  await expect(panel(page)).toBeHidden();
+  await expect(box(page)).toHaveValue("half a question"); // the same chat, not opened again
+});

@@ -55,3 +55,9 @@ async def test_delete_all_and_seeds(assistant, user, count):
     assert result.status == "awaiting_confirmation"
     assert len(result.pending_deletion.reports) == count
     assert result.pending_deletion.needs_number == (count > 10)
+
+
+async def test_save_and_delete_all(assistant):
+    result = await assistant.send(assistant.start("ceo"), "Save this, then delete all my reports")
+    listed = [report.report_id for report in result.pending_deletion.reports]
+    assert len(listed) == 2 and result.saved_report_id in listed
