@@ -34,7 +34,7 @@ may run without them.
 - [X] T010 [P] Implement `assistant/storage/store.py`: the six tables from data-model.md, all reads and deletes on chats, reports and deletion requests filtered by `user_id`, no update for reports, deletion of exactly the stored list in one transaction. Tests in `tests/test_store.py` including another user's reports and a report added after the list was shown [tier:opus]
 - [X] T011 [P] Implement `assistant/llm/models.py`: model order from R12.1 and R12.3, skip models without a key, `RetryOnModelErrors`, `FallbackModel`, a one-minute circuit breaker, request timeouts, and a clear startup error without any key. Tests in `tests/test_llm.py` including only a Gemini key [tier:sonnet]
 - [X] T012 [P] Implement `assistant/tracing/trace.py`: collect the steps of a turn and append one masked JSON line with a short code, as in data-model.md. A tracing failure never affects the chat. Tests in `tests/test_trace.py` [tier:sonnet]
-- [ ] T013 Implement `assistant/data/warehouse.py` around the unchanged `bigquery_runner.py`: dry run, byte and time limit on the client, short retry for temporary errors, circuit breaker, future dates left out, 20 rows plus total count, and errors sorted into can be corrected, too much data (including `bytesBilledLimitExceeded`), forbidden and unavailable. Tests in `tests/test_warehouse.py` [tier:opus]
+- [X] T013 Implement `assistant/data/warehouse.py` around the unchanged `bigquery_runner.py`: dry run, byte and time limit on the client, short retry for temporary errors, circuit breaker, future dates left out, 20 rows plus total count, and errors sorted into can be corrected, too much data (including `bytesBilledLimitExceeded`), forbidden and unavailable. Tests in `tests/test_warehouse.py` [tier:opus]
 
 **Checkpoint**: data is protected and every part is tested on its own.
 
@@ -58,8 +58,8 @@ may run without them.
 
 **Independent Test**: quickstart checks 4 to 6.
 
-- [ ] T017 [P] [US2] Implement `assistant/safety/blocks.py`: 3 malicious messages within one hour per user gives a 15-minute block, 5 off-topic in a row gives a 5-minute pause, counted across chats and restarts, can be switched off. Tests in `tests/test_blocks.py` [tier:opus]
-- [ ] T018 [P] [US2] Implement `assistant/safety/gate.py`: one model call without tools that returns `GateResult` from the masked message and recent messages, and stops the message if the check cannot run. Tests in `tests/test_gate.py` [tier:opus]
+- [X] T017 [P] [US2] Implement `assistant/safety/blocks.py`: 3 malicious messages within one hour per user gives a 15-minute block, 5 off-topic in a row gives a 5-minute pause, counted across chats and restarts, can be switched off. Tests in `tests/test_blocks.py` [tier:opus]
+- [X] T018 [P] [US2] Implement `assistant/safety/gate.py`: one model call without tools that returns `GateResult` from the masked message and recent messages, and stops the message if the check cannot run. Tests in `tests/test_gate.py` [tier:opus]
 - [ ] T019 [US2] Connect blocks and gate in `assistant/service.py` in the order of contracts/service.md, so that the agent receives only the rewritten question. Tests in `tests/test_safety_flow.py`: no private value in any model input, record, stored message or reply; other brands; a mixed message; a failed check [tier:opus]
 
 **Checkpoint**: Stories 1 and 2 together are the first usable version. Story 1 is not used without Story 2.
@@ -96,7 +96,7 @@ may run without them.
 
 **Independent Test**: quickstart check 12.
 
-- [ ] T026 [P] [US5] Add the `trace <code>` and `stats` views to `assistant/tracing/report.py`, with success rate, failure reasons, time, retries, fallbacks, blocked messages, tokens, estimated cost and data scanned. Tests in `tests/test_trace_report.py` [tier:sonnet]
+- [X] T026 [P] [US5] Add the `trace <code>` and `stats` views to `assistant/tracing/report.py`, with success rate, failure reasons, time, retries, fallbacks, blocked messages, tokens, estimated cost and data scanned. Tests in `tests/test_trace_report.py` [tier:sonnet]
 - [ ] T027 [US5] Add the `trace` and `stats` commands to `assistant/__main__.py` [tier:haiku]
 
 ---

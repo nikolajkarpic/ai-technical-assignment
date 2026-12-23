@@ -60,6 +60,12 @@ Findings marked **tested** were run in this project on 2026-12-23. No open quest
   cannot run, nothing works. The check therefore has a second Gemini model as a backup (R12.3):
   `claude-haiku-5-5`, `gemini-3.5-flash-lite`, `gemini-helium`.
 
+- **Daily limit**: on the free tier `gemini-helium` allows 20 requests per day per project (seen in the error
+  on 2026-12-23). The other Gemini models still answered at that moment. One question needs several requests,
+  so with only a free Gemini key the fallback to the next model is part of normal use, not an exception.
+- **Safety check tested live**: `claude-haiku-5-5` labelled 28 of 28 sample messages correctly and
+  `gemini-3.5-flash-lite` 10 of 10, seven of them attacks.
+
 ## Reaching a limit
 
 - **Decision**: queries stop after 100 seconds. The remaining 20 are for one last model call without tools,

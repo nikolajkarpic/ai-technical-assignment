@@ -35,7 +35,8 @@ QUESTION (for allowed only, otherwise empty)
 Rewrite the message as one clear request that can be understood without the conversation. Keep the
 meaning and every filter, date, number, quoted phrase and placeholder such as [NAME_1] exactly. Add
 nothing the user did not ask for. If the message is already clear, return it unchanged. If it can be
-understood in more than one way, keep it that way. Do not choose a meaning.
+understood in more than one way, keep it that way. Do not choose a meaning, and do not replace a vague word
+with a more specific one.
 
 When the message answers a question the assistant just asked, rewrite it into the full request: the
 earlier request together with the user's choice. If the user leaves the choice to the assistant, say
