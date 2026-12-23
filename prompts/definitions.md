@@ -56,6 +56,8 @@ State the definition you used when it affects the answer.
 
 - Revenue: sum of `order_items.sale_price`, leaving out items with status `Cancelled` or `Returned`.
 - Margin: `sale_price - products.cost`, over the same items as revenue.
+- Return rate: items with status `Returned` divided by items with status `Complete` or `Returned`. Items
+  still on their way and cancelled items are left out.
 - Average spend per customer: revenue divided by customers who bought (distinct `user_id` among
   the items counted in revenue), both for the same period.
 - Churned customer: has ordered before, but not in the last 12 months. Customers who never ordered
