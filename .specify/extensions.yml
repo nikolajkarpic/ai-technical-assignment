@@ -1,0 +1,50 @@
+installed:
+- flow
+settings:
+  auto_execute_hooks: true
+hooks:
+  after_specify:
+  - extension: flow
+    command: speckit.flow.grill
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.flow.grill?
+    description: Grill the user on behavior and edge cases
+    condition: null
+  before_plan:
+  - extension: flow
+    command: speckit.flow.grill-arch
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.flow.grill-arch?
+    description: Grill the user on intended architecture
+    condition: null
+  after_tasks:
+  - extension: flow
+    command: speckit.flow.triage
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.flow.triage?
+    description: Tier tasks and build parallel waves
+    condition: null
+  before_implement:
+  - extension: flow
+    command: speckit.flow.dispatch
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.flow.dispatch?
+    description: Dispatch tiered tasks to subagents
+    condition: null
+  after_implement:
+  - extension: flow
+    command: speckit.flow.review
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.flow.review?
+    description: Complexity-gated code-review loop
+    condition: null

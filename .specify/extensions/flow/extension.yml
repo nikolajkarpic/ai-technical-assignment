@@ -1,0 +1,59 @@
+schema_version: "1.0"
+
+extension:
+  id: flow
+  name: "Grill, Tier, Dispatch, Review"
+  version: "0.1.0"
+  description: "Grill the user after specify (behavior) and before plan (architecture), tier tasks by difficulty, dispatch them to right-sized parallel subagents, and gate implementation behind a code-review loop."
+  category: "process"
+  effect: "read-write"
+  author: financetrackerkarpic
+  license: MIT
+
+requires:
+  speckit_version: ">=0.9.0"
+
+provides:
+  commands:
+    - name: speckit.flow.grill
+      file: commands/speckit.flow.grill.md
+      description: "Interview the user relentlessly about behavior and edge cases; fold answers into spec.md"
+    - name: speckit.flow.grill-arch
+      file: commands/speckit.flow.grill-arch.md
+      description: "Interview the user about the architecture they have in mind; write decisions.md for the plan"
+    - name: speckit.flow.triage
+      file: commands/speckit.flow.triage.md
+      description: "Tag every task with a model tier (haiku/sonnet/opus) and group tasks into parallel waves"
+    - name: speckit.flow.dispatch
+      file: commands/speckit.flow.dispatch.md
+      description: "Run triaged tasks wave by wave on subagents sized to each task's tier"
+    - name: speckit.flow.review
+      file: commands/speckit.flow.review.md
+      description: "Score implementation complexity; run /code-review once, or loop until clean if complex"
+
+hooks:
+  after_specify:
+    command: speckit.flow.grill
+    optional: false
+    description: "Grill the user on behavior and edge cases"
+  before_plan:
+    command: speckit.flow.grill-arch
+    optional: false
+    description: "Grill the user on intended architecture"
+  after_tasks:
+    command: speckit.flow.triage
+    optional: false
+    description: "Tier tasks and build parallel waves"
+  before_implement:
+    command: speckit.flow.dispatch
+    optional: false
+    description: "Dispatch tiered tasks to subagents"
+  after_implement:
+    command: speckit.flow.review
+    optional: false
+    description: "Complexity-gated code-review loop"
+
+tags:
+  - "grill"
+  - "subagents"
+  - "review"

@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "extensions": {
+    "flow": {
+      "version": "0.1.0",
+      "source": "local",
+      "manifest_hash": "sha256:42ae7fda35caf501c86aaafa617671ae5a996e9e60c3d3af9e9e3eebede60a11",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "claude": [
+          "speckit.flow.grill",
+          "speckit.flow.grill-arch",
+          "speckit.flow.triage",
+          "speckit.flow.dispatch",
+          "speckit.flow.review"
+        ]
+      },
+      "registered_skills": [],
+      "installed_at": "2026-12-23T08:46:46.018419+00:00"
+    }
+  }
+}
