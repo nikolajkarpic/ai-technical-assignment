@@ -425,6 +425,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
     check.cancel()
     await _stop_all(list(app.state.users.values()))
+    await asyncio.to_thread(app.state.assistant.close)
 
 
 def create_app(settings: Settings, assistant: Assistant | None = None) -> FastAPI:

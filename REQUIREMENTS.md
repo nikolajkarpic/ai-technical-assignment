@@ -287,7 +287,8 @@ a retry.
   completeness and interpretation. It scores clarity and usefulness from 1 to 5. The judge is a
   different model from the one that answered. Reasons: `specs/004-langfuse-evaluation/judge-metrics.md`.
 - **R6.8** The judge is Claude Opus, and another judge can be chosen, such as a Gemini model for Claude's
-  answers. With only a Gemini key, a second Gemini model is the judge. Test cases with known faults check
+  answers. If Claude cannot answer, a Gemini model takes over, and the
+  result names it. With only a Gemini key, a second Gemini model is the judge. Test cases with known faults check
   the judge itself.
 - **R6.9** A person judges 20 answers, about half with known faults, with the same checks and scales. A criterion counts only if the judge
   agrees with them on it, and the comparison is reported.
