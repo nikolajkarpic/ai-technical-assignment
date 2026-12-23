@@ -65,6 +65,14 @@ Authentication:
   State this limitation in the setup instructions.
 - The web app sends a signed demo JWT and the API verifies it. Switching executive starts a new chat.
 
+Golden Bucket and unclear questions:
+
+- There are no real trios. We define the format and write a small sample set. Explaining in the design how the
+  bucket is updated and how examples are provided at query time matters most.
+- Approval of new trios must scale: human review alone does not.
+- Unclear questions: use a sensible default ("best customers" means total spend), state it and let the user
+  override it. Ask when something like the time period materially changes the answer.
+
 Demo executives (made up, approach confirmed by the client), defined by brand in a config file:
 
 - `ceo`: all brands

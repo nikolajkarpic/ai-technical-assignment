@@ -234,7 +234,7 @@ saved reports.
 
 - **FR-005**: Users MUST be able to ask about customer behavior, product performance, time periods and
   the available data, including follow-up questions and questions that need several steps.
-- **FR-006**: When a question can be understood in more than one way and the result would differ, the
+- **FR-006** (replaced by FR-012 to FR-014 of spec 002, after a client answer): When a question can be understood in more than one way and the result would differ, the
   assistant MUST ask before retrieving data. It asks one short question at a time and offers choices.
   Terms with a set definition (FR-009, FR-010) are not unclear. If the user leaves the choice to the
   assistant, it uses the most common meaning and says so.
