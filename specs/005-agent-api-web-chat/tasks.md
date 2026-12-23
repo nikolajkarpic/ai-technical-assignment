@@ -20,7 +20,7 @@ Its fixes are merged into this branch when they arrive.
 ## Phase 1: Setup
 
 - [X] T001 Add fastapi 0.168.4, uvicorn 0.58.0, pyjwt 2.15.1 and httpx 0.29.0 to `requirements.txt`, `WEB_JWT_SECRET` to `.env.example`, and `web/node_modules`, `web/.next` and Playwright output to `.gitignore`. All existing tests must still pass [tier:sonnet]
-- [ ] T002 [P] Create the Next.js app in `web/` with TypeScript, Tailwind and shadcn/ui, versions from research.md R7, a committed `web/package-lock.json`, and `npm start` and `npm run dev` listening on 127.0.0.1 only. Add only shadcn components that a later task uses [tier:sonnet]
+- [X] T002 [P] Create the Next.js app in `web/` with TypeScript, Tailwind and shadcn/ui, versions from research.md R7, a committed `web/package-lock.json`, and `npm start` and `npm run dev` listening on 127.0.0.1 only. Add only shadcn components that a later task uses [tier:sonnet]
 
 ---
 
