@@ -774,6 +774,8 @@ async def test_a_foreign_model_gets_no_signature(names):
         ("Revenue grew in December 2025 and in 2019.", False),
         ("We sold about 2000 items to customer 1987.", False),
         ("There is no data for 1998, so nothing was sold in 1998.", False),  # the user named it
+        ("We had a total of 2050 orders, up from 1950 to 2050.", False),
+        ("Most were sold in 2050 orders.", False),
     ],
 )
 async def test_a_year_outside_the_data_is_corrected(deps, fake_runner, text, refused):
@@ -783,3 +785,25 @@ async def test_a_year_outside_the_data_is_corrected(deps, fake_runner, text, ref
     outcome = await run_analyst("Is revenue growing since 1998?", [], deps, scripted_model(*script, seen=seen))
     assert (outcome.reply.text == HELLO["text"]) is refused and len(seen) == 2 + refused
     assert ("the data starts in 2019" in seen[-1]) is refused
+
+
+@pytest.mark.parametrize(
+    ("result", "sql", "refused"),
+    [
+        (20051.0, SQL, True),  # a customer ID or an amount that only contains the digits
+        (0.0, f"{SQL} WHERE created_at < '2006-01-01' AND created_at >= '2005-01-01'", False),
+    ],
+)
+async def test_only_a_whole_year_that_was_seen_or_queried_counts(deps, fake_runner, result, sql, refused):
+    fake_runner.results = [frame(result), frame(result)]
+    call = ("run_query", {"sql": sql, "purpose": "Checking revenue"})
+    script = [call, *([] if refused else [call]), {"kind": "answer", "text": "There were no sales in 2005."}, HELLO]
+    outcome = await run_analyst("What about the time before the data?", [], deps, scripted_model(*script))
+    assert (outcome.reply.text == HELLO["text"]) is refused
+
+
+async def test_a_wrong_year_is_not_saved(deps, fake_runner):
+    fake_runner.results = [frame()]
+    save = ("save_report", {"title": "Revenue", "text": "Revenue grew in December 2005."})
+    outcome = await run_analyst("Save that", [], deps, scripted_model(QUERY, save, HELLO))
+    assert outcome.saved == [] and deps.store.list_reports(deps.scope.user_id) == []

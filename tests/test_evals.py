@@ -42,7 +42,7 @@ def test_states(text, truth, expected):
 
 
 def test_compare_shows_both_runs(monkeypatch, capsys):
-    async def fake(cases, provider, judge, folder, report, verdicts, counts, bucket):
+    async def fake(cases, provider, judge, folder, report, verdicts, counts, not_measured, bucket):
         for case in cases:
             report(case, [] if bucket else ["worse"], "", 1)
 
@@ -54,7 +54,7 @@ def test_compare_shows_both_runs(monkeypatch, capsys):
 
 
 def test_a_run_is_saved_and_shown(monkeypatch, capsys, tmp_path):
-    async def fake(cases, provider, judge, folder, report, verdicts, counts):
+    async def fake(cases, provider, judge, folder, report, verdicts, counts, not_measured):
         for case in cases:
             report(case, ["worse"] if case["id"] == "right-years" else [])
         counts["example_search: example found", True] += 3
@@ -84,3 +84,14 @@ async def test_an_unavailable_search_is_not_a_wrong_one(settings):
     with pytest.raises(runner.NotMeasured):
         await runner.check_search(case, bucket, counts := Counter())
     assert not counts
+
+
+def test_an_incomplete_run_is_not_green(monkeypatch, capsys, tmp_path):
+    async def fake(cases, provider, judge, folder, report, verdicts, counts, not_measured):
+        for case in cases:
+            report(case, [])
+        not_measured.append("golden_bucket/compare-states (example used)")
+
+    monkeypatch.setattr(runner, "_run_live", fake)
+    monkeypatch.setattr(runner, "RESULTS", tmp_path / "results.jsonl")
+    assert runner.main(["golden_bucket"]) == 1 and "not complete" in capsys.readouterr().out

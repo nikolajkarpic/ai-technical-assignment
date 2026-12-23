@@ -201,10 +201,10 @@ also_asked = [
 definitions = ["customers", "revenue"]
 status = "approved"
 author = "sample"
-version = 1
+version = 2
 checked_on = 2026-12-23
 sql = '''
--- Example values to replace: the period
+-- Example values to replace: the period, and the number of customers (20) in all three places
 WITH spend AS (
   SELECT user_id,
     ROUND(SUM(IF(status NOT IN ('Cancelled', 'Returned'), sale_price, 0)), 2) AS total_spend,

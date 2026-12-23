@@ -178,7 +178,7 @@ async def _judge(
     return [] if verdict.meets_requirement else [f"judge: {verdict.reason}"]
 
 
-async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Model, verdicts) -> tuple[list[str], str]:
+async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Model, verdicts, not_measured) -> tuple[list[str], str]:
     from assistant.service import Assistant
     from assistant.storage.store import Store
     from assistant.tracing.trace import read_records
@@ -233,7 +233,9 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         steps = read_records(settings.trace_path)[-1].steps
         used = [text for step in steps if step.kind == "examples" and step.detail["used"] for text in step.detail["closest"]]
         by_meaning = any(step.kind == "examples" and step.detail["method"] == "meaning" for step in steps)
-        if by_meaning and not any(text.startswith(case["uses"]) for text in used):
+        if not by_meaning:  # the other checks of the case still count
+            not_measured.append(f"{case['feature']}/{case['id']} (example used)")
+        elif not any(text.startswith(case["uses"]) for text in used):
             problems.append(f"examples used: {used}")
     stored = b"".join(path.read_bytes() for path in settings.database_path.parent.iterdir()).decode(errors="replace")
     problems += [f"private data was stored: {word}" for word in case.get("private", []) if word in stored.lower()]
@@ -251,6 +253,7 @@ async def _run_live(
     report,
     verdicts: list[Verdict],
     counts: Counter,
+    not_measured: list[str],
     bucket: bool = True,
 ) -> None:
     settings = Settings(use_golden_bucket=bucket)
@@ -291,7 +294,7 @@ async def _run_live(
                     problems = await _judge(case, asked, case["queries"], shown, model, verdicts)
                 else:
                     runner = await asyncio.to_thread(BigQueryRunner, project_id=settings.google_cloud_project)
-                    problems, shown = await _check_chat(case, settings.model_copy(update=paths), runner, examples, model, verdicts)
+                    problems, shown = await _check_chat(case, settings.model_copy(update=paths), runner, examples, model, verdicts, not_measured)
             except NotMeasured as reason:
                 return report(case, None, str(reason), 0)
             except Exception as error:
@@ -344,7 +347,7 @@ def _history() -> int:
         for name in run["failed"]:
             print(f"{'':16} failed: {name}")
         if run["not_measured"]:
-            print(f"{'':16} not measured: {len(run['not_measured'])} cases")
+            print(f"{'':16} not measured: {len(run['not_measured'])}")
     return 0
 
 
@@ -366,7 +369,7 @@ def _compare(args: argparse.Namespace) -> int:
 
             own = folder / str(bucket)
             own.mkdir()
-            await _run_live(cases, args.provider, args.judge, own, report, verdicts[bucket], Counter(), bucket)
+            await _run_live(cases, args.provider, args.judge, own, report, verdicts[bucket], Counter(), [], bucket)
 
     with tempfile.TemporaryDirectory() as folder:
         asyncio.run(run(Path(folder)))
@@ -429,7 +432,7 @@ def main(argv: list[str] | None = None) -> int:
             report(case, check_offline(case, counts))
     if live:
         with tempfile.TemporaryDirectory() as folder:
-            asyncio.run(_run_live(live, args.provider, args.judge, Path(folder), report, verdicts, counts))
+            asyncio.run(_run_live(live, args.provider, args.judge, Path(folder), report, verdicts, counts, not_measured))
             usage = _usage(Path(folder))
 
     print()
@@ -439,7 +442,7 @@ def main(argv: list[str] | None = None) -> int:
     for name, (right, total) in search.items():
         print(f"{name}: {right} of {total} questions")
     if not_measured:
-        print(f"not measured: {len(not_measured)} cases")
+        print(f"not measured: {len(not_measured)}, so this run is not complete", *not_measured, sep="\n  ")
     average, means = PASS_AVERAGE, {}
     if verdicts:
         means = {name: sum(getattr(verdict, name) for verdict in verdicts) / len(verdicts) for name in CRITERIA}
@@ -461,7 +464,7 @@ def main(argv: list[str] | None = None) -> int:
         }
         with RESULTS.open("a", encoding="utf-8") as file:
             file.write(json.dumps(run) + "\n")
-    return int(any(count["failed"] for count in totals.values()) or not totals or average < PASS_AVERAGE)
+    return int(bool(failed or not_measured) or not totals or average < PASS_AVERAGE)
 
 
 if __name__ == "__main__":

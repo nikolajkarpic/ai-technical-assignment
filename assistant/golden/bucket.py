@@ -112,6 +112,10 @@ def _words(text: str) -> frozenset[str]:
     return frozenset(word[:-1] if len(word) > 3 and word.endswith("s") else word for word in words)
 
 
+def _same_wording(left: str, right: str) -> bool:
+    return _WORD.findall(left.casefold()) == _WORD.findall(right.casefold())
+
+
 def _overlap(left: frozenset[str], right: frozenset[str]) -> float:
     """At most 0.5 for one word in common: "How many customers do we have?" is not "Show me the top customers"."""
     return 2 * len(left & right) / max(len(left) + len(right), 4)
@@ -139,7 +143,10 @@ class Bucket:
                 logger.warning("Searching examples by meaning failed: %s", type(error).__name__)
                 self._paused_until = _clock() + _PAUSE_S
         words = _words(question)
-        scores = [max(_overlap(words, _words(text)) for text in trio.wordings) for trio in self._trios]
+        scores = [
+            max(1.0 if _same_wording(question, text) else _overlap(words, _words(text)) for text in trio.wordings)
+            for trio in self._trios
+        ]
         return self._rank("words", scores, self._settings.min_word_similarity)
 
     async def _by_meaning(self, question: str) -> list[float]:

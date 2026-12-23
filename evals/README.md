@@ -54,7 +54,7 @@ them, so that a change of prompt, model or example can be compared with the vers
 | Passed | Cases passed, per feature, with the names of the failed ones |
 | Judge | Average scores for intent, support, clarity and usefulness |
 | Example found | Questions with a fitting example for which the search found it |
-| Not measured | Cases that could not run, such as `example_search` when the daily limit of the free Gemini tier (1,000 embeddings) is used up. A golden run needs about 150. They count as neither passed nor failed |
+| Not measured | Cases that could not run, such as `example_search` when the daily limit of the free Gemini tier (1,000 embeddings) is used up. A golden run needs about 150. They count as neither passed nor failed, and the run ends with an error because it is not complete |
 | No example used | Questions without a fitting example for which none was used |
 | Seconds, $/turn | Median time and average cost of one message, from the traces |
 

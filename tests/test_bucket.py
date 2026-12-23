@@ -134,6 +134,7 @@ async def test_one_word_in_common_is_not_enough(make):
         search = await bucket.find(question)
         assert (search.matches, search.closest.trio.id, search.closest.similarity) == ([], closest, 0.5)
     assert ids(await bucket.find("Who are our top customers?")) == ["top"]
+    assert ids(await bucket.find("show me sales month by month")) == ["months"]  # the same wording always fits
 
 
 async def test_a_damaged_trio_is_skipped(make):

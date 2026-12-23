@@ -167,6 +167,9 @@ class Store:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
+            if "method" not in {column["name"] for column in conn.execute("PRAGMA table_info(gaps)")}:
+                # A database from before this column was added.
+                conn.execute("ALTER TABLE gaps ADD COLUMN method TEXT NOT NULL DEFAULT 'none'")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:

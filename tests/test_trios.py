@@ -53,7 +53,7 @@ def test_fields(trio):
     for name in ("also_asked", "definitions"):
         assert trio[name] and all(isinstance(text, str) and text.strip() for text in trio[name])
     assert 2 <= len(trio["also_asked"]) <= 3
-    assert (trio["status"], trio["author"], trio["version"]) == ("approved", "sample", 1)
+    assert (trio["status"], trio["author"]) == ("approved", "sample") and trio["version"] >= 1
     assert 120 <= len(trio["report"].split()) <= 260  # three of them go into one prompt
 
 

@@ -93,6 +93,13 @@ status = ["ok"]
 max_queries = 0
 
 [[case]]
+id = "period-left-to-the-assistant"
+issue = "The rule never to choose a period had no exception for 'you decide', so the same question could come back"
+sets = ["golden"]
+turns = ["Who are our best customers?", "you decide"]
+kind = ["answer"]
+
+[[case]]
 id = "right-years"
 issue = "Gemini wrote December 2005 for the December 2025 in the result"
 sets = ["pr", "golden"]
