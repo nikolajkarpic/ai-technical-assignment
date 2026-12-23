@@ -5,6 +5,7 @@ loop, because the assistant is not thread-safe: use `async def` for every route 
 """
 
 import asyncio
+import itertools
 import logging
 import os
 import secrets
@@ -21,7 +22,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Send
@@ -29,8 +30,18 @@ from starlette.types import ASGIApp, Message, Receive, Send
 from assistant.cli import STORAGE_TEXT, WRONG_TEXT, _quiet_logging
 from assistant.config import Settings, load_settings
 from assistant.identity import IdentityError, SecretError, check_secret, verify_identity
-from assistant.models import FailureReason, Scope, TurnResult
-from assistant.service import BUSY_TEXT, FAILURE_TEXTS, STOPPED_TEXT, Assistant, Session, Setup
+from assistant.models import ChatInfo, FailureReason, Report, ReportInfo, Scope, TurnResult
+from assistant.service import (
+    BUSY_TEXT,
+    CANCELLED_TEXT,
+    FAILURE_TEXTS,
+    STOPPED_TEXT,
+    Assistant,
+    Session,
+    Setup,
+    _decision,
+)
+from assistant.storage.store import Message as ChatMessage
 from assistant.tracing.trace import CODE_ALPHABET
 
 logger = logging.getLogger("assistant.api")  # __name__ is "__main__" when run as a program
@@ -73,7 +84,16 @@ class Run:
         self.changed.set()
         self.changed = asyncio.Event()
 
-    async def answer(self, turn: Coroutine[Any, Any, TurnResult]) -> None:
+    def close_list(self, outcome: TurnResult) -> None:
+        """If its deletion list no longer waits, `result` becomes `outcome`: it is never offered again."""
+        last = self.events[-1] if self.events else None
+        if last is None or last.event != "result" or self.session._waiting is not None:
+            return
+        if (offered := last.data["result"]).pending_deletion is not None:
+            outcome = outcome.model_copy(update={"saved_report_id": offered.saved_report_id})
+            self.events[-1] = ServerSentEvent(event="result", data={**last.data, "result": outcome})
+
+    async def answer(self, assistant: Assistant, turn: Coroutine[Any, Any, TurnResult]) -> None:
         """Gets the started `send` and not the text, which must not be kept once it is masked."""
         result = TurnResult(status="stopped", message=STOPPED_TEXT)  # if the task is cancelled at shutdown
         try:
@@ -85,8 +105,9 @@ class Run:
             result = TurnResult(status="failed", message=text, code=code)
         finally:
             # No await from here on: whoever sees the result can ask the next question.
-            # T016: cancel a deletion list here if `followers` is 0.
             self.add("result", chat_id=self.session.chat_id, result=result)
+            if not self.followers:  # nobody saw the deletion list, if there is one
+                assistant.stop(self.session)
 
 
 class UserState:
@@ -101,9 +122,12 @@ class UserState:
     def busy(self) -> bool:
         return self.run is not None and not self.run.task.done()
 
-    def new_chat(self) -> None:
+    def cancel_deletion(self) -> None:
         if not self.busy:  # while a question runs, no deletion is waiting
             self.stop()
+
+    def new_chat(self) -> None:
+        self.cancel_deletion()
         self.session = self.assistant.start_for(self.session.scope)
 
     def ask(self, chat_id: int, text: str) -> bool:
@@ -121,7 +145,7 @@ class UserState:
             lambda step: run.add("progress", text=step),
             on_message=lambda masked, hidden: run.add("message", text=masked, hidden=hidden),
         )
-        run.task = asyncio.create_task(run.answer(turn))
+        run.task = asyncio.create_task(run.answer(self.assistant, turn))
         return True
 
     def stop(self) -> None:
@@ -161,6 +185,15 @@ async def _current_run(run_id: str, user: CurrentUser) -> Run:
 CurrentRun = Annotated[Run, Depends(_current_run)]
 
 
+async def _chat_id(chat_id: int) -> int:
+    if chat_id < 1:  # the store fails on numbers below the range of SQLite
+        raise HTTPException(404)
+    return chat_id
+
+
+ChatId = Annotated[int, Depends(_chat_id)]
+
+
 async def _followed_run(run: CurrentRun) -> AsyncIterator[Run]:
     """Counted here and not in the stream: this always ends with the request, a paused generator does not."""
     run.followers += 1
@@ -198,6 +231,11 @@ async def status(request: Request, user: CurrentUser) -> Status:
     )
 
 
+@router.get("/chats")
+async def chats(user: CurrentUser) -> list[ChatInfo]:
+    return user.assistant.list_chats(user.session)
+
+
 class NewChat(BaseModel):
     chat_id: int
 
@@ -208,12 +246,26 @@ async def new_chat(user: CurrentUser) -> NewChat:
     return NewChat(chat_id=user.session.chat_id)
 
 
+class OpenedChat(ChatInfo):
+    messages: list[ChatMessage]
+
+
+@router.post("/chats/{chat_id}/open")
+async def open_chat(chat_id: ChatId, user: CurrentUser) -> OpenedChat:
+    """Only shows it: the core's `open_chat` could stop the question. `ask` calls that when the user goes on."""
+    if user.assistant.read_chat(user.session, chat_id) is None:
+        raise HTTPException(404)
+    user.cancel_deletion()
+    chat, messages = user.assistant.read_chat(user.session, chat_id)  # again, now with the cancellation
+    return OpenedChat(**chat.model_dump(), messages=messages)
+
+
 class Question(BaseModel):
     text: str  # its length and content are checked by the core
 
 
 @router.post("/chats/{chat_id}/messages", status_code=202, response_model=RunInfo)
-async def ask(chat_id: int, question: Question, user: CurrentUser) -> RunInfo | JSONResponse:
+async def ask(chat_id: ChatId, question: Question, user: CurrentUser) -> RunInfo | JSONResponse:
     # No await in here: of two requests at the same moment, the second one must see the run of the first.
     if user.busy:
         info = RunInfo(run_id=user.run.run_id, chat_id=user.run.session.chat_id)
@@ -226,15 +278,14 @@ async def ask(chat_id: int, question: Question, user: CurrentUser) -> RunInfo | 
 @router.get("/runs/{run_id}/events", response_class=EventSourceResponse)
 async def events(run: Annotated[Run, Depends(_followed_run)]) -> AsyncIterator[ServerSentEvent]:
     """All events from the first one on. Closing the stream does not stop the run."""
-    sent = 0
-    while True:
-        changed = run.changed
-        for event in run.events[sent:]:
-            yield event
-            if event.event == "result":
-                return
-            sent += 1
-        await changed.wait()
+    for number in itertools.count():
+        while number == len(run.events):
+            await run.changed.wait()
+        run.close_list(TurnResult(status="ok", message=CANCELLED_TEXT))
+        event = run.events[number]
+        yield event
+        if event.event == "result":
+            return
 
 
 class Stopped(BaseModel):
@@ -245,6 +296,38 @@ class Stopped(BaseModel):
 async def stop(run: CurrentRun, user: CurrentUser) -> Stopped:
     # Without the first check, the core would cancel a deletion list that the finished run left waiting.
     return Stopped(stopped=not run.task.done() and user.assistant.stop(run.session))
+
+
+class Answer(BaseModel):
+    answer: str = Field(pattern=r"^(yes|no|[0-9]{1,6})$")  # so it can never be a chat message
+
+
+@router.post("/deletions/{request_id}")
+async def answer_deletion(request_id: int, body: Answer, user: CurrentUser) -> TurnResult:
+    session, answer = user.run.session if user.run else user.session, body.answer
+    waiting = session._waiting
+    if waiting and waiting.request.request_id == request_id and _decision(answer, waiting.request) is None:
+        # A wrong number, which the core would take for a chat message. For a long list, its reply to a plain "yes"
+        # fits: the list still waits for the number. For a short list, "yes" would delete.
+        if not waiting.request.needs_number:
+            raise HTTPException(422)
+        answer = "yes"
+    result = await user.assistant.confirm(session, request_id, answer)
+    if user.run:
+        user.run.close_list(result)
+    return result
+
+
+@router.get("/reports")
+async def reports(user: CurrentUser) -> list[ReportInfo]:
+    return user.assistant.list_reports(user.session)
+
+
+@router.get("/reports/{report_id}")
+async def report(report_id: int, user: CurrentUser) -> Report:
+    if (found := user.assistant.open_report(user.session, report_id)) is None:
+        raise HTTPException(404)
+    return found
 
 
 async def _health(request: Request) -> JSONResponse:

@@ -234,22 +234,6 @@ async def test_stop_after_the_end_keeps_a_deletion_list(make, signed, ceo):
         assert len(left(assistant)) == 1
 
 
-async def test_a_list_of_another_chat_is_cancelled_by_a_message(make, signed, ceo):
-    assistant, me = make(DELETE, HELLO), signed(ceo)
-    add(assistant, "Client X")
-    hold = Hold(assistant)
-    async with serve(assistant) as (app, client):
-        await ask(client, me, await new_chat(client, me), ASK)
-        run = app.state.users["ceo"].run
-        await hold.reached.wait()
-        other = await new_chat(client, me)
-        hold.go.set()
-        await run.task
-        assert run.session._waiting
-        await follow(client, me, await ask(client, me, other))
-        assert run.session._waiting is None and stored(assistant, run.session)[-1].text == CANCELLED_TEXT
-
-
 async def test_new_chat_during_a_run_and_back(make, signed, ceo):
     assistant, me = make(HELLO, ANSWER), signed(ceo)
     hold = Hold(assistant)

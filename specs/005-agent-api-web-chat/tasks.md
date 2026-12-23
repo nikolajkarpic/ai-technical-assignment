@@ -70,7 +70,7 @@ Its fixes are merged into this branch when they arrive.
 **Independent Test**: quickstart checks 7 and 8.
 
 - [ ] T015 [US3] Create `web/components/deletion-card.tsx` and use it in `web/components/chat.tsx`: number, titles, "permanent", Confirm and Cancel, a number field above 10 reports, buttons off after the first press, focus on the card and not on Confirm. Test in `web/e2e/delete.spec.ts`: cancel, confirm, reload while waiting, typed message instead (needs T014, T016) [tier:sonnet]
-- [ ] T016 [US3] Add `POST /deletions/{request_id}` to `assistant/api.py`, accepting only `yes`, `no` or a number of up to 6 digits, and cancel a list when a run ends without followers. A repeated stream offers a list only while it waits. Tests in `tests/test_api_deletion.py`: confirm, cancel, twice, wrong number, 11 reports, old request, other user, nobody following, new message, chat opened (needs T009) [tier:opus]
+- [X] T016 [US3] Add `POST /deletions/{request_id}` to `assistant/api.py`, accepting only `yes`, `no` or a number of up to 6 digits, and cancel a list when a run ends without followers. A repeated stream offers a list only while it waits. Tests in `tests/test_api_deletion.py`: confirm, cancel, twice, wrong number, 11 reports, old request, other user, nobody following, new message, chat opened (needs T009) [tier:opus]
 
 ---
 
@@ -82,7 +82,7 @@ Its fixes are merged into this branch when they arrive.
 
 - [X] T017 [P] [US4] Create `web/components/report-panel.tsx`: title, date in local time, incomplete mark, formatted text, Copy and Close, beside the chat (needs T010) [tier:sonnet]
 - [ ] T018 [US4] Create `web/components/sidebar.tsx` and connect it in `web/app/page.tsx`: new chat, 20 chats, all reports, empty texts, loaded again after each result and deletion. While a question runs elsewhere, a chat can be read, sending is off, and the busy chat can be opened or stopped. An open report closes when it is deleted. Test in `web/e2e/history.spec.ts` (needs T015, T017, T019) [tier:sonnet]
-- [ ] T019 [US4] Add `GET /chats`, `POST /chats/{chat_id}/open`, `GET /reports` and `GET /reports/{report_id}` to `assistant/api.py`. Opening uses `read_chat`, cancels a waiting deletion and never stops a run. All work while the user is blocked. 503 if the database cannot be read. Tests in `tests/test_api_history.py`, including a chat started in the CLI and a chat held with other brands (needs T016) [tier:sonnet]
+- [X] T019 [US4] Add `GET /chats`, `POST /chats/{chat_id}/open`, `GET /reports` and `GET /reports/{report_id}` to `assistant/api.py`. Opening uses `read_chat`, cancels a waiting deletion and never stops a run. All work while the user is blocked. 503 if the database cannot be read. Tests in `tests/test_api_history.py`, including a chat started in the CLI and a chat held with other brands (needs T016) [tier:sonnet]
 
 ---
 
