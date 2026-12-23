@@ -1,0 +1,25 @@
+# The backup search by words, used without a Gemini key. It misses many, but must not use a wrong example. No models.
+
+[[case]]
+id = "clear-wording"
+issue = "The search by words must work without any key"
+sets = ["pr", "golden"]
+finds = "top-customers"
+questions = ["Who are our top customers?", "Who were our best customers in 2025?"]
+
+[[case]]
+id = "one-word-is-not-enough"
+issue = "One word in common was enough, so 'How many customers do we have?' got the top customers as an example"
+sets = ["pr", "golden"]
+finds = ""
+questions = [
+  "How many customers do we have?",
+  "What were our sales last month?",
+  "How many customers do we have in Spain?",
+  "What was revenue last month?",
+  "What is the average age of our customers?",
+  "How do you calculate revenue?",
+  "What is our cheapest product?",
+  "List my saved reports",
+  "Hello, what can you do?",
+]

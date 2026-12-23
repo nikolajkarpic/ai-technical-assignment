@@ -52,8 +52,10 @@ check and how they present it. The agent uses both.
 **Updating the bucket (design only)**
 
 - **R1.10** New trios come from analysts, or are suggested from well-rated answers.
-- **R1.11** Before a trio goes live, figures and PII are removed, its SQL is tested, and an analyst
-  approves it. Only approved trios are used.
+- **R1.11** Before a trio goes live, figures and PII are removed and its SQL is tested. Only approved
+  trios are used. The approval must scale (client answer): after automatic checks, an AI judge
+  and the evaluation, low-risk trios go live by themselves. Analysts decide on high-risk ones in groups and
+  check a sample of the rest.
 - **R1.12** Live trios are rechecked regularly, then corrected or retired when tables or definitions
   change.
 - **R1.13** In production, trios are stored in Cloud Storage and searched in PostgreSQL with pgvector,
@@ -195,13 +197,13 @@ The model understands the request. Code finds the reports, asks for confirmation
 - **R4.8** Users can rate an answer as good or bad, with an optional comment, in the CLI and the web
   chat. The rating is linked to the trace of the answer.
 - **R4.9** A good rating creates a suggested Golden Bucket trio, with figures and PII removed. It is
-  not used until a person approves it (R1.11).
+  not used until it is approved (R1.11). In the prototype, a person approves it.
 - **R4.10** A bad rating creates a suggested evaluation case, which a person completes with the
   expected behavior.
 - **R4.11** One command lists the suggestions and approves or rejects them. It is separate from the
   chat, so executives do not see it.
-- **R4.12** The agent never changes its own instructions or examples. A change goes live only after a
-  person approves it and the evaluation does not get worse.
+- **R4.12** The agent never changes its own instructions. A change goes live only after a person approves
+  it and the evaluation does not get worse. New examples follow the approval flow in R1.11.
 - **R4.13** Shared learning contains no PII and no brand figures.
 
 **Design only**
@@ -403,8 +405,10 @@ a retry.
 - Use calendar periods in UTC ("last month" is the full previous month), state the exact dates, and
   compare an unfinished period with the same number of days of the earlier one.
 - Answer questions about customer behavior, product performance and time-based metrics.
-- Ask first when a question can be understood in more than one way, with one short question and choices.
-  Terms with a set definition, such as revenue, are not unclear.
+- Use sensible defaults for unclear questions, such as total spend for "best customers". State the
+  definition used and let the user change it (client answer).
+- Ask first, with one short question and choices, when the answer would change materially and there is
+  no default, such as a missing time period.
 - Show at most 20 rows of a list with the total number, and more on request. Totals use all rows.
 - Explain what data is available and what can be done with it.
 - Handle follow-up questions and questions that need several queries.

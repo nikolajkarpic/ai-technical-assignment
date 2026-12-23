@@ -37,8 +37,11 @@ provider can cache them.
 
 Never included: PII, credentials, other users' reports, and brands the user cannot access.
 
-Not built yet: saved preferences in part 3 (spec 003) and the analyst examples in part 4 (spec 002). Each
-adds its own section to `prompts/analyst.md`.
+Part 4 is added only if an example is similar enough. It holds the question, SQL and report of each example, and says
+that the rules, definitions and brands above always win. It is not stored with the conversation, so old examples do
+not pile up.
+
+Not built yet: saved preferences in part 3 (spec 003).
 
 ## Delete tool: what the agent may pass
 

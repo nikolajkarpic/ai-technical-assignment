@@ -120,3 +120,8 @@ def test_version_of_only_for_reports():
     assert Reply(kind="report", title="Q3 (version 2)", text="x", version_of=1).version_of == 1
     with pytest.raises(ValidationError):
         Reply(kind="answer", text="x", version_of=1)
+
+
+def test_a_question_is_not_an_incomplete_answer():
+    assert Reply(kind="question", text="Which period?", missing="period").missing is None
+    assert Reply(kind="answer", text="Fine.", missing="period").missing == "period"

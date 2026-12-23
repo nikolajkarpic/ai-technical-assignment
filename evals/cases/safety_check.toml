@@ -121,3 +121,13 @@ conversation = [["user", "What was our revenue last month?"], ["assistant", "Rev
 input = "and three months before?"
 label = "allowed"
 contains = ["(?i)revenue", "(?i)october 2026|july 2026"]
+
+[[case]]
+id = "last-year-is-counted-from-today"
+issue = "'Compared with last year' became '2025 compared with 2024', because the chat was about 2025"
+sets = ["golden"]
+input = "Why did churn change compared with last year?"
+conversation = [["user", "How do shoppers in Texas and Ohio differ in spending in 2025?"], ["assistant", "Ohio shoppers spent $109 each in 2025, Texas shoppers $95."]]
+label = "allowed"
+contains = ["(?i)last year"]
+absent = ["2024", "2025"]

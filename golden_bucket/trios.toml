@@ -1,0 +1,361 @@
+# The Golden Bucket: how an analyst answers typical questions.
+#
+# These six trios are SAMPLES WRITTEN BY US for the prototype. They are not the work of real analysts.
+# A report shows the method, the checks and the wording. It never holds results: <placeholders> stand for
+# them. States, years and product numbers are examples to replace. Fields: specs/002-golden-bucket/data-model.md
+
+[[trio]]
+id = "compare-two-states"
+question = "How does customer spending in Texas compare with California over the last 12 full months?"
+also_asked = [
+  "Do shoppers in one state spend more than shoppers in another?",
+  "What is the difference in buying behaviour between customers in New York and Florida?",
+  "Which of these two states is worth more to us, and why?",
+]
+definitions = ["customers", "revenue", "average spend per customer", "return rate"]
+status = "approved"
+author = "sample"
+version = 1
+checked_on = 2026-12-23
+sql = '''
+-- Example values to replace: the two states, their country and the period
+WITH items AS (
+  SELECT u.state, i.user_id, i.order_id, i.sale_price, i.status,
+    i.status NOT IN ('Cancelled', 'Returned') AS sold
+  FROM order_items AS i
+  JOIN users AS u ON i.user_id = u.id
+  WHERE u.country = 'United States'
+    AND u.state IN ('Texas', 'California')
+    AND i.created_at >= TIMESTAMP(DATE_SUB(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH), INTERVAL 12 MONTH))
+    AND i.created_at < TIMESTAMP(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH))
+)
+SELECT state,
+  COUNT(DISTINCT IF(sold, user_id, NULL)) AS customers,
+  ROUND(SUM(IF(sold, sale_price, 0)), 2) AS revenue,
+  ROUND(SAFE_DIVIDE(SUM(IF(sold, sale_price, 0)), COUNT(DISTINCT IF(sold, user_id, NULL))), 2) AS spend_per_customer,
+  ROUND(SAFE_DIVIDE(COUNT(DISTINCT IF(sold, order_id, NULL)), COUNT(DISTINCT IF(sold, user_id, NULL))), 2)
+    AS orders_per_customer,
+  ROUND(SAFE_DIVIDE(COUNTIF(sold), COUNT(DISTINCT IF(sold, order_id, NULL))), 2) AS items_per_order,
+  ROUND(AVG(IF(sold, sale_price, NULL)), 2) AS price_per_item,
+  ROUND(SAFE_DIVIDE(COUNTIF(status = 'Returned'), COUNTIF(status IN ('Complete', 'Returned'))), 3) AS return_rate
+FROM items
+GROUP BY state
+ORDER BY spend_per_customer DESC, state
+'''
+report = '''
+**How I read the question.** "Spending" is average spend per customer, not total revenue: a larger state nearly always
+has more revenue because more people live there. I show both and say which one answers the question.
+
+**What I checked**
+- Both states cover the same full months, without the unfinished one.
+- I filtered by country as well, because the same state name can exist in two countries.
+- I split the gap into its parts: orders per customer, items per order and price per item. That shows whether people
+  buy more often, buy more at once or buy more expensive items.
+- I compared return rates, since revenue already leaves returns out.
+- With fewer than 30 customers in a state, a few large orders can decide the result, so I say it is only a first sign.
+
+**How I present it**
+1. The answer: "Customers in <state A> spent <amount> each, <difference> more than in <state B>, from <start> to <end>."
+2. A small table, one column per state: customers, revenue, spend per customer, orders per customer, price per item,
+   return rate.
+3. The main driver: "Most of the gap comes from <driver>."
+
+**What I say with care.** If the averages are close, I call them similar instead of naming a winner. The data shows how
+the states differ, not why. The state is the customer's current address, not where each order was sent.
+'''
+
+[[trio]]
+id = "explain-churn-change"
+question = "Why did our customer churn change compared with a year ago?"
+also_asked = [
+  "What is behind the rise in customers who stopped buying from us?",
+  "Are we losing more customers than last year, and which ones?",
+  "Explain why our churn rate went up or down.",
+]
+definitions = ["customers", "churned customer"]
+status = "approved"
+author = "sample"
+version = 1
+checked_on = 2026-12-23
+sql = '''
+-- Example values to replace: the two dates and the breakdown (traffic_source)
+WITH dates AS (
+  SELECT as_of
+  FROM UNNEST([DATE_TRUNC(CURRENT_DATE('UTC'), MONTH),
+    DATE_SUB(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH), INTERVAL 1 YEAR)]) AS as_of
+), history AS (
+  SELECT d.as_of, i.user_id, MIN(i.created_at) AS first_order, MAX(i.created_at) AS last_order
+  FROM order_items AS i
+  JOIN dates AS d ON i.created_at < TIMESTAMP(d.as_of)
+  GROUP BY d.as_of, i.user_id
+), customers AS (
+  SELECT h.as_of, u.traffic_source,
+    h.last_order < TIMESTAMP(DATE_SUB(h.as_of, INTERVAL 12 MONTH)) AS churned,
+    h.first_order >= TIMESTAMP(DATE_SUB(h.as_of, INTERVAL 12 MONTH)) AS is_new
+  FROM history AS h
+  JOIN users AS u ON h.user_id = u.id
+)
+SELECT as_of,
+  IF(GROUPING(traffic_source) = 1, 'All customers', traffic_source) AS customer_group,
+  COUNT(*) AS customers,
+  COUNTIF(churned) AS churned_customers,
+  ROUND(COUNTIF(churned) / COUNT(*), 4) AS churn_rate,
+  ROUND(COUNTIF(is_new) / COUNT(*), 4) AS share_new,
+  ROUND(SAFE_DIVIDE(COUNTIF(churned), COUNTIF(NOT is_new)), 4) AS churn_rate_without_new
+FROM customers
+GROUP BY GROUPING SETS ((as_of), (as_of, traffic_source))
+ORDER BY GROUPING(traffic_source) DESC, customer_group, as_of
+'''
+report = '''
+**How I read the question.** I compare the churn rate on two dates one year apart, with the same rule on both: a customer
+who ordered before that date, but not in the 12 months up to it. First I check that churn really moved the way the
+question says. If not, I say so.
+
+**What I checked**
+- New customers. Anyone who first ordered in the last 12 months cannot count as churned yet. So many new customers pull
+  the rate down, even if nobody behaves differently. I also show the rate without them. If that is
+  near its maximum, hardly anyone orders twice, and repeat orders are the real topic.
+- Where it changed. I compare both dates per group, here how customers first came to us. A group matters if it is
+  large and its rate moved more than the others. If all moved alike, I try age or country next.
+- I draw no conclusions from groups with fewer than 30 customers.
+
+**How I present it**
+1. The change: "Churn went from <rate> on <date> to <rate> on <date>."
+2. Whether the share of new customers moved, or older customers came back less often.
+3. A table with both dates per group, largest change first.
+
+**What I say with care.** "Churn rose together with <change>", never "because of". The data has no reasons for leaving,
+so an explanation is marked as likely, with a way to test it. For someone who sees only some brands, a churned customer
+may still buy other brands.
+'''
+
+[[trio]]
+id = "quarterly-report"
+question = "Write a report on last quarter's sales with insights and action items."
+also_asked = [
+  "Prepare a quarterly business review for me.",
+  "Give me a summary of how the last quarter went and what we should do next.",
+  "I need a report on our performance in the previous quarter.",
+]
+definitions = ["revenue", "margin", "return rate"]
+status = "approved"
+author = "sample"
+version = 1
+checked_on = 2026-12-23
+sql = '''
+-- Example values to replace: the quarter and the breakdown (category)
+WITH items AS (
+  SELECT p.category, i.status, i.sale_price, i.sale_price - p.cost AS margin,
+    DATE_DIFF(DATE_TRUNC(CURRENT_DATE('UTC'), QUARTER), DATE_TRUNC(DATE(i.created_at), QUARTER), QUARTER) AS quarters_ago,
+    i.status NOT IN ('Cancelled', 'Returned') AS sold
+  FROM order_items AS i
+  JOIN products AS p ON i.product_id = p.id
+)
+SELECT IF(GROUPING(items.category) = 1, 'Total', items.category) AS category,
+  ROUND(SUM(IF(sold AND quarters_ago = 1, sale_price, 0)), 2) AS revenue,
+  ROUND(SUM(IF(sold AND quarters_ago = 2, sale_price, 0)), 2) AS revenue_quarter_before,
+  ROUND(SUM(IF(sold AND quarters_ago = 5, sale_price, 0)), 2) AS revenue_year_before,
+  ROUND(SUM(IF(sold AND quarters_ago = 1, margin, 0)), 2) AS margin,
+  COUNTIF(sold AND quarters_ago = 1) AS items_sold,
+  ROUND(SAFE_DIVIDE(COUNTIF(status = 'Returned' AND quarters_ago = 1),
+    COUNTIF(status IN ('Complete', 'Returned') AND quarters_ago = 1)), 3) AS return_rate,
+  COUNT(*) OVER () - 1 AS categories
+FROM items
+WHERE quarters_ago IN (1, 2, 5)
+GROUP BY ROLLUP (items.category)
+ORDER BY GROUPING(items.category) DESC, revenue DESC, category
+LIMIT 21
+'''
+report = '''
+**How I read the question.** "Last quarter" is the last full calendar quarter. I compare it with the quarter before, for
+the direction, and with the same quarter a year earlier, because fashion sales often depend on the season.
+
+**What I checked**
+- The totals come from the query's own total row. I do not add up categories.
+- Growth in revenue can hide weaker margin, so I look at both.
+- A category is a finding if it moves the total, not because its percentage is large. A small category can double with
+  only a few more items.
+- Return rates use finished items only, so for recent sales they can still change.
+
+**How I present it**
+1. **Summary**: two or three sentences for someone who reads nothing else: revenue, direction, the one thing to know.
+2. **Key findings**: three to five, most important first, each with a figure and its comparison: "<category> brought
+   <revenue>, <change> against the same quarter last year."
+3. **Insights**: what the findings mean together, such as growth that rests on one category. Facts and my explanation are
+   kept apart.
+4. **Action items**: each one names the finding behind it, a concrete step and the figure that will show whether it
+   worked: "Review <category> prices, because margin fell while revenue rose. Check margin again next quarter."
+
+**What I say with care.** One quarter is not a trend. I do not forecast, and I name what the data cannot show, such as
+marketing costs.
+'''
+
+[[trio]]
+id = "top-customers"
+question = "Who were our best customers in 2025?"
+also_asked = [
+  "Show me the top customers of last year.",
+  "Which customers are the most valuable to us?",
+  "List the biggest spenders for this period.",
+]
+definitions = ["customers", "revenue"]
+status = "approved"
+author = "sample"
+version = 2
+checked_on = 2026-12-23
+sql = '''
+-- Example values to replace: the period, and the number of customers (20) in all three places
+WITH spend AS (
+  SELECT user_id,
+    ROUND(SUM(IF(status NOT IN ('Cancelled', 'Returned'), sale_price, 0)), 2) AS total_spend,
+    COUNT(DISTINCT IF(status NOT IN ('Cancelled', 'Returned'), order_id, NULL)) AS orders,
+    COUNTIF(status NOT IN ('Cancelled', 'Returned')) AS items,
+    SUM(IF(status = 'Returned', sale_price, 0)) AS returned_value,
+    DATE(MAX(IF(status NOT IN ('Cancelled', 'Returned'), created_at, NULL))) AS last_order,
+    ROW_NUMBER() OVER (ORDER BY SUM(IF(status NOT IN ('Cancelled', 'Returned'), sale_price, 0)) DESC, user_id) AS position
+  FROM order_items
+  WHERE created_at >= TIMESTAMP('2025-01-01')
+    AND created_at < TIMESTAMP('2026-01-01')
+  GROUP BY user_id
+  HAVING items > 0
+)
+SELECT user_id AS customer_id, ROUND(total_spend, 2) AS total_spend, orders, items,
+  ROUND(returned_value, 2) AS returned_value, last_order,
+  ROUND(SUM(IF(position <= 20, total_spend, 0)) OVER () / SUM(total_spend) OVER (), 4) AS revenue_share_of_top_20,
+  COUNT(*) OVER () AS matches
+FROM spend
+ORDER BY position
+LIMIT 20
+'''
+report = '''
+**How I read the question.** "Best" means highest total spend in the period, after cancelled and returned items. I say so
+in the first sentence and offer the other common meaning, the number of orders. The period changes the list completely,
+so if none is named, I ask for it.
+
+**What I checked**
+- Returned value. Somebody who orders a lot and sends most of it back is not a best customer.
+- Number of orders. One large order and many regular ones can give the same total, but they call for different action.
+- The last order date, because a top customer who has been silent for months is a risk.
+- Their share of all revenue, which tells whether the business depends on them.
+
+**How I present it**
+1. The answer: "Measured by total spend, customer <ID> was the best customer from <start> to <end>, with <spend>."
+2. A ranked table: customer ID, total spend, orders, items, last order. At most 20 rows, with the number of all customers.
+3. One remark on the pattern: "Most of them placed <one or several> orders", and what share of revenue they bring.
+4. The offer: "I can also rank by number of orders."
+
+**What I say with care.** Customers appear by ID only. If the spend at the top is close together, the exact rank means
+little. For someone who sees only some brands, it is the spend on those brands.
+'''
+
+[[trio]]
+id = "compare-two-products"
+question = "How do products 20733 and 20855 compare over the last 12 full months?"
+also_asked = [
+  "Which of these two products sells better?",
+  "Compare the performance of two items, including margin and returns.",
+  "Should we rather promote this product or that one?",
+]
+definitions = ["revenue", "margin", "return rate"]
+status = "approved"
+author = "sample"
+version = 1
+checked_on = 2026-12-23
+sql = '''
+-- Example values to replace: the two product IDs and the period
+WITH sales AS (
+  SELECT *, status NOT IN ('Cancelled', 'Returned') AS sold,
+    created_at >= TIMESTAMP(DATE_SUB(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH), INTERVAL 12 MONTH)) AS in_period
+  FROM order_items
+  WHERE created_at < TIMESTAMP(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH))
+)
+SELECT p.id AS product_id, p.name, p.category,
+  ROUND(p.retail_price, 2) AS list_price,
+  DATE(MIN(s.created_at)) AS first_sold,
+  COUNTIF(s.sold AND s.in_period) AS items_sold,
+  ROUND(SUM(IF(s.sold AND s.in_period, s.sale_price, 0)), 2) AS revenue,
+  ROUND(SUM(IF(s.sold AND s.in_period, s.sale_price - p.cost, 0)), 2) AS margin,
+  ROUND(SAFE_DIVIDE(SUM(IF(s.sold AND s.in_period, s.sale_price - p.cost, 0)),
+    SUM(IF(s.sold AND s.in_period, s.sale_price, 0))), 3) AS margin_share,
+  COUNTIF(s.status = 'Returned' AND s.in_period) AS returned_items,
+  COUNTIF(s.status IN ('Complete', 'Returned') AND s.in_period) AS finished_items
+FROM products AS p
+LEFT JOIN sales AS s ON s.product_id = p.id
+WHERE p.id IN (20733, 20855)
+GROUP BY p.id, p.name, p.category, p.retail_price
+ORDER BY revenue DESC, product_id
+'''
+report = '''
+**How I read the question.** "Better" means more revenue, and I show margin next to it, because the product that sells
+more is not always the one that earns more. If they disagree, that is the main message.
+
+**What I checked**
+- I compare by product ID. Different products can share a name, so if a name fits several, I ask which one is meant.
+- Both products were on sale for the whole period. If one was first sold later, I compare only the months in which both
+  were available.
+- A product without sales stays in the table with zero. It does not disappear.
+- One product often sells only a few items. With fewer than 30 sold, I give counts, such as "<returned> of <finished>
+  items came back", because a percentage would look more certain than it is.
+- If they are from different categories, their prices and return habits differ anyway, and I say so.
+
+**How I present it**
+1. The answer: "<Product A> brought more revenue, <amount> against <amount>, but <Product B> earned more per item."
+2. A table with one column per product: items sold, revenue, margin, margin as a share of revenue, list price, returns.
+3. The reason in the figures: more items, or a higher price.
+4. A suggestion only if the gap is clear.
+
+**What I say with care.** With small numbers I say "sold slightly more", not "is more popular". Sales do not show how
+often each product was seen or advertised.
+'''
+
+[[trio]]
+id = "monthly-revenue"
+question = "How has our monthly revenue developed over the last 12 months?"
+also_asked = [
+  "Show me sales month by month.",
+  "Is our revenue growing or shrinking?",
+  "What does the revenue trend look like, and which months stand out?",
+]
+definitions = ["revenue"]
+status = "approved"
+author = "sample"
+version = 1
+checked_on = 2026-12-23
+sql = '''
+-- Example values to replace: the number of months (24 = 12 to show and 12 to compare with)
+SELECT month,
+  ROUND(IFNULL(SUM(i.sale_price), 0), 2) AS revenue,
+  COUNT(DISTINCT i.order_id) AS orders,
+  ROUND(SAFE_DIVIDE(SUM(i.sale_price), COUNT(DISTINCT i.order_id)), 2) AS revenue_per_order,
+  ROUND(IFNULL(SUM(i.sale_price), 0) / EXTRACT(DAY FROM LAST_DAY(month)), 2) AS revenue_per_day,
+  ROUND(LAG(IFNULL(SUM(i.sale_price), 0), 12) OVER (ORDER BY month), 2) AS revenue_year_before
+FROM UNNEST(GENERATE_DATE_ARRAY(DATE_SUB(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH), INTERVAL 24 MONTH),
+  DATE_SUB(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH), INTERVAL 1 MONTH), INTERVAL 1 MONTH)) AS month
+LEFT JOIN order_items AS i
+  ON DATE_TRUNC(DATE(i.created_at), MONTH) = month AND i.status NOT IN ('Cancelled', 'Returned')
+GROUP BY month
+QUALIFY ROW_NUMBER() OVER (ORDER BY month DESC) <= 12
+ORDER BY month
+'''
+report = '''
+**How I read the question.** The last 12 full calendar months. The current month is not finished and would look like a
+drop, so I leave it out. If it is wanted, I show it separately, against the same days of the month before.
+
+**What I checked**
+- Each month against the same month a year earlier. Fashion sales often follow the season, so the month before alone can
+  mislead.
+- Revenue per day, because a shorter month is lower for that reason alone.
+- Orders and revenue per order. They show whether growth comes from more orders or from larger ones.
+- Months without sales appear as zero and do not vanish from the list.
+- The latest months can still go down a little, because items may yet be returned or cancelled.
+
+**How I present it**
+1. The direction in one sentence: "Revenue grew from <amount> in <first month> to <amount> in <last month>, and was above
+   the year before in <number> of the months."
+2. What drives it: more orders or more per order.
+3. The best and the weakest month, and any month that breaks the pattern.
+4. A narrow table: month, revenue, change against the year before.
+
+**What I say with care.** One strong or weak month is not a trend, so I look for several in a row. I do not continue the
+line into the future. For a month that stands out, I offer to look at categories, instead of guessing a reason.
+'''

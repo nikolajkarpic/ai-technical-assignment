@@ -46,6 +46,7 @@ from pydantic_ai.usage import UsageLimits
 from assistant.config import ROOT, Settings
 from assistant.data.sql_guard import TABLES, ForbiddenQuery
 from assistant.data.warehouse import DatabaseDown, FixableQuery, QueryTimeout, Warehouse
+from assistant.golden.bucket import Trio
 from assistant.llm.models import classify_error, estimate_cost
 from assistant.models import FailureReason, QueryResult, Reply, Report, ReportInfo, Scope
 from assistant.safety.masking import Masker
@@ -92,6 +93,15 @@ _NUMBER = re.compile(
     (?P<harmless>[\s-]?(?:MB|GB|rows?|queries|characters|seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b)?""",
     re.I | re.X,
 )
+_YEAR = re.compile(
+    r"\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:\ \d{1,2},)?|q[1-4]|quarter|in|since|during|year)"
+    r"\s(?P<year>(?:19|20)\d\d)\b(?![,.]\d)"
+    # "in 2050 orders" is a count. So are most numbers after "of", "from" and "to", so these are left out above.
+    r"(?!\s(?:\w+\s)?(?:orders|items|products|units|customers|shoppers|buyers|users|people|sign-ups|returns)\b)|\b(?P<iso>(?:19|20)\d\d)-[01]\d\b",
+    re.I,
+)
+_SEEN_YEAR = re.compile(r"(?<![\d.])(?:19|20)\d\d(?!\.?\d)")  # not a part of a longer number
+_FIRST_YEAR = 2019  # of the data
 _SCALES = {"t": 1e3, "k": 1e3, "m": 1e6, "b": 1e9}
 
 
@@ -109,6 +119,7 @@ class Deps(BaseModel):
     recorder: TurnRecorder
     on_progress: Callable[[str], None]
     deadline: float  # time.monotonic() value at which queries must stop
+    examples: list[Trio] = Field(default_factory=list)  # from the Golden Bucket, best first
 
     # Fixed for the turn: Claude rejects its earlier thinking when the instructions change between requests.
     _now: datetime = PrivateAttr(default_factory=lambda: datetime.now(UTC))
@@ -220,18 +231,37 @@ analyst = Agent(
 
 @analyst.instructions
 def _session(ctx: RunContext[Deps]) -> str:
-    scope = ctx.deps.scope
+    scope, now = ctx.deps.scope, ctx.deps._now
     brands = "all brands" if scope.all_brands else ", ".join(scope.brands)
     lines = [
         "# This session",
         "",
-        f"- Now: {ctx.deps._now:%A %Y-%m-%d %H:%M} UTC",
+        f"- Now: {now:%A %Y-%m-%d %H:%M} UTC",
+        # Spelled out, because models tend to take the year they were trained in for the current one.
+        f"- The current year is {now.year} and not finished. {now.year - 1} and all years before it are finished.",
         f"- User: {scope.name}",
         f"- Brands: {brands}",
     ]
     if not scope.all_brands:
         lines.append("- All figures cover only these brands. Say so in your answer.")
     return "\n".join(lines)
+
+
+@analyst.instructions
+def _examples(ctx: RunContext[Deps]) -> str | None:
+    """In the instructions and not in a message, so that they are not stored and do not count as known figures."""
+    if not ctx.deps.examples:
+        return None
+    parts = [
+        "# Examples from our analysts",
+        "",
+        "How analysts answered similar questions. Reference only: use what fits, such as the meaning of vague words, "
+        "the checks and the structure. The rules, definitions and brands above always win over an example. The queries "
+        "hold sample values, so write your own for this question. The examples hold no results. Never mention them.",
+    ]
+    for number, trio in enumerate(ctx.deps.examples, 1):
+        parts += ["", f"## Example {number}: {trio.question}", "", "```sql", trio.sql.strip(), "```", "", trio.report.strip()]
+    return "\n".join(parts)
 
 
 def _purpose(text: str, masker: Masker) -> str:
@@ -354,6 +384,7 @@ async def save_report(ctx: RunContext[Deps], title: str, text: str, version_of: 
     with deps.recorder.step("tool", "save_report") as step:
         if kinds := sorted({*deps.masker.find_private(title), *deps.masker.find_private(text)}):
             raise ModelRetry(f"The report contains private data ({', '.join(kinds)}). Remove it, then save again.")
+        _check_years(ctx, f"{title}\n{text}")
         if _unverified(ctx, f"{title}\n{text}"):
             raise ToolFailed("Not saved: no query has worked in this conversation, so its figures are not verified.")
         title = title[:120]
@@ -567,6 +598,33 @@ def _unverified(ctx: RunContext[Deps], text: str) -> bool:
     return any(is_figure and value not in known for value, is_figure in _numbers(text))
 
 
+def _wrong_years(ctx: RunContext[Deps], text: str) -> list[str]:
+    """Years outside the data that nobody mentioned. Small models have written 2005 for the 2025 in a result.
+
+    A year in a query counts as mentioned: "no sales in 2018" is a right answer after looking for them.
+    """
+    years = {match["year"] or match["iso"] for match in _YEAR.finditer(text)}
+    strange = {year for year in years if not _FIRST_YEAR <= int(year) <= ctx.deps._now.year + 1}
+    if not strange:
+        return []
+    for message in ctx.messages:
+        for part in message.parts:
+            if isinstance(part, UserPromptPart) or (isinstance(part, ToolReturnPart) and part.tool_name != REPLY_TOOL):
+                strange.difference_update(_SEEN_YEAR.findall(str(part.content)))
+            elif isinstance(part, ToolCallPart) and part.tool_name == run_query.__name__:
+                strange.difference_update(_SEEN_YEAR.findall(str(part.args)))
+    return sorted(strange)
+
+
+def _check_years(ctx: RunContext[Deps], text: str) -> None:
+    if years := _wrong_years(ctx, text):
+        ctx.deps.recorder.add_step("check", "wrong year", years=years)
+        raise ModelRetry(
+            f"The year {', '.join(years)} is wrong: no result has it, and the data starts in {_FIRST_YEAR}. Today is "
+            f"{ctx.deps._now:%Y-%m-%d}. Read the dates in the results again and correct every date in the text."
+        )
+
+
 @analyst.output_validator
 def _check_reply(ctx: RunContext[Deps], reply: Reply) -> Reply:
     deps = ctx.deps
@@ -576,6 +634,7 @@ def _check_reply(ctx: RunContext[Deps], reply: Reply) -> Reply:
     if kinds := sorted({kind for text in shown for kind in deps.masker.find_private(text)}):
         deps.recorder.add_step("check", "private data in the reply", kinds=kinds)
         raise ModelRetry(f"The reply contains private data ({', '.join(kinds)}). Remove it. Use customer IDs only.")
+    _check_years(ctx, "\n".join(shown))
     # The choices are left out: they can hold a limit to pick from, such as "over $500".
     unfounded = reply.kind == "report" and not _used_data(ctx) and not _changes_opened_report(ctx, reply)
     if unfounded or _unverified(ctx, "\n".join(shown[:3])):

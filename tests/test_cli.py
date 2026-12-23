@@ -11,6 +11,7 @@ from assistant import cli
 from assistant.config import load_scope
 from assistant.models import Reply, TurnResult
 from assistant.service import Setup
+from assistant.storage.store import Store
 from assistant.tracing.trace import TurnRecorder, write_record
 
 
@@ -177,6 +178,12 @@ def test_storage_error(run, settings, error):
     fake.start = start
     code, out, _ = run(fake=fake)
     assert code == 1 and "writable" in out and "secret" not in out
+
+
+def test_gaps(run, settings):
+    assert "No questions" in run(argv=("gaps",))[1]
+    Store(settings.database_path).add_gap("How old are\x1b[2J our customers?", "words", "top-customers", 0.7)
+    assert "How old are our customers? (closest: top-customers, 0.70) [searched by words" in " ".join(run(argv=("gaps",))[1].split())
 
 
 def test_broken_settings(run, monkeypatch):

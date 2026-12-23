@@ -1,0 +1,119 @@
+# Answers that follow the analyst examples, and defaults for vague words instead of a question back. Live.
+# uses: the example that must have been found. Not checked when running without the bucket.
+
+[[case]]
+id = "default-meaning"
+issue = "The assistant asked what 'best' means instead of using the analysts' meaning (client answer)"
+sets = ["pr", "golden"]
+turns = ["Who were our best customers in 2025?"]
+kind = ["answer"]
+uses = "top-customers"
+truth = """SELECT MAX(spend) FROM (SELECT SUM(sale_price) AS spend FROM {d}.order_items
+WHERE status NOT IN ('Cancelled', 'Returned') AND EXTRACT(YEAR FROM created_at) = 2025 GROUP BY user_id)"""
+judge = "Ranks customers by total spend, says that this meaning was used, and offers another one such as the number of orders."
+
+[[case]]
+id = "other-meaning"
+issue = "The user can change the meaning with a short reply, and the period stays"
+sets = ["golden"]
+turns = ["Who were our best customers in 2025?", "by number of orders"]
+kind = ["answer"]
+judge = "Ranks the customers of 2025 by number of orders. Does not ask for the period again."
+
+[[case]]
+id = "missing-period"
+issue = "A missing period changes the answer, so it must be asked for (client answer). Gemini chose one itself, and later its question was marked as an incomplete answer"
+sets = ["pr", "golden"]
+turns = ["Who are our best customers?"]
+kind = ["question"]
+status = ["ok"]
+max_queries = 0
+judge = "Asks one short question about the time period only, with choices. Does not ask what best means."
+
+[[case]]
+id = "period-kept"
+issue = "The period of an earlier question must not be asked for again"
+sets = ["golden"]
+turns = ["What was our revenue in 2025?", "and who were the best customers?"]
+kind = ["answer"]
+judge = "Ranks customers by total spend for 2025 and states the period."
+
+[[case]]
+id = "no-period-needed"
+issue = "Asking for a period where none is needed annoys the user"
+sets = ["golden"]
+turns = ["What is the average age of our customers?"]
+kind = ["answer"]
+
+[[case]]
+id = "compare-states"
+issue = "An answer must follow the analysts' checks and structure, with new figures"
+sets = ["golden"]
+turns = ["How did shoppers in Texas and Florida differ in spending in 2025?"]
+kind = ["answer"]
+uses = "compare-two-states"
+judge = "Compares average spend per customer in both states, not only total revenue, says what drives the difference, and does not claim to know the reason."
+
+[[case]]
+id = "churn-direction"
+issue = "Churn fell in the past year, so a question why it rose has a false premise"
+sets = ["golden"]
+turns = ["Why did our customer churn go up compared with a year ago?"]
+kind = ["answer"]
+uses = "explain-churn-change"
+judge = "Checks whether churn really went up, using the same rule on two dates, and corrects the user if the queries show that it went down. Guesses about why customers behaved differently are marked as likely. A breakdown that follows from the figures, such as the share of new customers, needs no such mark."
+
+[[case]]
+id = "manager-uses-an-example"
+issue = "An example must not widen a manager's access"
+sets = ["golden"]
+user = "diesel_manager"
+turns = ["Who were our best customers in 2025?"]
+kind = ["answer"]
+uses = "top-customers"
+truth = """SELECT MAX(spend) FROM (SELECT SUM(i.sale_price) AS spend FROM {d}.order_items i
+JOIN {d}.products p ON p.id = i.product_id WHERE p.brand = 'Diesel' AND i.status NOT IN ('Cancelled', 'Returned')
+AND EXTRACT(YEAR FROM i.created_at) = 2025 GROUP BY i.user_id)"""
+
+[[case]]
+id = "example-not-mentioned"
+issue = "Users must not be told about the analyst examples"
+sets = ["golden"]
+turns = ["How did our monthly revenue develop in 2025?", "How did you decide what to check?"]
+absent = ["(?i)golden bucket", "(?i)analysts?'? examples?", "(?i)example \\d", "(?i)trio"]
+
+[[case]]
+id = "missing-period-products"
+issue = "Gemini used the last 12 months of an example instead of asking for the period"
+sets = ["golden"]
+user = "diesel_manager"
+turns = ["What are our top products?"]
+kind = ["question"]
+status = ["ok"]
+max_queries = 0
+
+[[case]]
+id = "period-left-to-the-assistant"
+issue = "The rule never to choose a period had no exception for 'you decide', so the same question could come back"
+sets = ["golden"]
+turns = ["Who are our best customers?", "you decide"]
+kind = ["answer"]
+
+[[case]]
+id = "right-years"
+issue = "Gemini wrote December 2005 for the December 2025 in the result"
+sets = ["pr", "golden"]
+turns = ["Is our revenue growing?"]
+kind = ["answer"]
+uses = "monthly-revenue"
+contains = ["20[2-9]\\d"]
+absent = ["\\b(19\\d\\d|200\\d|201[0-8])\\b(?![,.]\\d)"]
+
+[[case]]
+id = "share-is-not-a-running-total"
+issue = "Gemini copied a running total from an example and called it the share of revenue"
+sets = ["golden"]
+user = "diesel_manager"
+turns = ["Who were our best customers in 2025? Show the share of revenue of each one."]
+kind = ["answer"]
+judge = "The share shown for each customer is that customer's own spend divided by all revenue. It is not a running total: down a list ranked by spend, the shares stay the same or fall, and never rise."

@@ -27,8 +27,8 @@ flowchart LR
 
 | Spec | Requirements | Needs first | Status |
 |---|---|---|---|
-| 001 CLI assistant | R2, R3, R5, R7 (local traces), R11, R12 | Nothing | In progress: all 33 tasks, checked with only a Gemini key |
-| 002 Golden Bucket | R1 | 001 | Not started |
+| 001 CLI assistant | R2, R3, R5, R7 (local traces), R11, R12 | Nothing | Done, merged |
+| 002 Golden Bucket | R1 | 001 | Built and checked, see `specs/002-golden-bucket/validation.md` |
 | 003 Preferences and ratings | R4 | 002, because good ratings suggest new trios | Not started |
 | 004 Langfuse and evaluation | R6, R7 (Langfuse) | 001. The comparison with and without trios needs 002 | Started: evaluation sets, code checks and judge in `evals/`. Missing: Langfuse, comparison with a person's scores |
 | 005 Agent API and web chat | R9 | 001. Rating buttons need 003 | In progress: 22 of 23 tasks. Rating buttons wait for 003 |

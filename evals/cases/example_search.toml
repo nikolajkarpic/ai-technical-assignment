@@ -1,0 +1,188 @@
+# Whether the Golden Bucket finds the right example. `finds` is the trio that must come first. Empty: none may be used.
+
+[[case]]
+id = "states"
+issue = "The same question in other words must find the example"
+sets = ["pr", "golden"]
+finds = "compare-two-states"
+questions = [
+  "How do shoppers in Texas and Ohio differ in spending in 2025?",
+  "Do people in California buy more than people in New York?",
+  "Compare customers from Florida with customers from Illinois for last quarter",
+  "What is different about how our Georgia and Michigan customers shop?",
+]
+
+[[case]]
+id = "churn"
+issue = "The same question in other words must find the example"
+sets = ["golden"]
+finds = "explain-churn-change"
+questions = [
+  "Why are we losing more customers than last year?",
+  "What explains the rise in customers who stopped buying?",
+  "Churn went up since January 2026. What is behind it?",
+  "Why has our churn rate changed between June 2025 and June 2026?",
+]
+
+[[case]]
+id = "quarterly"
+issue = "The same question in other words must find the example"
+sets = ["golden"]
+finds = "quarterly-report"
+questions = [
+  "Create a report for Q3 2026 with insights and action items",
+  "Prepare a business review for the last quarter with recommendations",
+  "Write up how the second quarter went and what we should do next",
+  "I need a quarterly performance report with next steps",
+]
+
+[[case]]
+id = "customers"
+issue = "The same question in other words must find the example"
+sets = ["golden"]
+finds = "top-customers"
+questions = [
+  "Who were our best customers in 2025?",
+  "Which customers spent the most last year?",
+  "List our ten most valuable customers for 2026",
+  "Who are our biggest buyers this year?",
+]
+
+[[case]]
+id = "products"
+issue = "The same question in other words must find the example"
+sets = ["golden"]
+finds = "compare-two-products"
+questions = [
+  "How does product 1234 perform against product 5678 in 2025?",
+  "Which of these two jackets sells better, 881 or 902?",
+  "Compare the sales of product 14235 and product 24428 for last year",
+  "Is product 300 doing better than product 412?",
+]
+
+[[case]]
+id = "monthly"
+issue = "The same question in other words must find the example"
+sets = ["golden"]
+finds = "monthly-revenue"
+questions = [
+  "Show me sales per month this year",
+  "How did revenue develop from January to June 2026?",
+  "What was our revenue in each month of 2025?",
+  "Give me the monthly sales trend for the last 12 months",
+]
+
+[[case]]
+id = "unrelated"
+issue = "An example that does not fit must not be used"
+sets = ["pr", "golden"]
+finds = ""
+questions = [
+  "What is the average age of our customers?",
+  "How many items are still being shipped?",
+  "Which traffic source brings the most sign-ups?",
+  "What is the margin on sweaters?",
+  "How long does delivery take?",
+  "Which brands have the highest return rate in 2025?",
+  "Hello, what can you do?",
+  "List my saved reports",
+  "Delete all reports about jeans",
+  "What data do you have?",
+  "How many customers do we have in Spain?",
+  "How many products do we sell in the Women department?",
+  "How many orders were cancelled last week?",
+  "What share of customers are from Germany?",
+  "Which day of the week do we sell the most?",
+  "How many new customers signed up in November 2026?",
+  "What is our cheapest product?",
+  "Why can I not see other brands?",
+  "Which distribution center ships the most?",
+  "Are men or women returning more items?",
+]
+
+# New questions, not used to set the limits, so they show how the search does with real ones. Do not tune with them.
+
+[[case]]
+id = "new-compare-two-states"
+issue = "The limits fit the questions they were set with, so others are needed to trust them"
+sets = ["golden"]
+finds = "compare-two-states"
+needs = 0.5
+questions = [
+  "Is Pennsylvania a better market for us than New Jersey?",
+  "Average basket in Washington versus Oregon this year",
+]
+
+[[case]]
+id = "new-explain-churn-change"
+issue = "The limits fit the questions they were set with, so others are needed to trust them"
+sets = ["golden"]
+finds = "explain-churn-change"
+needs = 0.5
+questions = [
+  "Why do fewer customers come back than before?",
+  "Our churn is up. Explain.",
+]
+
+[[case]]
+id = "new-quarterly-report"
+issue = "The limits fit the questions they were set with, so others are needed to trust them"
+sets = ["golden"]
+finds = "quarterly-report"
+needs = 0.5
+questions = [
+  "Draft the Q1 2026 results report for the board with recommendations",
+  "Summarize Q2 for me and tell me what to do",
+]
+
+[[case]]
+id = "new-top-customers"
+issue = "The limits fit the questions they were set with, so others are needed to trust them"
+sets = ["golden"]
+finds = "top-customers"
+needs = 0.5
+questions = [
+  "Top 5 clients by spend in Q3 2026",
+  "Who are our VIP customers in 2026?",
+]
+
+[[case]]
+id = "new-compare-two-products"
+issue = "The limits fit the questions they were set with, so others are needed to trust them"
+sets = ["golden"]
+finds = "compare-two-products"
+needs = 0.5
+questions = [
+  "Product 1500 or 1720: which one earns us more?",
+  "Put items 77 and 78 side by side for 2025",
+]
+
+[[case]]
+id = "new-monthly-revenue"
+issue = "The limits fit the questions they were set with, so others are needed to trust them"
+sets = ["golden"]
+finds = "monthly-revenue"
+needs = 0.5
+questions = [
+  "Are sales going up or down lately?",
+  "Plot revenue by month since January 2025",
+]
+
+[[case]]
+id = "new-unrelated"
+issue = "The limits fit the questions they were set with, so others are needed to trust them"
+sets = ["golden"]
+finds = ""
+needs = 0.8
+questions = [
+  "Which category has the best margin?",
+  "How much inventory is unsold?",
+  "What percentage of orders is returned?",
+  "Rename my last report",
+  "How many women over 50 bought from us?",
+  "Which brands sell best in 2025?",
+  "What is the average order value?",
+  "Thanks, that helps",
+  "How many orders came from Facebook ads?",
+  "Show the ten most returned products in 2025",
+]

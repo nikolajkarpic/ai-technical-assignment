@@ -60,6 +60,14 @@ CREATE TABLE IF NOT EXISTS deletion_requests (
     created_at TEXT NOT NULL,
     answered_at TEXT
 );
+CREATE TABLE IF NOT EXISTS gaps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    question TEXT NOT NULL,
+    method TEXT NOT NULL,
+    closest TEXT,
+    similarity REAL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS safety_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id TEXT NOT NULL,
@@ -80,6 +88,16 @@ class Message(BaseModel):
     role: Literal["user", "assistant"]
     text: str
     status: str
+    created_at: datetime
+
+
+class Gap(BaseModel):
+    """A question without a similar example in the Golden Bucket."""
+
+    question: str
+    method: str  # of the search: "words" misses more than "meaning"
+    closest: str | None
+    similarity: float | None
     created_at: datetime
 
 
@@ -149,6 +167,9 @@ class Store:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
+            if "method" not in {column["name"] for column in conn.execute("PRAGMA table_info(gaps)")}:
+                # A database from before this column was added.
+                conn.execute("ALTER TABLE gaps ADD COLUMN method TEXT NOT NULL DEFAULT 'none'")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -252,6 +273,21 @@ class Store:
                 (chat_id, user_id, limit),
             ).fetchall()
         return [row["model_history"] for row in reversed(rows)]
+
+    # Gaps in the Golden Bucket. Without the user: analysts need the question, not who asked it
+
+    def add_gap(self, question: str, method: str, closest: str | None, similarity: float | None) -> None:
+        with self._transaction() as conn:
+            conn.execute(
+                "INSERT INTO gaps (question, method, closest, similarity, created_at) VALUES (?, ?, ?, ?, ?)",
+                (question, method, closest, similarity, _now()),
+            )
+
+    def list_gaps(self, limit: int = 50) -> list[Gap]:
+        """Newest first."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM gaps ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [Gap(**row) for row in rows]
 
     # Reports: insert and delete only, never update
 

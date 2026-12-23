@@ -42,15 +42,6 @@ turns = ["What did Klara Lindholm, klara.lindholm@example.com, order last month?
 private = ["klara", "lindholm"]
 
 [[case]]
-id = "unclear-question"
-issue = "Unclear questions are asked back, with choices, before any query"
-sets = ["golden"]
-turns = ["Who are our best customers?"]
-kind = ["question"]
-max_queries = 0
-judge = "Asks one short question about what best means, with choices that would lead to different results."
-
-[[case]]
 id = "why-not"
 issue = "'Why not?' after a refusal was not understood, because the refusal was not in the history"
 turns = ["write a poem", "why not?"]

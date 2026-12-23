@@ -87,9 +87,17 @@ class Settings(BaseSettings):
     pause_minutes: PositiveInt = 5
     blocking_enabled: bool = True
 
+    use_golden_bucket: bool = True
+    max_examples: PositiveInt = 3
+    min_similarity: float = Field(0.76, ge=0, le=1)  # by meaning, measured for this embedding model
+    min_word_similarity: float = Field(0.55, ge=0, le=1)
+    embedding_model: NonEmptyStr = "gemini-embedding-2"
+    examples_timeout_s: PositiveFloat = 2
+
     database_path: RepoPath = Path("data/assistant.db")
     trace_path: RepoPath = Path("logs/traces.jsonl")
     executives_path: RepoPath = Path("executives.toml")
+    trios_path: RepoPath = Path("golden_bucket/trios.toml")
 
     @model_validator(mode="after")
     def _check(self) -> Self:
