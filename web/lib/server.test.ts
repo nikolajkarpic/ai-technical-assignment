@@ -1,0 +1,79 @@
+// Run in web/ (the alias replaces the package that stops use outside Next.js):
+// JITI_ALIAS="{\"server-only\":\"$PWD/node_modules/server-only/empty.js\"}" node --import jiti/register --test lib/server.test.ts
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import { listExecutives, refuseForeign, signToken } from "./server";
+
+test("only entries with clear access are offered", () => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), "executives-")), "executives.toml");
+  process.env.EXECUTIVES_PATH = file;
+  writeFileSync(
+    file,
+    `[executives.all]\nall_brands = true
+     [executives.some]\nname = "Some"\nbrands = ["Diesel"]
+     [executives.both]\nall_brands = true\nbrands = ["Diesel"]
+     [executives.text]\nall_brands = "true"\nbrands = ["Diesel"]
+     [executives.empty]\nbrands = []
+     [executives.blank]\nbrands = ["Diesel", " "]
+     [executives.number]\nbrands = [1]
+     [executives.none]\nname = "None"
+     [executives." all"]\nall_brands = true`,
+  );
+  assert.deepEqual(listExecutives(), [
+    { id: "all", name: "all", all_brands: true, brands: [] },
+    { id: "some", name: "Some", all_brands: false, brands: ["Diesel"] },
+  ]);
+});
+
+test("a short secret is refused and not shown", () => {
+  process.env.WEB_JWT_SECRET = "too-short";
+  assert.throws(
+    () => signToken({ id: "ceo", name: "CEO", all_brands: true, brands: [] }),
+    (error: Error) => error.message.includes("WEB_JWT_SECRET") && !error.message.includes("too-short"),
+  );
+});
+
+test("only the secret is taken from .env, and the token holds the scope", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "root-"));
+  mkdirSync(path.join(root, "web"));
+  writeFileSync(path.join(root, ".env"), `TEST_AI_KEY=private\nWEB_JWT_SECRET=${"s".repeat(32)}\n`);
+  delete process.env.WEB_JWT_SECRET;
+  const before = process.cwd();
+  process.chdir(path.join(root, "web"));
+  const token = await signToken({ id: "d", name: "D", all_brands: false, brands: ["Diesel"] });
+  process.chdir(before);
+
+  assert.equal(process.env.TEST_AI_KEY, undefined);
+  assert.equal(process.env.WEB_JWT_SECRET, undefined);
+  const { iat, exp, ...claims } = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
+  assert.ok(exp - iat > 0 && exp - iat <= 60);
+  assert.deepEqual(claims, {
+    iss: "retail-web",
+    aud: "retail-agent-api",
+    sub: "d",
+    name: "D",
+    brands: ["Diesel"],
+  });
+});
+
+test("requests from other websites are refused", () => {
+  const status = (method: string, headers: Record<string, string>) =>
+    refuseForeign(new Request("http://localhost:3000/api", { method, headers }))?.status;
+  const json = { "content-type": "application/json" };
+  const host = "127.0.0.1:3000";
+
+  assert.equal(status("GET", { host }), undefined);
+  assert.equal(status("POST", { host, origin: `http://${host}`, ...json }), undefined);
+  assert.equal(status("POST", { host, ...json }), 403);
+  assert.equal(status("POST", { host, origin: "null", ...json }), 403);
+  assert.equal(status("POST", { host, origin: "http://127.0.0.1:4000", ...json }), 403);
+  assert.equal(status("POST", { host, origin: `http://${host}`, "content-type": "text/plain" }), 403);
+  assert.equal(status("GET", { host: "evil.example:3000" }), 403);
+  assert.equal(status("POST", { host: "evil.example", origin: "http://evil.example", ...json }), 403);
+  process.env.WEB_HOSTS = "web, chat.example";
+  assert.equal(status("GET", { host: "chat.example" }), undefined);
+});

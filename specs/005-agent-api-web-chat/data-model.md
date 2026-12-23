@@ -19,7 +19,7 @@ Anything missing, changed, expired or without access gives 401 and no data.
 | Object | Fields |
 |---|---|
 | `UserState`, one per executive | `session` (from the core), `run` (the last one, or none) |
-| `Run` | `run_id` (random), `chat_id`, `events` (list), `task`, `followers` (open streams) |
+| `Run` | `run_id` (random), `session` (it holds the chat number, and stays the same if the user opens another chat), `events` (list), `task`, `followers` (open streams) |
 
 Rules:
 

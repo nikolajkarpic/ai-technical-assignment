@@ -5,7 +5,7 @@
 | Route | Does |
 |---|---|
 | `/` | The page |
-| `GET /api/executives` | ID, name and brands from `executives.toml` |
+| `GET /api/executives` | A list of `id`, `name`, `all_brands` and `brands` from `executives.toml` |
 | `/api/agent/[executive]/[...path]` | Signs a token for this executive and forwards to the agent API. Unknown executive: 404 |
 
 The forwarding route passes on only the method, path, JSON body and response. It sends no browser cookies or

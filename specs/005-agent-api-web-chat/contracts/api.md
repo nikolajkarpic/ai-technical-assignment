@@ -7,10 +7,10 @@ accepts a user or brand.
 | Endpoint | Does | Returns |
 |---|---|---|
 | `GET /health` | Says that the process runs | 200 |
-| `GET /status` | Setup problems and warnings in plain language, and the running question | `problems`, `warnings`, `run` (`run_id`, `chat_id`) or null |
+| `GET /status` | Setup problems and warnings in plain language, and the running question | `checked` (false while the setup check still runs), `problems`, `warnings`, `run` (`run_id`, `chat_id`) or null |
 | `GET /chats` | Own chats, last used first | List of `ChatInfo` |
 | `POST /chats` | Starts a chat. Cancels a waiting deletion | `chat_id` |
-| `POST /chats/{chat_id}/open` | Shows a chat. Cancels a waiting deletion, never stops a run | `ChatInfo`, `messages` |
+| `POST /chats/{chat_id}/open` | Shows a chat. Cancels a waiting deletion, never stops a run | The fields of `ChatInfo`, and `messages` |
 | `POST /chats/{chat_id}/messages` | Starts a run with `{"text": …}` | 202 with `run_id`, `chat_id` |
 | `GET /runs/{run_id}/events` | Event stream from the first event on | `message`, `progress`, `result` |
 | `POST /runs/{run_id}/stop` | Stops the run | `stopped`: false if the answer was already there |
@@ -27,7 +27,8 @@ Body: `{"message": "<plain language>"}`, never internal details.
 | 401 | Token missing, changed, expired, or without access |
 | 404 | Not there, or not the user's. Both look the same |
 | 409 | A question is already running. Also returns its `run_id` and `chat_id` |
-| 413, 422 | Body too large or not valid. The input is not repeated in the answer or the log |
+| 400, 413, 422 | Body not readable, too large or not valid. The input is not repeated in the answer or the log |
+| 405, 500 | Wrong method, or an unexpected error |
 | 503 | The local database cannot be read |
 
 A failed, refused or blocked question is not an HTTP error. It arrives as a `result` event with a

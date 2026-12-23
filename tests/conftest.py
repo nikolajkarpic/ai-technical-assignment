@@ -3,11 +3,14 @@
 import asyncio
 import socket
 import sys
+import time
 from types import SimpleNamespace
 
+import jwt
 import pandas as pd
 import pydantic_ai.models
 import pytest
+from pydantic import SecretStr
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -22,7 +25,9 @@ _SECRET_VARS = (
     "ANTHROPIC_API_KEY",
     "GOOGLE_CLOUD_PROJECT",
     "GOOGLE_APPLICATION_CREDENTIALS",
+    "WEB_JWT_SECRET",
 )
+WEB_SECRET = SecretStr("test-secret-" + "x" * 32)
 
 
 def pytest_addoption(parser):
@@ -89,6 +94,20 @@ def diesel():
 @pytest.fixture
 def ck():
     return _demo_scope("calvin_klein_manager")
+
+
+@pytest.fixture
+def signed():
+    """Request headers with a token for a scope, as the web server signs it."""
+
+    def headers(scope, **changes):
+        now = int(time.time())
+        claims = {"iss": "retail-web", "aud": "retail-agent-api", "sub": scope.user_id, "name": scope.name}
+        claims |= {"all_brands": scope.all_brands, "brands": list(scope.brands), "iat": now, "exp": now + 60}
+        token = jwt.encode(claims | changes, WEB_SECRET.get_secret_value(), algorithm="HS256")
+        return {"Authorization": f"Bearer {token}"}
+
+    return headers
 
 
 def _next(script, default):

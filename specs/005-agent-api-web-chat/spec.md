@@ -313,8 +313,7 @@ recorded with the right answers.
 - Chats cannot be deleted or renamed, as in the CLI.
 - The sidebar lists the 20 most recently used chats, as in the CLI, and all reports.
 - In a reopened chat, earlier choices are shown as text and are no longer buttons, because only the text of an
-  answer is stored. For the same reason, the short code of an old failure is shown only until the assistant is
-  restarted or the next question is asked.
+  answer is stored. The short code of a failure is part of that text, so it stays visible.
 - Dates of chats and reports are shown in the user's local time. Periods in answers stay in UTC.
 
 **Out of scope for this spec**: real login, Docker and the full user guide (spec 006), what happens with
