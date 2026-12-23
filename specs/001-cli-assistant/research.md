@@ -10,6 +10,11 @@ Findings marked **tested** were run in this project on 2026-12-23. No open quest
   tables, `DELETE` and double statements were all stopped, with the client's file unchanged.
 - **Detail**: BigQuery reports the byte limit as a server error (`bytesBilledLimitExceeded`). It must be
   treated as "too much data", not as an outage. Error text is masked before the model sees it.
+- **Leak found while building**: BigQuery may run the query's own filter before ours. A query such as
+  `WHERE 1/IF(brand = 'Diesel', 1, 0) = 1` then failed with "division by zero" on rows of other brands, which
+  answers yes/no questions about them. For managers each limited table now ends with a very large `LIMIT`,
+  because BigQuery does not move a filter past a `LIMIT`. Confirmed on real data with and without it. This
+  relies on how BigQuery works today; in production the data server uses the same check.
 - **Alternatives**: checking text with patterns (easy to bypass).
 
 ## Delete approval
@@ -42,7 +47,9 @@ Findings marked **tested** were run in this project on 2026-12-23. No open quest
 - **Decision**: patterns for emails and phone numbers, spaCy for names, with the brand list as exceptions.
 - **Rationale**: tested on 15 sample messages in about 8 ms each. Capitalised and lowercase names were
   masked, and brand names stayed.
-- **Limit**: "Nikola Petrović" was missed. This is documented as a known limit.
+- **Limit**: tested with 22 invented names from different cultures in 5 sentences each. Capitalised names were
+  fully masked in 98 of 110 sentences, lowercase ones in 35 of 110. Lowercase non-English names are the main
+  gap. Pasted product titles are sometimes taken for names. Both are documented as known limits.
 
 ## Models
 
