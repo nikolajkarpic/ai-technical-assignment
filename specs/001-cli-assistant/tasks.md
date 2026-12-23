@@ -115,7 +115,7 @@ may run without them.
 ## Phase 9: Final checks
 
 - [ ] T030 [P] Create `tests/live/test_live.py`: a few real calls to Gemini and BigQuery, with only the Gemini key, including the scoping checks from research.md [tier:sonnet]
-- [ ] T031 [P] Write `README.md`: setup, commands, demo executives, known limits, and that there is no login [tier:haiku]
+- [X] T031 [P] Write `README.md`: setup, commands, demo executives, known limits, and that there is no login [tier:haiku]
 - [X] T032 Link `docs/prompts.md` to the files in `prompts/` instead of repeating them [tier:haiku]
 - [ ] T033 Install from `requirements.txt` in a new virtual environment and run all tests and the 13 checks in quickstart.md with only a Gemini key. Record the results in `specs/001-cli-assistant/validation.md` [tier:opus]
 

@@ -283,8 +283,9 @@ a retry.
 - **R6.6** Steps taken: code checks that the right tools were used, within the query limit.
 - **R6.7** Intent, support from the query results, clarity and usefulness: scored from 1 to 5 by an
   LLM judge, with a reason. The judge is a different model from the one that answered.
-- **R6.8** The judge comes from the other provider: Claude judges Gemini's answers, and Gemini judges
-  Claude's. With only a Gemini key, a second Gemini model is the judge.
+- **R6.8** The judge is Claude Opus, and another judge can be chosen, such as a Gemini model for Claude's
+  answers. With only a Gemini key, a second Gemini model is the judge. Test cases with known faults check
+  the judge itself.
 - **R6.9** A person scores 5 answers with the same scale. The judge is trusted only if its scores are
   close to theirs, and the comparison is reported.
 

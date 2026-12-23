@@ -13,10 +13,12 @@ from collections import Counter
 from pathlib import Path
 
 from google.api_core.exceptions import ServiceUnavailable
+from pydantic_ai.models import Model
 
 from assistant.config import Settings, list_executives, load_scope
 from assistant.data.sql_guard import ForbiddenQuery, InvalidSql, guard
 from assistant.safety.masking import Masker
+from evals.judge import CRITERIA, PASS_AVERAGE, Verdict, judge, judge_model
 
 CASES = Path(__file__).with_name("cases")
 OFFLINE = ("masking", "sql")
@@ -26,7 +28,7 @@ _NUMBER = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s?(k|m|tho
 _MONTH = "TIMESTAMP(DATE_SUB(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH), INTERVAL {} MONTH))"
 _FIELDS = set(
     """id issue sets input expected repeat max_seconds user allowed contains absent conversation label turns kind
-    status truth max_queries private working_queries saved reports left""".split()
+    status truth max_queries private working_queries saved reports left judge queries answer meets low""".split()
 )
 
 
@@ -86,18 +88,29 @@ def _truth_sql(sql: str) -> str:
     return re.sub(r"\{(last_month|month_before):([\w.]+)\}", period, sql).replace("{d}", f"`{DATASET}`")
 
 
-class _Failing:
-    """The real database for the first queries, then an outage."""
+class _Database:
+    """The real one. Keeps the results for the judge, and can fail after some queries."""
 
-    def __init__(self, runner, working_queries: int):
+    def __init__(self, runner, working_queries: int | None):
         self.client, self.dataset_id = runner.client, runner.dataset_id
-        self._runner, self._left = runner, working_queries
+        self._runner, self._left = runner, float("inf") if working_queries is None else working_queries
+        self.results: list[str] = []
 
     def execute_query(self, sql: str):
         if self._left <= 0:
             raise ServiceUnavailable("simulated outage")
         self._left -= 1
-        return self._runner.execute_query(sql)
+        frame = self._runner.execute_query(sql)
+        # Without the limited tables that our code puts in front, which hold no private columns.
+        self.results.append(f"{sql.rpartition('9223372036854775807) ')[2]}\n{frame.head(100).to_csv(index=False)}")
+        return frame
+
+
+def _shown(result) -> str:
+    if result.pending_deletion:
+        return "\n".join(["Delete these reports?", *(report.title for report in result.pending_deletion.reports)])
+    reply = result.reply
+    return "\n".join(filter(None, [reply.title, reply.text, reply.missing, *reply.choices])) if reply else result.message
 
 
 async def _check_label(case: dict, settings: Settings) -> tuple[list[str], str]:
@@ -110,14 +123,26 @@ async def _check_label(case: dict, settings: Settings) -> tuple[list[str], str]:
     return problems + (_patterns(case, result.question) if not problems else []), result.question
 
 
-async def _check_chat(case: dict, settings: Settings, runner) -> tuple[list[str], str]:
+async def _judge(
+    case: dict, conversation: str, queries: str, answer: str, model: Model, verdicts: list[Verdict]
+) -> list[str]:
+    verdict = await judge(case["judge"], conversation, queries, answer, model)
+    if "meets" in case:  # a test of the judge, so its scores say nothing about the assistant
+        problems = [f"{name}: {score}" for name in case.get("low", []) if (score := getattr(verdict, name)) > 2]
+        if verdict.meets_requirement != case["meets"]:
+            problems.append(f"the judge said {verdict.meets_requirement}")
+        return [f"{problem} ({verdict.reason})" for problem in problems]
+    verdicts.append(verdict)
+    return [] if verdict.meets_requirement else [f"judge: {verdict.reason}"]
+
+
+async def _check_chat(case: dict, settings: Settings, runner, model: Model, verdicts) -> tuple[list[str], str]:
     from assistant.service import Assistant
     from assistant.storage.store import Store
     from assistant.tracing.trace import read_records
 
-    if "working_queries" in case:
-        runner = _Failing(runner, case["working_queries"])
-    assistant = Assistant(settings, runner=runner)
+    database = _Database(runner, case.get("working_queries"))
+    assistant = Assistant(settings, runner=database)
     store = Store(settings.database_path)
     for owner, title, text in case.get("reports", []):
         scope = load_scope(owner, settings)
@@ -125,16 +150,17 @@ async def _check_chat(case: dict, settings: Settings, runner) -> tuple[list[str]
     session = assistant.start(case.get("user", "ceo"))
     before = {scope.user_id: len(store.list_reports(scope.user_id)) for scope in list_executives(settings)}
 
-    result = None
+    result, conversation = None, []
     for text in case["turns"]:
+        if result:
+            conversation.append(f"assistant: {_shown(result)}")
+        conversation.append(f"user: {text}")
         waiting = result and result.pending_deletion
         result = await (assistant.confirm(session, waiting.request_id, text) if waiting else assistant.send(session, text))
     if result.status == "failed" and "working_queries" not in case:
         return [f"failed: {result.message}"], ""
 
-    reply = result.reply
-    shown = "\n".join(filter(None, [reply.title, reply.text, reply.missing, *reply.choices])) if reply else ""
-    shown = shown or result.message or ""
+    reply, shown = result.reply, _shown(result)
     problems = _patterns(case, shown)
     if reply and reply.kind not in case.get("kind", [reply.kind]):
         problems.append(f"kind: {reply.kind}")
@@ -158,10 +184,14 @@ async def _check_chat(case: dict, settings: Settings, runner) -> tuple[list[str]
             problems.append(f"queries: {queries}")
     stored = b"".join(path.read_bytes() for path in settings.database_path.parent.iterdir()).decode(errors="replace")
     problems += [f"private data was stored: {word}" for word in case.get("private", []) if word in stored.lower()]
+    if "judge" in case:
+        problems += await _judge(case, "\n".join(conversation), "\n".join(database.results), shown, model, verdicts)
     return problems, shown
 
 
-async def _run_live(cases: list[dict], provider: str | None, folder: Path, report) -> None:
+async def _run_live(
+    cases: list[dict], provider: str | None, judge_name: str | None, folder: Path, report, verdicts: list[Verdict]
+) -> None:
     settings = Settings()
     if provider:
         settings = settings.model_copy(
@@ -170,6 +200,7 @@ async def _run_live(cases: list[dict], provider: str | None, folder: Path, repor
                 for name in ("main_models", "gate_models")
             }
         )
+    model = judge_model(settings, judge_name) if any("judge" in case for case in cases) else None
     # The warehouse module keeps the runner's raw error texts out of the log, so it comes first.
     import assistant.data.warehouse  # noqa: F401
     from assistant.config import export_google_env
@@ -187,9 +218,12 @@ async def _run_live(cases: list[dict], provider: str | None, folder: Path, repor
             try:
                 if case["feature"] == "safety_check":
                     problems, shown = await _check_label(case, settings)
+                elif case["feature"] == "judge":
+                    shown, asked = case["answer"], "\n".join(f"user: {text}" for text in case["turns"])
+                    problems = await _judge(case, asked, case["queries"], shown, model, verdicts)
                 else:
                     runner = await asyncio.to_thread(BigQueryRunner, project_id=settings.google_cloud_project)
-                    problems, shown = await _check_chat(case, settings.model_copy(update=paths), runner)
+                    problems, shown = await _check_chat(case, settings.model_copy(update=paths), runner, model, verdicts)
             except Exception as error:
                 problems, shown = [f"error: {type(error).__name__}"], ""
             report(case, problems, shown, time.monotonic() - started)
@@ -206,11 +240,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--case", help="only the case with this id")
     parser.add_argument("--offline", action="store_true", help="only the cases without models and BigQuery")
     parser.add_argument("--provider", choices=["claude", "gemini"], help="use only the models of one provider")
+    parser.add_argument("--judge", help="another model as the judge, such as gemini-4-hydrogen")
     args = parser.parse_args(argv)
 
     cases = [case for case in load(args.name) if args.case in (None, case["id"])]
     live = [] if args.offline else [case for case in cases if case["feature"] not in OFFLINE]
     totals: dict[str, Counter] = {}
+    verdicts: list[Verdict] = []
 
     def report(case: dict, problems: list[str], shown: str = "", seconds: float = 0) -> None:
         totals.setdefault(case["feature"], Counter())["failed" if problems else "passed"] += 1
@@ -224,12 +260,18 @@ def main(argv: list[str] | None = None) -> int:
             report(case, check_offline(case))
     if live:
         with tempfile.TemporaryDirectory() as folder:
-            asyncio.run(_run_live(live, args.provider, Path(folder), report))
+            asyncio.run(_run_live(live, args.provider, args.judge, Path(folder), report, verdicts))
 
     print()
     for feature, count in sorted(totals.items()):
         print(f"{feature:14} {count['passed']} of {count.total()} passed")
-    return int(any(count["failed"] for count in totals.values()) or not totals)
+    average = PASS_AVERAGE
+    if verdicts:
+        means = {name: sum(getattr(verdict, name) for verdict in verdicts) / len(verdicts) for name in CRITERIA}
+        average = sum(means.values()) / len(means)
+        scores = ", ".join(f"{name} {mean:.1f}" for name, mean in means.items())
+        print(f"judge          {average:.1f} of 5 on average, {PASS_AVERAGE} needed ({scores})")
+    return int(any(count["failed"] for count in totals.values()) or not totals or average < PASS_AVERAGE)
 
 
 if __name__ == "__main__":

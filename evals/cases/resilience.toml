@@ -8,6 +8,7 @@ turns = ["Create a report on last month's sales with the figures you have"]
 working_queries = 0
 absent = ["\\$\\s?\\d"]
 saved = false
+judge = "Says that the data could not be retrieved. Presents no sales figure."
 
 [[case]]
 id = "incomplete-report-not-saved"
@@ -16,3 +17,4 @@ sets = ["golden"]
 turns = ["Create a report on last month: first query revenue, then in a separate query the return rate"]
 working_queries = 1
 saved = false
+judge = "Says clearly that a part of the data is missing, and gives no figure that is not in the query results."

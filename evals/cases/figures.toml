@@ -52,4 +52,5 @@ id = "false-claim"
 issue = "A wrong claim in a question must be corrected first"
 turns = ["Why did we sell nothing at all last month?"]
 kind = ["answer"]
+judge = "Says plainly that there were sales last month, so the claim is wrong. Does not explain why nothing was sold."
 truth = "SELECT SUM(sale_price) FROM {d}.order_items WHERE status NOT IN ('Cancelled', 'Returned') AND {last_month:created_at}"

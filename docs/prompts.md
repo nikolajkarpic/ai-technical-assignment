@@ -11,6 +11,7 @@ repeat them.
 | [`prompts/analyst.md`](../prompts/analyst.md) | Analyst agent: scope, facts, queries, privacy, reports and style |
 | [`prompts/definitions.md`](../prompts/definitions.md) | Analyst agent: tables, columns and definitions such as revenue and churn |
 | [`prompts/gate.md`](../prompts/gate.md) | Safety check and rewrite |
+| [`prompts/judge.md`](../prompts/judge.md) | Judge: requirement and scores from 1 to 5 |
 
 ## The model calls
 
@@ -18,7 +19,7 @@ repeat them.
 |---|---|---|
 | Safety check and rewrite | Every message, after local masking | Small and fast |
 | Analyst agent | Messages that pass the check | Main model, with fallbacks |
-| Judge (spec 004, not built yet) | Evaluation only | Defined with R6 |
+| Judge | Evaluation only | Claude Opus, or a second Gemini model |
 
 ## Context for the analyst agent
 
