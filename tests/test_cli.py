@@ -182,8 +182,8 @@ def test_storage_error(run, settings, error):
 
 def test_gaps(run, settings):
     assert "No questions" in run(argv=("gaps",))[1]
-    Store(settings.database_path).add_gap("How old are\x1b[2J our customers?", "top-customers", 0.7)
-    assert "How old are our customers? (closest: top-customers, 0.70)" in " ".join(run(argv=("gaps",))[1].split())
+    Store(settings.database_path).add_gap("How old are\x1b[2J our customers?", "words", "top-customers", 0.7)
+    assert "How old are our customers? (closest: top-customers, 0.70) [searched by words" in " ".join(run(argv=("gaps",))[1].split())
 
 
 def test_broken_settings(run, monkeypatch):

@@ -41,7 +41,7 @@ You need Python 3.11 or newer, a Google Cloud project with BigQuery, and a Gemin
 If something is missing, the assistant says what it is and how to fix it.
 
 **Free Gemini keys have daily limits.** In our tests, `gemini-helium` allowed 20 requests a day, and one
-question needs several. The assistant then continues with the next Gemini model, which can make answers slower
+question needs several. There is also a limit per minute: after three or four quick questions, wait a minute. The assistant then continues with the next Gemini model, which can make answers slower
 or simpler.
 
 ## Use

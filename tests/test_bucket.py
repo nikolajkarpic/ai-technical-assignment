@@ -128,6 +128,14 @@ async def test_a_gemini_key_is_not_needed(make):
     assert (await bucket.find("?!")).matches == []
 
 
+async def test_one_word_in_common_is_not_enough(make):
+    bucket, _ = make(trio("top", "Show me the top customers") + trio("months", "Show me sales month by month"))
+    for question, closest in (("How many customers do we have?", "top"), ("What were our sales last month?", "months")):
+        search = await bucket.find(question)
+        assert (search.matches, search.closest.trio.id, search.closest.similarity) == ([], closest, 0.5)
+    assert ids(await bucket.find("Who are our top customers?")) == ["top"]
+
+
 async def test_a_damaged_trio_is_skipped(make):
     broken = CHURN.replace("version = 2", 'version = "secret"')
     bucket, _ = make(broken + STATES + STATES + "\n[[trio]]\nid = 3\n")

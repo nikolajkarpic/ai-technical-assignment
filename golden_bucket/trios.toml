@@ -211,20 +211,20 @@ WITH spend AS (
     COUNT(DISTINCT IF(status NOT IN ('Cancelled', 'Returned'), order_id, NULL)) AS orders,
     COUNTIF(status NOT IN ('Cancelled', 'Returned')) AS items,
     SUM(IF(status = 'Returned', sale_price, 0)) AS returned_value,
-    DATE(MAX(IF(status NOT IN ('Cancelled', 'Returned'), created_at, NULL))) AS last_order
+    DATE(MAX(IF(status NOT IN ('Cancelled', 'Returned'), created_at, NULL))) AS last_order,
+    ROW_NUMBER() OVER (ORDER BY SUM(IF(status NOT IN ('Cancelled', 'Returned'), sale_price, 0)) DESC, user_id) AS position
   FROM order_items
   WHERE created_at >= TIMESTAMP('2025-01-01')
     AND created_at < TIMESTAMP('2026-01-01')
   GROUP BY user_id
   HAVING items > 0
 )
-SELECT user_id AS customer_id, total_spend, orders, items,
+SELECT user_id AS customer_id, ROUND(total_spend, 2) AS total_spend, orders, items,
   ROUND(returned_value, 2) AS returned_value, last_order,
-  ROUND(SUM(total_spend) OVER (ORDER BY total_spend DESC, user_id ROWS UNBOUNDED PRECEDING)
-    / SUM(total_spend) OVER (), 4) AS share_of_revenue_up_to_here,
+  ROUND(SUM(IF(position <= 20, total_spend, 0)) OVER () / SUM(total_spend) OVER (), 4) AS revenue_share_of_top_20,
   COUNT(*) OVER () AS matches
 FROM spend
-ORDER BY total_spend DESC, user_id
+ORDER BY position
 LIMIT 20
 '''
 report = '''

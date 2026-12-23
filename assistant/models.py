@@ -89,6 +89,8 @@ class Reply(BaseModel):
             raise ValueError("a report needs a title")
         if self.choices and self.kind != "question":
             raise ValueError("choices are only allowed when kind is question")
+        if self.kind == "question":  # small models name what they ask for here, but nothing is incomplete yet
+            self.missing = None
         return self
 
 

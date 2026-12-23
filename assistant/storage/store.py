@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS deletion_requests (
 CREATE TABLE IF NOT EXISTS gaps (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     question TEXT NOT NULL,
+    method TEXT NOT NULL,
     closest TEXT,
     similarity REAL,
     created_at TEXT NOT NULL
@@ -94,6 +95,7 @@ class Gap(BaseModel):
     """A question without a similar example in the Golden Bucket."""
 
     question: str
+    method: str  # of the search: "words" misses more than "meaning"
     closest: str | None
     similarity: float | None
     created_at: datetime
@@ -271,11 +273,11 @@ class Store:
 
     # Gaps in the Golden Bucket. Without the user: analysts need the question, not who asked it
 
-    def add_gap(self, question: str, closest: str | None, similarity: float | None) -> None:
+    def add_gap(self, question: str, method: str, closest: str | None, similarity: float | None) -> None:
         with self._transaction() as conn:
             conn.execute(
-                "INSERT INTO gaps (question, closest, similarity, created_at) VALUES (?, ?, ?, ?)",
-                (question, closest, similarity, _now()),
+                "INSERT INTO gaps (question, method, closest, similarity, created_at) VALUES (?, ?, ?, ?, ?)",
+                (question, method, closest, similarity, _now()),
             )
 
     def list_gaps(self, limit: int = 50) -> list[Gap]:

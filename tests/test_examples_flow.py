@@ -49,7 +49,7 @@ async def test_a_question_without_an_example_is_recorded(make, fake_runner, tmp_
     await assistant.send(assistant.start("ceo"), PRIVATE)
     await assistant.send(assistant.start("ceo"), "Hello")  # no query, so not a gap
     [gap] = assistant._store.list_gaps()
-    assert gap.closest == "states" and "jeans" in gap.question
+    assert gap.method == "meaning" and gap.closest == "states" and "jeans" in gap.question
     assert not any(secret in gap.question + str(model.calls) for secret in SECRETS)
     assert step(assistant).detail["used"] == 0
 

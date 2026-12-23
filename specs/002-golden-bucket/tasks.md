@@ -34,7 +34,7 @@ Tests use European names. Every problem found gets a test, or a case in `evals/c
 
 ## Phase 6: Validation
 
-- [ ] T013 Run all tests, `golden --compare` with Claude, and the 11 checks of quickstart.md with only a Gemini key. Record the results in `specs/002-golden-bucket/validation.md` and update `docs/build-plan.md` [tier:opus]
+- [X] T013 Run all tests, `golden --compare` with Claude, and the 11 checks of quickstart.md with only a Gemini key. Record the results in `specs/002-golden-bucket/validation.md` and update `docs/build-plan.md` [tier:opus]
 
 ## Order
 

@@ -27,6 +27,7 @@ A damaged trio is skipped and named in the log and in the setup check. A missing
 |---|---|
 | `id` | Whole number |
 | `question` | Masked and rewritten |
+| `method` | How it was searched: `meaning`, `words` or `none`. Words miss more, so such an entry may have an example |
 | `closest` | ID of the closest trio, or empty |
 | `similarity` | Of the closest trio, or empty |
 | `created_at` | UTC |

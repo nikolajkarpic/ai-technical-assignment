@@ -586,7 +586,7 @@ class Assistant:
             return
         closest = search.closest
         try:
-            self._store.add_gap(question, closest and closest.trio.id, closest and closest.similarity)
+            self._store.add_gap(question, search.method, closest and closest.trio.id, closest and closest.similarity)
         except sqlite3.Error as error:
             logger.error("Recording a question without an example failed: %s", type(error).__name__)
 

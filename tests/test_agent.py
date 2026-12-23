@@ -763,3 +763,23 @@ async def test_a_foreign_model_gets_no_signature(names):
         sent = await new._map_messages(messages, ModelRequestParameters())
     assert "secret-signature" not in str(sent) and signature not in str(sent)
     assert "run_query" in str(sent) and "revenue" in str(sent)
+
+
+@pytest.mark.parametrize(
+    ("text", "refused"),
+    [
+        ("Revenue grew from December 2005 to November 2006.", True),
+        ("| 2005-12 | up |", True),
+        ("Sales rose in Q4 2005.", True),
+        ("Revenue grew in December 2025 and in 2019.", False),
+        ("We sold about 2000 items to customer 1987.", False),
+        ("There is no data for 1998, so nothing was sold in 1998.", False),  # the user named it
+    ],
+)
+async def test_a_year_outside_the_data_is_corrected(deps, fake_runner, text, refused):
+    seen = []
+    fake_runner.results = [frame()]
+    script = [QUERY, {"kind": "answer", "text": text}, HELLO]
+    outcome = await run_analyst("Is revenue growing since 1998?", [], deps, scripted_model(*script, seen=seen))
+    assert (outcome.reply.text == HELLO["text"]) is refused and len(seen) == 2 + refused
+    assert ("the data starts in 2019" in seen[-1]) is refused

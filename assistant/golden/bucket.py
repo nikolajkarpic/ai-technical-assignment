@@ -113,7 +113,8 @@ def _words(text: str) -> frozenset[str]:
 
 
 def _overlap(left: frozenset[str], right: frozenset[str]) -> float:
-    return 2 * len(left & right) / (len(left) + len(right)) if left and right else 0.0
+    """At most 0.5 for one word in common: "How many customers do we have?" is not "Show me the top customers"."""
+    return 2 * len(left & right) / max(len(left) + len(right), 4)
 
 
 class Bucket:

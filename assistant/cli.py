@@ -532,7 +532,8 @@ def main(argv: list[str] | None = None, *, exit_now: Callable[[int], None] | Non
                 console.print("No questions without an example yet.")
             for gap in gaps:
                 closest = f" (closest: {gap.closest}, {gap.similarity:.2f})" if gap.closest else ""
-                console.print(Text(f"{gap.created_at:%Y-%m-%d}  {_line(gap.question)}{closest}"))
+                weak = " [searched by words only, so an example may exist]" if gap.method == "words" else ""
+                console.print(Text(f"{gap.created_at:%Y-%m-%d}  {_line(gap.question)}{closest}{weak}"))
             return 0
         if args.command == "trace":
             record = find_record(settings.trace_path, args.code)

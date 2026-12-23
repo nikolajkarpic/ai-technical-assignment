@@ -36,7 +36,9 @@ then checked with 24 new questions that were not used to set them.
 - The three extra matches were related: "What was revenue last month?" and "How do you calculate revenue?" found monthly
   revenue, and "Which brands sell best in 2025?" found the comparison of two products. A trio is reference only, so this
   does no harm. The first two are not in the evaluation set, because using the trio there is not wrong.
-- The search by words is strict on purpose: as a backup, no example is better than a wrong one.
+- The search by words is strict on purpose: as a backup, no example is better than a wrong one. After the code review,
+  one word in common is never enough, because "How many customers do we have?" found the top customers. Of the 24 known
+  questions with a trio, 11 instead of 12 are still found by words. The 12 new ones were not measured again.
 - The free Gemini tier limits embeddings per minute, and each text counts. One question needs one, the first one 25. An
   evaluation run therefore shares one bucket.
 

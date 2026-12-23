@@ -93,6 +93,12 @@ _NUMBER = re.compile(
     (?P<harmless>[\s-]?(?:MB|GB|rows?|queries|characters|seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b)?""",
     re.I | re.X,
 )
+_YEAR = re.compile(
+    r"\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:\ \d{1,2},)?|q[1-4]|quarter|in|of|since|during|from|to|year)"
+    r"\s(?P<year>(?:19|20)\d\d)\b(?![,.]\d)|\b(?P<iso>(?:19|20)\d\d)-[01]\d\b",
+    re.I,
+)
+_FIRST_YEAR = 2019  # of the data
 _SCALES = {"t": 1e3, "k": 1e3, "m": 1e6, "b": 1e9}
 
 
@@ -588,6 +594,19 @@ def _unverified(ctx: RunContext[Deps], text: str) -> bool:
     return any(is_figure and value not in known for value, is_figure in _numbers(text))
 
 
+def _wrong_years(ctx: RunContext[Deps], text: str) -> list[str]:
+    """Years outside the data that nobody mentioned. Small models have written 2005 for the 2025 in a result."""
+    years = {match["year"] or match["iso"] for match in _YEAR.finditer(text)}
+    strange = {year for year in years if not _FIRST_YEAR <= int(year) <= ctx.deps._now.year + 1}
+    seen = " ".join(
+        str(part.content)
+        for message in ctx.messages
+        for part in message.parts
+        if isinstance(part, UserPromptPart) or (isinstance(part, ToolReturnPart) and part.tool_name != REPLY_TOOL)
+    ) if strange else ""
+    return sorted(year for year in strange if year not in seen)
+
+
 @analyst.output_validator
 def _check_reply(ctx: RunContext[Deps], reply: Reply) -> Reply:
     deps = ctx.deps
@@ -597,6 +616,12 @@ def _check_reply(ctx: RunContext[Deps], reply: Reply) -> Reply:
     if kinds := sorted({kind for text in shown for kind in deps.masker.find_private(text)}):
         deps.recorder.add_step("check", "private data in the reply", kinds=kinds)
         raise ModelRetry(f"The reply contains private data ({', '.join(kinds)}). Remove it. Use customer IDs only.")
+    if years := _wrong_years(ctx, "\n".join(shown)):
+        deps.recorder.add_step("check", "wrong year", years=years)
+        raise ModelRetry(
+            f"The year {', '.join(years)} is wrong: no result has it, and the data starts in {_FIRST_YEAR}. Today is "
+            f"{deps._now:%Y-%m-%d}. Read the dates in the results again and correct every date in the reply."
+        )
     # The choices are left out: they can hold a limit to pick from, such as "over $500".
     unfounded = reply.kind == "report" and not _used_data(ctx) and not _changes_opened_report(ctx, reply)
     if unfounded or _unverified(ctx, "\n".join(shown[:3])):
