@@ -356,7 +356,10 @@ async def _run_live(
                 return Outcome(case, await check_search(case, examples, counts))
         if case["feature"] == "judge":
             return await _check_judge(case, model)
-        runner = await asyncio.to_thread(BigQueryRunner, project_id=settings.google_cloud_project)
+        try:
+            runner = await asyncio.to_thread(BigQueryRunner, project_id=settings.google_cloud_project)
+        except (GoogleAuthError, OSError):  # OSError: no project, or no key file
+            raise NotMeasured("BigQuery cannot be used: check the Google login and GOOGLE_CLOUD_PROJECT") from None
         paths = {"database_path": own / "eval.db", "trace_path": own / "traces.jsonl"}
         return await _check_chat(case, settings.model_copy(update=paths), runner, examples, model)
 
@@ -502,9 +505,9 @@ def _run(cases: list[dict], args: argparse.Namespace, show, label: str = "", buc
         features[outcome.case["feature"]][outcome.state] += 1
     verdicts = [(o.verdict, o.judge) for o in outcomes if o.verdict and o.case["feature"] != "judge"]
     in_repository = Counter(case["feature"] for case in everything)
-    measured = {outcome.name for outcome in outcomes if outcome.problems is not None}
+    judged = {outcome.name for outcome in outcomes if outcome.verdict}  # a failed case can be without a verdict
     to_judge = {f"{case['feature']}/{case['id']}" for case in everything if "judge" in case and case["feature"] != "judge"}
-    rules = check_rules(features, in_repository, verdicts, reliable_criteria(), provider, len(to_judge - measured))
+    rules = check_rules(features, in_repository, verdicts, reliable_criteria(), provider, len(to_judge - judged))
     line = {
         "at": now.isoformat(timespec="seconds"),
         "commit": commit,

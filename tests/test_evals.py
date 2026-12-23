@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 from google.api_core.exceptions import ServiceUnavailable
-from google.auth.exceptions import RefreshError
+from google.auth.exceptions import DefaultCredentialsError, RefreshError
 from pydantic_ai.exceptions import ModelUnavailableError, UnexpectedModelBehavior
 
 import evals.__main__ as runner
@@ -263,6 +263,28 @@ async def test_a_judge_without_a_result_does_not_fail_a_version(monkeypatch):
     monkeypatch.setattr(runner, "judge", judge)
     with pytest.raises(runner.NotMeasured, match="UnexpectedModelBehavior"):
         await runner._judge({"judge": "Greets."}, "", "", "", None)
+
+
+def test_a_failed_case_without_a_verdict_is_not_judged(fake_run, monkeypatch):
+    """The judge can be down for a case that code already failed. Its answer must not be left out silently."""
+    given = []
+    fake_run(lambda case, bucket: ["worse"])
+    monkeypatch.setattr(runner, "check_rules", lambda *args: given.append(args[-1]) or [])
+    runner.main(["golden_bucket"])
+    assert given == [sum("judge" in case and case["feature"] != "judge" for case in FULL)]
+
+
+@pytest.mark.parametrize("error", [DefaultCredentialsError("no login"), OSError("no project")])
+async def test_a_missing_google_login_does_not_fail_a_version(monkeypatch, tmp_path, error):
+    def client(**kwargs):
+        raise error
+
+    monkeypatch.setattr("bigquery_runner.BigQueryRunner", client)
+    monkeypatch.setattr("assistant.config.export_google_env", lambda settings: None)
+    settings, provider = runner.choose_models(Settings(_env_file=None, anthropic_api_key="a"), None)
+    outcomes = []
+    await runner._run_live(load("reports")[:1], settings, provider, None, tmp_path, outcomes.append, Counter())
+    assert [outcome.state for outcome in outcomes] == ["not measured"]
 
 
 async def test_a_slow_report_does_not_block_the_other_cases(monkeypatch, tmp_path):

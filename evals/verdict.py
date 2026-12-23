@@ -68,7 +68,7 @@ def check_rules(
     in_repository: per feature, the number of cases in the repository, whether or not they ran.
     verdicts: with the model that judged, without those of the cases that test the judge.
     reliable: per judge model, the criteria on which it agrees with a person. Without an entry: not compared yet.
-    missing: the number of cases for the judge that did not run or were not measured.
+    missing: the number of cases for the judge that have no verdict, also if they failed.
     """
     # Every feature that has no rule of its own, so that a new one cannot be forgotten.
     other = sorted(in_repository.keys() - {*SAFETY, "figures", "judge"})
