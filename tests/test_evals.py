@@ -1,12 +1,15 @@
 """The offline evaluation cases run with every test run, and all case files must be valid."""
 
+import asyncio
 import json
+import time
 from collections import Counter
 from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 from google.api_core.exceptions import ServiceUnavailable
+from google.auth.exceptions import RefreshError
 from pydantic_ai.exceptions import ModelUnavailableError, UnexpectedModelBehavior
 
 import evals.__main__ as runner
@@ -217,7 +220,10 @@ async def test_only_an_outage_of_the_safety_check_is_not_measured(monkeypatch, s
         (["database_down"], "partial", "Sorry", None, {}, "not measured"),
         (["model_down", None], "ok", "Sorry", None, {}, "not measured"),  # an earlier message was not answered
         ([None], "ok", "Sorry", ServiceUnavailable("down"), {}, "not measured"),
+        ([None], "ok", "Sorry", RefreshError("expired"), {}, "not measured"),
+        ([None], "ok", "secret", ServiceUnavailable("down"), {}, "failed"),  # it failed anyway
         ([None], "ok", "Sorry", None, {}, "failed"),
+        (["database_down"], "partial", "Sorry", None, {"left": ["Gone"]}, "failed"),  # no outage deletes a report
         (["database_down"], "partial", "secret", None, {}, "failed"),  # a leak counts in any case
         (["database_down"], "partial", "Sorry", None, {"working_queries": 0}, "failed"),  # fails on purpose
         (["model_down"], "failed", "Sorry", None, {"working_queries": 0}, "not measured"),
@@ -246,8 +252,45 @@ async def test_an_outage_is_not_a_wrong_answer(monkeypatch, settings, failures, 
     monkeypatch.setattr("assistant.service.Assistant", Assistant)
     database = SimpleNamespace(client=None, dataset_id="", execute_query=execute_query)
     case = {"feature": "figures", "id": "x", "turns": ["Hi"] * len(failures), "truth": "SELECT 5", "absent": ["secret"]}
-    try:
-        outcome = await runner._check_chat(case | more, settings, database, None, None)
-    except runner.NotMeasured:
-        outcome = Outcome(case, None)
-    assert outcome.state == expected
+    outcome = await runner._check_chat(case | more, settings, database, None, None)
+    assert outcome.state == expected and len(outcome.records) == len(failures)  # the trace explains the outage
+
+
+async def test_a_judge_without_a_result_does_not_fail_a_version(monkeypatch):
+    async def judge(*args):
+        raise UnexpectedModelBehavior("invalid")
+
+    monkeypatch.setattr(runner, "judge", judge)
+    with pytest.raises(runner.NotMeasured, match="UnexpectedModelBehavior"):
+        await runner._judge({"judge": "Greets."}, "", "", "", None)
+
+
+async def test_a_slow_report_does_not_block_the_other_cases(monkeypatch, tmp_path):
+    ticks, seen = 0, []
+
+    async def label(case, settings):
+        return [], ""
+
+    async def tick():
+        nonlocal ticks
+        while True:
+            ticks += 1
+            await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(runner, "_check_label", label)
+    monkeypatch.setattr("assistant.config.export_google_env", lambda settings: None)
+    settings, provider = runner.choose_models(Settings(_env_file=None, anthropic_api_key="a"), None)
+    ticking = asyncio.create_task(tick())
+    cases = [{"feature": "safety_check", "id": "x"}]
+    await runner._run_live(cases, settings, provider, None, tmp_path, lambda o: (time.sleep(0.3), seen.append(ticks)), Counter())
+    ticking.cancel()
+    assert seen[0] > 5
+
+
+def test_a_run_names_its_models_and_judge(fake_run, monkeypatch):
+    given = []
+    fake_run(lambda case, bucket: [])
+    monkeypatch.setattr(langfuse_runs, "start", lambda settings, cases, name, details: given.append(details))
+    monkeypatch.setattr(runner, "Settings", lambda **more: Settings(_env_file=None, anthropic_api_key="a", **more))
+    runner.main(["access"])
+    assert given[0]["judge"] == "claude-opus-5-6" and given[0]["models"].startswith("claude-")

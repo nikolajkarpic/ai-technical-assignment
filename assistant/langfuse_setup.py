@@ -31,10 +31,14 @@ def _create_env() -> bool:
         descriptor = os.open(ENV_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
         return False
-    if "SUDO_UID" in os.environ:  # Docker often needs sudo, but the assistant must read this file without it
-        os.fchown(descriptor, int(os.environ["SUDO_UID"]), int(os.environ["SUDO_GID"]))
-    with open(descriptor, "w", encoding="utf-8") as file:
-        file.writelines(f"{name}={value}\n" for name, value in values.items())
+    try:
+        with open(descriptor, "w", encoding="utf-8") as file:
+            if "SUDO_UID" in os.environ:  # Docker often needs sudo, but the assistant must read this file without it
+                os.fchown(descriptor, int(os.environ["SUDO_UID"]), int(os.environ["SUDO_GID"]))
+            file.writelines(f"{name}={value}\n" for name, value in values.items())
+    except BaseException:  # a half-written file would never be repaired
+        ENV_FILE.unlink(missing_ok=True)
+        raise
     return True
 
 

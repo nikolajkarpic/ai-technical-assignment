@@ -68,6 +68,16 @@ def test_with_sudo_the_file_belongs_to_the_user(docker, monkeypatch):
     assert cli.main(["langfuse"]) == 0 and owners == [(1000, 1001)]
 
 
+def test_a_file_that_could_not_be_written_is_not_kept(docker, monkeypatch):
+    def full(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setenv("SUDO_UID", "1000")
+    monkeypatch.setenv("SUDO_GID", "1001")
+    monkeypatch.setattr(langfuse_setup.os, "fchown", full)
+    assert cli.main(["langfuse"]) == 1 and not docker.env.exists() and docker.commands == []
+
+
 def test_no_docker(docker, capsys):
     docker.found = False
     assert cli.main(["langfuse"]) == 1

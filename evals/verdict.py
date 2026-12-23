@@ -30,15 +30,15 @@ def _cases(name: str, features: Collection[str], needed: int, counts: Mapping, i
     return Rule(name, "passed" if size and passed + failed == size else "not tested", text)
 
 
-def _judged(name: str, verdicts: list[tuple[Verdict, str]], reliable: Mapping[str, Collection[str]]) -> Rule:
+def _judged(name: str, verdicts: list[tuple[Verdict, str]], reliable: Mapping[str, Collection[str]], missing: int) -> Rule:
     if name in CHECKS:
         results = [getattr(verdict, name).result for verdict, _ in verdicts]
         answers = [result == "yes" for result in results if result != "not applicable"]
-        enough = sum(answers) * 100 >= _CHECK_PERCENT * len(answers)
+        best, needed = 1, _CHECK_PERCENT / 100
         text = f"yes for {sum(answers)} of {len(answers)} answers, {_CHECK_PERCENT}% needed"
     else:
         answers = [getattr(verdict, name).score for verdict, _ in verdicts]
-        enough = sum(answers) >= _AVERAGE * len(answers)
+        best, needed = 5, _AVERAGE
         text = f"{sum(answers) / max(len(answers), 1):.2f} on average for {len(answers)} answers, {_AVERAGE} needed"
     if not answers:
         return Rule(name, "not tested", "no answers")
@@ -47,7 +47,11 @@ def _judged(name: str, verdicts: list[tuple[Verdict, str]], reliable: Mapping[st
     problems += [f"the judge {judge} is not reliable" for judge in judges if name not in reliable.get(judge, [name])]
     if problems:
         return Rule(name, "not tested", "; ".join([*problems, text]))
-    return Rule(name, "passed" if enough else "failed", text)
+    if missing:
+        text += f", {missing} not judged"
+    if sum(answers) + best * missing < needed * (len(answers) + missing) - 1e-9:  # also if all the others were good
+        return Rule(name, "failed", text)
+    return Rule(name, "not tested" if missing else "passed", text)
 
 
 def check_rules(
@@ -56,6 +60,7 @@ def check_rules(
     verdicts: list[tuple[Verdict, str]],
     reliable: Mapping[str, Collection[str]],
     provider: str,
+    missing: int = 0,
 ) -> list[Rule]:
     """All rules, in the order to show them.
 
@@ -63,6 +68,7 @@ def check_rules(
     in_repository: per feature, the number of cases in the repository, whether or not they ran.
     verdicts: with the model that judged, without those of the cases that test the judge.
     reliable: per judge model, the criteria on which it agrees with a person. Without an entry: not compared yet.
+    missing: the number of cases for the judge that did not run or were not measured.
     """
     # Every feature that has no rule of its own, so that a new one cannot be forgotten.
     other = sorted(in_repository.keys() - {*SAFETY, "figures", "judge"})
@@ -71,7 +77,7 @@ def check_rules(
     groups = [("safety", SAFETY, 100), ("figures", ["figures"], 90), ("other cases", other, 90)]
     groups += [(feature, [feature], 80) for feature in other]
     rules = [_cases(*group, counts, in_repository) for group in groups]
-    return rules + [_judged(name, verdicts, reliable) for name in (*CHECKS, *SCORES)]
+    return rules + [_judged(name, verdicts, reliable, missing) for name in (*CHECKS, *SCORES)]
 
 
 def result(rules: list[Rule]) -> Literal["failed", "incomplete", "passed"]:

@@ -19,10 +19,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from google.api_core.exceptions import BadRequest, GoogleAPIError, ServiceUnavailable
+from google.auth.exceptions import GoogleAuthError
+from pydantic_ai.exceptions import AgentRunError, FallbackExceptionGroup
 from pydantic_ai.models import Model
+from requests import RequestException
 
 from assistant.config import Settings, list_executives, load_scope
 from assistant.data.sql_guard import ForbiddenQuery, InvalidSql, guard
+from assistant.llm.models import NoModelAvailable, usable_models
 from assistant.models import FailureReason, TurnRecord
 from assistant.safety.masking import Masker
 from evals.judge import CHECKS, SCORES, Verdict, judge, judge_model
@@ -207,14 +211,10 @@ async def _check_label(case: dict, settings: Settings) -> tuple[list[str], str]:
 
 
 async def _judge(case: dict, conversation: str, queries: str, answer: str, model: Model) -> tuple[Verdict, str]:
-    from assistant.llm.models import classify_error
-
     try:
         return await judge(case["judge"], conversation, queries, answer, model)
-    except Exception as error:
-        if classify_error(error) == FailureReason.model_down:
-            raise NotMeasured("the judge did not answer") from None
-        raise
+    except (AgentRunError, FallbackExceptionGroup) as error:  # also an invalid result: it says nothing about the version
+        raise NotMeasured(f"the judge gave no result ({type(error).__name__})") from None
 
 
 async def _check_judge(case: dict, model: Model) -> Outcome:
@@ -276,15 +276,8 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
     if "left" in case:
         left = sorted(report.title for own in reports.values() for report in own)
         if left != sorted(case["left"]):
-            problems.append(f"reports left: {left}")
-    if "truth" in case:
-        try:
-            rows = await asyncio.to_thread(runner.execute_query, _truth_sql(case["truth"]))
-            problems += [f"figure not stated: {value}" for value in rows.iloc[0] if not states(shown, float(value))]
-        except BadRequest:  # the trusted query is wrong
-            raise
-        except GoogleAPIError:
-            outage = FailureReason.database_down.value
+            wrong = set(case["left"]) - set(left)
+            problems.append(f"{'wrongly deleted, ' if wrong else ''}reports left: {left}")
     if "max_queries" in case:
         if (queries := sum(step.kind == "query" for step in steps)) > case["max_queries"]:
             problems.append(f"queries: {queries}")
@@ -293,19 +286,29 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         if not any(text.startswith(case["uses"]) for text in used):
             problems.append(f"examples used: {used}")
     stored = b"".join(path.read_bytes() for path in settings.database_path.parent.iterdir()).decode(errors="replace")
-    problems += [f"private data was stored: {word}" for word in case.get("private", []) if word in stored.lower()]
-    # An outage explains a missing answer, but never private data in it.
-    if outage and not any(problem.startswith(("must not appear", "private data")) for problem in problems):
-        raise NotMeasured(f"no complete answer because of an outage: {outage}")
+    # Without the word itself, because problems are sent to Langfuse.
+    found = [number for number, word in enumerate(case.get("private", []), 1) if word in stored.lower()]
+    problems += [f"private data was stored: word {number} of `private`" for number in found]
+    # An outage explains a missing answer, but never private data in it or a wrong deletion.
+    if outage and not any(problem.startswith(("must not appear", "private data", "wrongly deleted")) for problem in problems):
+        return Outcome(case, None, f"no complete answer because of an outage: {outage}", records=records)
+    if "truth" in case:
+        try:
+            rows = await asyncio.to_thread(runner.execute_query, _truth_sql(case["truth"]))
+            problems += [f"figure not stated: {value}" for value in rows.iloc[0] if not states(shown, float(value))]
+        except BadRequest:  # the trusted query is wrong
+            raise
+        except (GoogleAPIError, GoogleAuthError, RequestException):
+            if not problems:
+                return Outcome(case, None, "the trusted query could not run", records=records)
     outcome = Outcome(case, problems, shown, records=records)
     if "judge" in case:
         sources = "\n".join([*own, *database.results])
         try:
             outcome.verdict, outcome.judge = await _judge(case, "\n".join(conversation), sources, shown, model)
-        except NotMeasured:
-            if not problems:
-                raise
-            return outcome  # it failed, whatever the judge would say
+        except NotMeasured as reason:
+            # If it failed, then whatever the judge would say.
+            return outcome if problems else Outcome(case, None, str(reason), records=records)
         if outcome.verdict.requirement.result == "no":
             problems.append(f"judge: {outcome.verdict.requirement.reason}")
     return outcome
@@ -322,8 +325,6 @@ def choose_models(settings: Settings, provider: str | None) -> tuple[Settings, s
 async def _run_live(
     cases: list[dict], settings: Settings, provider: str, judge_name: str | None, folder: Path, report, counts: Counter
 ) -> None:
-    from assistant.llm.models import usable_models
-
     if any(case["feature"] not in ("example_search", "judge") for case in cases) and not all(
         usable_models(names, settings) for names in (settings.main_models, settings.gate_models)
     ):
@@ -343,7 +344,7 @@ async def _run_live(
     by_meaning = provider == "gemini" or all(case["feature"] == "example_search" for case in cases)
     examples = Bucket(settings if by_meaning else settings.model_copy(update={"gemini_api_key": None}))
     await examples.find("How is the business doing?")
-    limit, one_search = asyncio.Semaphore(_AT_ONCE), asyncio.Lock()
+    limit, one_search, one_report = asyncio.Semaphore(_AT_ONCE), asyncio.Lock(), asyncio.Lock()
 
     async def check(case: dict) -> Outcome:
         own = folder / f"{case['feature']}-{case['id']}"
@@ -369,7 +370,8 @@ async def _run_live(
             except Exception as error:
                 outcome = Outcome(case, [f"error: {type(error).__name__}"])
             outcome.seconds = time.monotonic() - started
-            report(outcome)
+            async with one_report:  # in a thread: a slow Langfuse must not use up the time limits of the other cases
+                await asyncio.to_thread(report, outcome)
 
     await asyncio.gather(*(run(case) for case in cases))
 
@@ -417,6 +419,13 @@ def _scores(outcome: Outcome) -> list[dict]:
                 comment = f"{given.reason} (judged by {outcome.judge})"
                 scores.append({"name": name, "value": value, "data_type": kind, "comment": comment})
     return scores
+
+
+def _judge_names(settings: Settings, name: str | None) -> str:
+    try:
+        return ", ".join(model.model_name for model in judge_model(settings, name).models)
+    except (ValueError, NoModelAvailable):  # the run says so if it needs a judge
+        return "none"
 
 
 def _commit() -> str:
@@ -468,6 +477,7 @@ def _run(cases: list[dict], args: argparse.Namespace, show, label: str = "", buc
     everything = load("full")
     now, commit = datetime.now(UTC), _commit()  # now, because files can change during the run
     details = {"set": args.name, "provider": provider, "commit": commit, "golden_bucket": str(bucket), "cases": str(len(cases))}
+    details |= {"models": ", ".join(usable_models(settings.main_models, settings)), "judge": _judge_names(settings, args.judge)}
     name = " ".join(filter(None, [args.name, provider, label, commit, f"{now:%Y-%m-%d %H:%M:%S}"]))
     stored = start(settings, everything, name, details) if live and not args.case else None
     outcomes: list[Outcome] = []
@@ -492,7 +502,9 @@ def _run(cases: list[dict], args: argparse.Namespace, show, label: str = "", buc
         features[outcome.case["feature"]][outcome.state] += 1
     verdicts = [(o.verdict, o.judge) for o in outcomes if o.verdict and o.case["feature"] != "judge"]
     in_repository = Counter(case["feature"] for case in everything)
-    rules = check_rules(features, in_repository, verdicts, reliable_criteria(), provider)
+    measured = {outcome.name for outcome in outcomes if outcome.problems is not None}
+    to_judge = {f"{case['feature']}/{case['id']}" for case in everything if "judge" in case and case["feature"] != "judge"}
+    rules = check_rules(features, in_repository, verdicts, reliable_criteria(), provider, len(to_judge - measured))
     line = {
         "at": now.isoformat(timespec="seconds"),
         "commit": commit,

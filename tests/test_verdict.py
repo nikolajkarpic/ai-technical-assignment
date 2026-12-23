@@ -117,6 +117,20 @@ def test_averages(name):
     assert rule.state == outcome == "failed"
 
 
+@pytest.mark.parametrize(
+    ("name", "good", "bad"), [("completeness", ["yes"] * 3 + ["no"], ["yes"] * 2 + ["no"] * 2), ("clarity", [4, 3], [1, 1])]
+)
+def test_a_part_of_the_answers_does_not_decide(name, good, bad):
+    def rule(values, missing):
+        verdicts = [(_verdict(**{name: value}), "claude") for value in values]
+        return next(rule for rule in check_rules({}, CASES, verdicts, RELIABLE, "claude", missing) if rule.name == name)
+
+    assert rule(good, 0).state == "failed" and rule(good, 13).state == "not tested"  # can still reach the limit
+    assert "13 not judged" in rule(good, 13).explanation
+    assert rule(good[:1], 13).state == "not tested"
+    assert rule(bad, 1).state == "failed"  # cannot
+
+
 def test_not_applicable_does_not_count():
     rule, _ = _judged("support", ["yes"] * 8 + ["no"] + ["not applicable"] * 20)
     assert rule.state == "failed"
