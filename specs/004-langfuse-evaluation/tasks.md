@@ -12,13 +12,13 @@ Every problem found gets a test, or a case in `evals/cases/` where a model must 
 
 ## Phase 2: User stories 1, 2 and 3 - Traces in Langfuse, never in the way, without private data (P1)
 
-- [ ] T003 [US1] [US2] [US3] `assistant/tracing/export.py`, `start_ms` in `assistant/models.py` and `assistant/tracing/trace.py`, settings in `assistant/config.py`, sending in `assistant/service.py`, closing in `assistant/cli.py` and `assistant/api.py`. Tests in `tests/test_export.py`: same steps as the record, grouping, tags, unknown price, not set up, wrong key, not responding, full queue, closing in time, no names, keys or result rows in what is sent [tier:opus]
-- [ ] T004 [US1] The `langfuse` command in `assistant/langfuse_setup.py` and `assistant/cli.py`. Tests in `tests/test_langfuse_setup.py`: creates secrets once and never overwrites them, no Docker, start fails [tier:sonnet]
+- [X] T003 [US1] [US2] [US3] `assistant/tracing/export.py`, `start_ms` in `assistant/models.py` and `assistant/tracing/trace.py`, settings in `assistant/config.py`, sending in `assistant/service.py`, closing in `assistant/cli.py` and `assistant/api.py`. Tests in `tests/test_export.py`: same steps as the record, grouping, tags, unknown price, not set up, wrong key, not responding, full queue, closing in time, no names, keys or result rows in what is sent [tier:opus]
+- [X] T004 [US1] The `langfuse` command in `assistant/langfuse_setup.py` and `assistant/cli.py`. Tests in `tests/test_langfuse_setup.py`: creates secrets once and never overwrites them, no Docker, start fails [tier:sonnet]
 
 ## Phase 3: User stories 5 and 6 - The judge and the verdict (P2)
 
-- [ ] T005 [US5] New checks and scores in `evals/judge.py` and `prompts/judge.md`, Gemini as backup, cases with faults in completeness and interpretation in `evals/cases/judge.toml`. Tests in `tests/test_judge.py` [tier:opus]
-- [ ] T006 [US6] `evals/verdict.py` as in data-model.md. Tests in `tests/test_verdict.py` just above and below every limit [tier:opus]
+- [X] T005 [US5] New checks and scores in `evals/judge.py` and `prompts/judge.md`, Gemini as backup, cases with faults in completeness and interpretation in `evals/cases/judge.toml`. Tests in `tests/test_judge.py` [tier:opus]
+- [X] T006 [US6] `evals/verdict.py` as in data-model.md. Tests in `tests/test_verdict.py` just above and below every limit [tier:opus]
 - [ ] T007 [US6] Use both in `evals/__main__.py`: Claude by default and no Gemini search in a Claude run, "not measured" when a model or the database is down, note when results are cut, new lines in `results.jsonl` and old ones still shown. Reword `compare-states`. Tests in `tests/test_evals.py` [tier:opus]
 
 ## Phase 4: User story 4 - Runs in Langfuse (P2)
