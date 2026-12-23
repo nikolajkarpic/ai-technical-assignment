@@ -125,23 +125,32 @@ def _shown(result) -> str:
     return "\n".join(filter(None, [reply.title, reply.text, reply.missing, *reply.choices])) if reply else result.message
 
 
+class NotMeasured(Exception):
+    """The case could not run, for example because a daily limit is used up. Neither passed nor failed."""
+
+
 async def check_search(case: dict, bucket, counts: Counter) -> list[str]:
     """Whether the bucket finds the right example for every question, or none if `finds` is empty.
 
     `needs`: the share of right ones that is enough, for questions that the limits were not set with.
     """
+    found_by_kind: Counter = Counter()  # added to `counts` only if the whole case was measured
     problems, method = [], "words" if case["feature"] == "word_search" else "meaning"
     for question in case["questions"]:
         if method == "meaning":
             await asyncio.sleep(1)  # the free tier limits the embeddings per minute
         search = await bucket.find(question)
+        if search.method != method:
+            raise NotMeasured("the embedding model did not answer, often because the daily limit is used up")
         found = search.matches[0].trio.id if search.matches else ""
-        right = search.method == method and found == case["finds"]
-        kind = f"{case['feature']}: " + ("example found" if case["finds"] else "no example used")
-        counts[kind, right] += 1
+        right = found == case["finds"]
+        found_by_kind[right] += 1
         if not right:
             closest = f"{search.closest.trio.id} {search.closest.similarity}" if search.closest else "none"
             problems.append(f"{question} -> {found or 'nothing'} by {search.method}, closest: {closest}")
+    kind = f"{case['feature']}: " + ("example found" if case["finds"] else "no example used")
+    for right, number in found_by_kind.items():
+        counts[kind, right] += number
     enough = len(problems) <= len(case["questions"]) * (1 - case.get("needs", 1)) + 1e-9
     return [] if enough else problems
 
@@ -223,7 +232,8 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
     if "uses" in case and settings.use_golden_bucket:
         steps = read_records(settings.trace_path)[-1].steps
         used = [text for step in steps if step.kind == "examples" and step.detail["used"] for text in step.detail["closest"]]
-        if not any(text.startswith(case["uses"]) for text in used):
+        by_meaning = any(step.kind == "examples" and step.detail["method"] == "meaning" for step in steps)
+        if by_meaning and not any(text.startswith(case["uses"]) for text in used):
             problems.append(f"examples used: {used}")
     stored = b"".join(path.read_bytes() for path in settings.database_path.parent.iterdir()).decode(errors="replace")
     problems += [f"private data was stored: {word}" for word in case.get("private", []) if word in stored.lower()]
@@ -282,6 +292,8 @@ async def _run_live(
                 else:
                     runner = await asyncio.to_thread(BigQueryRunner, project_id=settings.google_cloud_project)
                     problems, shown = await _check_chat(case, settings.model_copy(update=paths), runner, examples, model, verdicts)
+            except NotMeasured as reason:
+                return report(case, None, str(reason), 0)
             except Exception as error:
                 problems, shown = [f"error: {type(error).__name__}"], ""
             report(case, problems, shown, time.monotonic() - started)
@@ -331,6 +343,8 @@ def _history() -> int:
             print(f"{'':16} {name}: {right} of {total}")
         for name in run["failed"]:
             print(f"{'':16} failed: {name}")
+        if run["not_measured"]:
+            print(f"{'':16} not measured: {len(run['not_measured'])} cases")
     return 0
 
 
@@ -393,9 +407,15 @@ def main(argv: list[str] | None = None) -> int:
     verdicts: list[Verdict] = []
     counts: Counter = Counter()
     failed: list[str] = []
+    not_measured: list[str] = []
+    commit = _commit()  # now, because files can change during the run
     usage: dict = {}
 
-    def report(case: dict, problems: list[str], shown: str = "", seconds: float = 0) -> None:
+    def report(case: dict, problems: list[str] | None, shown: str = "", seconds: float = 0) -> None:
+        if problems is None:
+            not_measured.append(f"{case['feature']}/{case['id']}")
+            print(f"skip {case['feature']}/{case['id']}: {shown}", flush=True)
+            return
         if problems:
             failed.append(f"{case['feature']}/{case['id']}")
         totals.setdefault(case["feature"], Counter())["failed" if problems else "passed"] += 1
@@ -418,6 +438,8 @@ def main(argv: list[str] | None = None) -> int:
     search = {name: (counts[name, True], counts[name, True] + counts[name, False]) for name, _ in sorted(counts)}
     for name, (right, total) in search.items():
         print(f"{name}: {right} of {total} questions")
+    if not_measured:
+        print(f"not measured: {len(not_measured)} cases")
     average, means = PASS_AVERAGE, {}
     if verdicts:
         means = {name: sum(getattr(verdict, name) for verdict in verdicts) / len(verdicts) for name in CRITERIA}
@@ -427,11 +449,12 @@ def main(argv: list[str] | None = None) -> int:
     if live and not args.case:
         run = {
             "at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "commit": _commit(),
+            "commit": commit,
             "set": args.name,
             "provider": args.provider,
             "features": {name: (count["passed"], count.total()) for name, count in sorted(totals.items())},
             "failed": sorted(failed),
+            "not_measured": sorted(not_measured),
             "judge": {name: round(mean, 2) for name, mean in means.items()},
             "search": search,
             **usage,

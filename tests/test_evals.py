@@ -76,3 +76,11 @@ async def test_enough_right_ones_pass(settings):
     assert len(await runner.check_search(case, bucket, Counter())) == 1
     assert await runner.check_search(case | {"needs": 0.5}, bucket, counts := Counter()) == []
     assert sum(counts.values()) == 2
+
+
+async def test_an_unavailable_search_is_not_a_wrong_one(settings):
+    case = {"feature": "example_search", "finds": "top-customers", "questions": ["Who are our top customers?"]}
+    bucket = Bucket(settings.model_copy(update={"use_golden_bucket": True, "gemini_api_key": None}))
+    with pytest.raises(runner.NotMeasured):
+        await runner.check_search(case, bucket, counts := Counter())
+    assert not counts

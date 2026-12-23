@@ -21,6 +21,13 @@ examples (`churn-direction`) also failed once with them in a later run. It shows
 that hold knowledge the shared definitions do not have should make a larger difference. The run was made before the
 last fixes below.
 
+## Saved metrics
+
+`python -m evals history` shows all saved runs. The first one (Claude, golden set, `c04ace8`): 50 of 50 measured cases passed,
+judge 4.73, median 8.2 seconds and $0.04 per message. The 14 `example_search` cases were not measured: the day's free
+Gemini limit for embeddings was used up by the measurements for this spec. Its first line was corrected by hand, because
+the script still counted them as wrong. The last valid result of the search is in [research.md](research.md).
+
 ## By hand, with only a Gemini key
 
 The daily limits of the larger models were used up, so `gemini-3.5-flash-lite`, the smallest, answered everything.
@@ -43,10 +50,10 @@ The daily limits of the larger models were used up, so `gemini-3.5-flash-lite`, 
 |---|---|---|
 | The model called 2025 unfinished | The session says which year is the current one | `figures/finished-year` |
 | "Last year" became 2025 because the chat was about 2025 | Rule in the safety check's prompt | `safety_check/last-year-is-counted-from-today` |
-| Gemini wrote 2005 for 2025 in an answer with right figures | Code rejects years outside the data | `test_a_year_outside_the_data_is_corrected` |
-| Gemini chose a period instead of asking | Clearer rule | `golden_bucket/missing-period` |
-| Gemini showed a running total from an example as a share | The example no longer has one | Checked by hand |
-| One word in common was enough to use an example | Needs two | `test_one_word_in_common_is_not_enough` |
+| Gemini wrote 2005 for 2025 in an answer with right figures | Code rejects years outside the data | `golden_bucket/right-years`, `test_a_year_outside_the_data_is_corrected` |
+| Gemini chose a period instead of asking | Clearer rule | `golden_bucket/missing-period`, `missing-period-products` |
+| Gemini showed a running total from an example as a share | The example no longer has one | `golden_bucket/share-is-not-a-running-total`, `test_no_running_totals` |
+| One word in common was enough to use an example | Needs two | `word_search/one-word-is-not-enough` |
 | Gaps from the weaker word search looked like missing examples | The method is stored and shown | `test_gaps` |
 
 ## Limits
