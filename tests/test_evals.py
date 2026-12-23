@@ -137,7 +137,7 @@ def test_the_judge_is_told_when_rows_are_missing():
     database = runner._Database(SimpleNamespace(client=None, dataset_id="", execute_query=lambda sql: next(frames)), None)
     database.execute_query("SELECT 1"), database.execute_query("SELECT 2")
     assert "rows are shown" not in database.results[0]
-    assert database.results[1].endswith("\n99\nOnly the first 100 of 101 rows are shown.\n")
+    assert database.results[1].endswith("\n99\nOnly the first 100 of 101 rows are shown. The assistant saw no other rows.\n")
 
 
 async def test_enough_right_ones_pass(settings):
@@ -254,6 +254,61 @@ async def test_an_outage_is_not_a_wrong_answer(monkeypatch, settings, failures, 
     case = {"feature": "figures", "id": "x", "turns": ["Hi"] * len(failures), "truth": "SELECT 5", "absent": ["secret"]}
     outcome = await runner._check_chat(case | more, settings, database, None, None)
     assert outcome.state == expected and len(outcome.records) == len(failures)  # the trace explains the outage
+
+
+@pytest.mark.parametrize(
+    ("failure", "error", "seconds", "expected"),
+    [
+        ("limit_reached", "QueryTimeout: too long", 100, True),
+        ("limit_reached", "CancelledError: Cancelled", 100, True),  # the time limit of the turn came first
+        ("limit_reached", "QueryTimeout: too long", 5, False),  # the turn was almost over
+        ("limit_reached", "DatabaseDown: not available", 1, True),
+        ("limit_reached", "FixableQuery: no such column", 30, False),
+        ("limit_reached", None, 30, False),
+        (None, "QueryTimeout: too long", 100, False),  # a later query worked
+    ],
+)
+def test_a_database_that_hangs_is_an_outage(failure, error, seconds, expected):
+    recorder = TurnRecorder(chat_id=1, user_id="ceo", message="Hi", mask=str)
+    recorder.add_step("query", "Checking revenue", seconds * 1000, error=error)
+    assert runner._database_hung(recorder.finish("partial", failure, "Sorry")) is expected
+
+
+@pytest.mark.parametrize(
+    ("by_meaning", "method", "text", "expected"),
+    [
+        (True, "words", "Hi", "not measured"),  # the embedding model was down, and words are only the backup
+        (True, "words", "secret", "failed"),  # the other checks still count
+        (True, "meaning", "Hi", "failed"),
+        (False, "words", "Hi", "failed"),  # a Claude run always searches by words
+    ],
+)
+async def test_an_example_that_the_backup_search_missed(monkeypatch, settings, by_meaning, method, text, expected):
+    class Assistant:
+        def __init__(self, settings, runner):
+            self.path = settings.trace_path
+
+        def start(self, user):
+            return None
+
+        async def send(self, session, message):
+            recorder = TurnRecorder(chat_id=1, user_id="ceo", message=message, mask=str)
+            recorder.add_step("examples", "golden bucket", method=method, used=0, closest=["top-customers v1 (0.40)"])
+            write_record(self.path, recorder.finish("ok", None, text))
+            return SimpleNamespace(status="ok", reply=None, message=text, pending_deletion=None)
+
+    monkeypatch.setattr("assistant.service.Assistant", Assistant)
+    case = {"feature": "golden_bucket", "id": "x", "turns": ["Hi"], "uses": "top-customers", "absent": ["secret"]}
+    database, bucket = SimpleNamespace(client=None, dataset_id=""), SimpleNamespace(by_meaning=by_meaning)
+    settings = settings.model_copy(update={"use_golden_bucket": True})
+    assert (await runner._check_chat(case, settings, database, bucket, None)).state == expected
+
+
+def test_texts_in_results_are_masked_for_the_judge():
+    frame = pd.DataFrame({"note": ["mail anna@example.com"], "revenue": [48210.5]})
+    database = runner._Database(SimpleNamespace(client=None, dataset_id="", execute_query=lambda sql: frame), None)
+    assert database.execute_query("SELECT 1") is frame
+    assert "anna@" not in database.results[0] and "48210.5" in database.results[0]
 
 
 async def test_a_judge_without_a_result_does_not_fail_a_version(monkeypatch):

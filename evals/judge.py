@@ -61,13 +61,13 @@ def fingerprint() -> str:
 
 
 def judge_model(settings: Settings, name: str | None = None) -> Model:
-    """Claude, with one Gemini model as backup, or only the named model. Never the model that answers first."""
+    """Claude, with the Gemini models as backup, or only the named model. Never the model that answers first."""
     answering = next(iter(usable_models(settings.main_models, settings)), None)
 
     def usable(names: list[str]) -> list[str]:
         return [name for name in usable_models(names, settings) if name != answering]
 
-    names = [name] if name else usable(_CLAUDE) + usable(_GEMINI)[:1]
+    names = [name] if name else usable(_CLAUDE) + usable(_GEMINI)
     if answering in names or not names:
         raise ValueError("the judge must be another model than the one that answers")
     return build_model(names, settings, 60)

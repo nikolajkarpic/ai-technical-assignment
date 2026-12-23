@@ -9,6 +9,7 @@ from evals.judge import CHECKS, SCORES, Verdict
 
 NAMES = (*CHECKS, *SCORES)
 MODEL = "claude-opus-5-6"
+BAD = dict.fromkeys(CHECKS, "no") | dict.fromkeys(SCORES, 1)
 
 
 def verdict(**changes) -> Verdict:
@@ -31,10 +32,11 @@ def folder(monkeypatch, tmp_path):
 
 
 def fill(person: dict | None = None, judged: dict | None = None, fingerprint: str | None = None) -> None:
-    """20 equal judgments, apart from the changes per answer number."""
+    """20 equal judgments, apart from the changes per answer number. The last two answers are bad in everything."""
     good = dict.fromkeys(CHECKS, "yes") | dict.fromkeys(SCORES, 4)
-    review._write("person.json", {f"a{n}": good | (person or {}).get(n, {}) for n in range(20)})
-    verdicts = {f"a{n}": verdict(**(judged or {}).get(n, {})).model_dump() for n in range(20)}
+    same = {n: good if n < 18 else BAD for n in range(20)}
+    review._write("person.json", {f"a{n}": same[n] | (person or {}).get(n, {}) for n in range(20)})
+    verdicts = {f"a{n}": verdict(**same[n] | (judged or {}).get(n, {})).model_dump() for n in range(20)}
     review._write("judge.json", {MODEL: {"fingerprint": fingerprint or review.fingerprint(), "verdicts": verdicts}})
 
 
@@ -70,12 +72,12 @@ def test_the_judge_agrees(folder):
 
 @pytest.mark.parametrize(("different", "reliable"), [(2, True), (3, False)])
 def test_18_of_20_must_agree(folder, different, reliable):
-    fill(person={n: {"intent": "no", "clarity": 2} for n in range(different)})
+    fill(judged={n: {"intent": "no", "clarity": 2} for n in range(different)})
     assert ({"intent", "clarity"} <= review.reliable_criteria()[MODEL]) is reliable
 
 
 def test_one_point_apart_is_the_same(folder):
-    fill(person={n: {"clarity": 5, "usefulness": 3} for n in range(20)})
+    fill(person={n: {"clarity": 5, "usefulness": 3} for n in range(18)})
     assert review.reliable_criteria()[MODEL] >= set(SCORES)
 
 
@@ -85,6 +87,15 @@ def test_one_missed_invented_figure_is_enough(folder, said):
     assert review.reliable_criteria()[MODEL] == set(NAMES) - {"support"}
     fill(judged={0: {"support": "no"}})  # too strict once is not as bad
     assert "support" in review.reliable_criteria()[MODEL]
+
+
+def test_a_judge_that_always_says_yes_does_not_count(folder):
+    """It agrees on 18 of 20, because most answers are good."""
+    good = dict.fromkeys(CHECKS, "yes") | dict.fromkeys(SCORES, 5)
+    fill(judged=dict.fromkeys((18, 19), good))
+    assert review.reliable_criteria() == {MODEL: set()}
+    fill(person=dict.fromkeys((18, 19), good), judged=dict.fromkeys((18, 19), good))  # no bad answer to notice
+    assert review.reliable_criteria() == {MODEL: set()}
 
 
 def test_not_compared_yet(folder, settings, capsys):
@@ -117,7 +128,7 @@ def test_the_comparison(folder, settings, monkeypatch, capsys):
 
     async def judge(requirement, conversation, queries, answer, model):
         asked.append(answer)
-        return verdict(), MODEL
+        return verdict(**BAD if answer in ("Answer 18", "Answer 19") else {}), MODEL
 
     monkeypatch.setattr(review, "judge", judge)
     settings = settings.model_copy(update={"anthropic_api_key": settings.gemini_api_key})
@@ -139,7 +150,7 @@ def test_an_outage_of_the_judge_keeps_the_other_results(folder, settings, monkey
         asked.append(answer)
         if answer in down:
             raise ConnectionError
-        return verdict(), MODEL
+        return verdict(**BAD if answer in ("Answer 18", "Answer 19") else {}), MODEL
 
     monkeypatch.setattr(review, "judge", judge)
     settings = settings.model_copy(update={"anthropic_api_key": settings.gemini_api_key})

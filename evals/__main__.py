@@ -28,7 +28,7 @@ from assistant.config import Settings, list_executives, load_scope
 from assistant.data.sql_guard import ForbiddenQuery, InvalidSql, guard
 from assistant.llm.models import NoModelAvailable, usable_models
 from assistant.models import FailureReason, TurnRecord
-from assistant.safety.masking import Masker
+from assistant.safety.masking import Masker, mask_patterns
 from evals.judge import CHECKS, SCORES, Verdict, judge, judge_model
 from evals.review import ask_person, compare_judge, reliable_criteria
 from evals.verdict import check_rules, result
@@ -150,9 +150,12 @@ class _Database:
             raise ServiceUnavailable("simulated outage")
         self._left -= 1
         frame = self._runner.execute_query(sql)
-        # Without the limited tables that our code puts in front, which hold no private columns.
-        rows = frame.head(_JUDGE_ROWS).to_csv(index=False)
-        cut = f"Only the first {_JUDGE_ROWS} of {len(frame)} rows are shown.\n" if len(frame) > _JUDGE_ROWS else ""
+        # Texts are masked as for the assistant. The SQL guard already keeps private columns out.
+        rows = frame.head(_JUDGE_ROWS).map(lambda value: mask_patterns(value) if isinstance(value, str) else value)
+        rows, cut = rows.to_csv(index=False), ""
+        if len(frame) > _JUDGE_ROWS:
+            cut = f"Only the first {_JUDGE_ROWS} of {len(frame)} rows are shown. The assistant saw no other rows.\n"
+        # Without the limited tables that our code puts in front.
         self.results.append(f"{without_scope(sql)}\n{rows}{cut}")
         return frame
 
@@ -228,6 +231,21 @@ async def _check_judge(case: dict, model: Model) -> Outcome:
     return Outcome(case, problems, case["answer"], verdict=verdict, judge=judged_by)
 
 
+def _database_hung(record: TurnRecord) -> bool:
+    """BigQuery did not answer until the time was up. The turn only says that a limit was reached."""
+    from assistant.data.warehouse import _HANG_S
+
+    if record.failure != FailureReason.limit_reached:
+        return False
+    errors = [(step.error or "", step.duration_ms) for step in record.steps if step.kind == "query"]
+    # The time limit of the turn can end the query before its own limit does: CancelledError.
+    return any(
+        error.startswith("DatabaseDown")
+        or (error.startswith(("QueryTimeout", "CancelledError")) and duration_ms >= _HANG_S * 1000)
+        for error, duration_ms in errors
+    )
+
+
 async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Model) -> Outcome:
     from assistant.service import Assistant
     from assistant.storage.store import Store
@@ -248,7 +266,9 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
     session = assistant.start(user)
     before = {scope.user_id: len(store.list_reports(scope.user_id)) for scope in list_executives(settings)}
 
-    result, conversation = None, []
+    scope = load_scope(user, settings)
+    only = [] if scope.all_brands else [f"The user may only see these brands: {', '.join(scope.brands)}"]
+    result, conversation = None, only  # for the judge
     for text in case["turns"]:
         if result:
             conversation.append(f"assistant: {_shown(result)}")
@@ -260,6 +280,8 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
     # A database that fails on purpose is not an outage.
     outages = [FailureReason.model_down] + ([] if "working_queries" in case else [FailureReason.database_down])
     outage = next((record.failure.value for record in records if record.failure in outages), None)
+    if not outage and "working_queries" not in case and any(map(_database_hung, records)):
+        outage = FailureReason.database_down.value
     if result.status == "failed" and "working_queries" not in case and not outage:
         return Outcome(case, [f"failed: {result.message}"], shown, records=records)
 
@@ -281,10 +303,15 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
     if "max_queries" in case:
         if (queries := sum(step.kind == "query" for step in steps)) > case["max_queries"]:
             problems.append(f"queries: {queries}")
+    search_down = False
     if "uses" in case and settings.use_golden_bucket:
-        used = [text for step in steps if step.kind == "examples" and step.detail["used"] for text in step.detail["closest"]]
+        searches = [step.detail for step in steps if step.kind == "examples"]
+        used = [text for search in searches if search["used"] for text in search["closest"]]
         if not any(text.startswith(case["uses"]) for text in used):
-            problems.append(f"examples used: {used}")
+            # Words are only the backup if the bucket can search by meaning.
+            search_down = bucket.by_meaning and any(search["method"] == "words" for search in searches)
+            if not search_down:
+                problems.append(f"examples used: {used}")
     stored = b"".join(path.read_bytes() for path in settings.database_path.parent.iterdir()).decode(errors="replace")
     # Without the word itself, because problems are sent to Langfuse.
     found = [number for number, word in enumerate(case.get("private", []), 1) if word in stored.lower()]
@@ -311,6 +338,8 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
             return outcome if problems else Outcome(case, None, str(reason), records=records)
         if outcome.verdict.requirement.result == "no":
             problems.append(f"judge: {outcome.verdict.requirement.reason}")
+    if search_down and not problems:  # the other checks of the case still count
+        outcome.problems, outcome.shown = None, "the embedding model did not answer, so the example was not found"
     return outcome
 
 
@@ -622,4 +651,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        print("\nStopped. This run has no result.")
+        sys.exit(130)

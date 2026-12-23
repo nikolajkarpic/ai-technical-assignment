@@ -116,7 +116,8 @@ class Run:
     def finish(self, result: str, rules: list[str]) -> None:
         """Without this entry, a run was interrupted."""
         text = "\n".join([f"{self._name}: {result}", *rules])
-        end = _record({"turns": [self._name]}, text, 0)
+        # Our own text, so it is not masked: the masker takes "claude" for a person.
+        end = _record({}, "", 0).model_copy(update={"message": self._name, "reply": text})
         extra = {
             "langfuse.environment": "evaluation",
             "langfuse.session.id": self._id,

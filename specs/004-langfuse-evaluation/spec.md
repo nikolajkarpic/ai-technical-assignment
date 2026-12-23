@@ -219,8 +219,8 @@ A developer sees at the end of a run whether the version passes, and which rule 
   check has at least 2 bad examples. Otherwise a judge that always says yes would look right. The person can stop and go on
   later.
 - **FR-021**: Each criterion MUST be compared on its own. It counts in the verdict only if judge and person agree on at least
-  90% of the answers, 18 of 20 (yes/no: the same, 1 to 5: at most 1 point apart). For support, the judge MUST also have missed no
-  invented figure. A criterion that does not count is shown as "judge not reliable" and its rule as "not tested".
+  90% of the answers, 18 of 20 (yes/no: the same, 1 to 5: at most 1 point apart). It MUST also have noticed more than half of the answers that the
+  person found bad (no, or 1 or 2 points), and for support all of them. Otherwise a judge that always says yes could count. A criterion that does not count is shown as "judge not reliable" and its rule as "not tested".
 - **FR-030**: The comparison MUST show the number of answers, the agreement as counts, both kinds of mistakes (accepted a bad
   answer, rejected a good one) and every disagreement. It MUST NOT claim that so few answers prove the judge right.
 - **FR-031**: The result applies to one judge model with one set of instructions. If either changes, the comparison MUST be run

@@ -89,8 +89,10 @@ def _same(name: str, person: Any, judged: Any) -> bool:
 
 
 def is_reliable(name: str, pairs: list[tuple[str, Any, Any]]) -> bool:
-    """FR-021. For support, one missed invented figure is enough to say no."""
-    if name == "support" and any(person == "no" != judged for _, person, judged in pairs):
+    """FR-021. Agreeing is not enough, because most answers are good and a judge could always say yes. It must also
+    notice more than half of the bad ones, and for support all of them."""
+    noticed = [_same(name, person, judged) for _, person, judged in pairs if person in ("no", 1, 2)]
+    if not (all(noticed) if name == "support" else sum(noticed) * 2 > len(noticed)) or not noticed:
         return False
     return sum(_same(name, person, judged) for _, person, judged in pairs) * 100 >= _PERCENT * len(pairs)
 

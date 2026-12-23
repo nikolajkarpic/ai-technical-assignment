@@ -138,8 +138,8 @@ python -m evals golden --compare  # answers with and without the analyst example
 python -m evals review          # judge 20 answers yourself, to check the LLM judge
 ```
 
-The evaluation sets are described in [evals/README.md](evals/README.md). GitHub Actions runs the first two on every
-pull request (`.github/workflows/ci.yml`). Cases that need real models are run by hand.
+The evaluation sets are described in [evals/README.md](evals/README.md). GitHub Actions runs the Python tests
+and the offline cases on every pull request (`.github/workflows/ci.yml`). Cases that need real models are run by hand.
 
 ## Known limits
 

@@ -50,7 +50,7 @@ The judge first says whether the case's own requirement is met. If not, the case
 | **Interpretation**: causes are marked as assumptions, period and definitions are stated | |
 
 Reasons for these: `specs/004-langfuse-evaluation/judge-metrics.md`. The judge sees at most 100 rows of a result, as the
-assistant does, and is told when there are more.
+assistant does, and is told when there are more. A figure that only the missing rows could support counts as invented.
 
 **Models.** Claude gives the answers, and `claude-opus-5-6` judges them. If it cannot answer, a Gemini model judges. The judge is
 never the model that answers first. `--provider gemini` runs the assistant with Gemini, and `--judge <model>` chooses another
@@ -84,8 +84,8 @@ python -m evals agreement   # asks the judge about the same answers, and compare
 ```
 
 About half of the answers have a planted fault. `evals/review/faults.json` lists them, so do not open it before you are done.
-A check counts only if the judge agrees on at least 18 of 20 answers. For scores, one point apart is the same. For
-support, the judge must also not miss a single invented figure. If the judge's instructions change, `agreement` must run
+A check counts only if the judge agrees on at least 18 of 20 answers. For scores, one point apart is the same. The
+judge must also notice more than half of the answers that the person found bad, and for support all of them. If the judge's instructions change, `agreement` must run
 again. The person's judgments stay valid.
 
 ## Langfuse
@@ -106,7 +106,7 @@ them, so that a change of prompt, model or example can be compared with the vers
 | Result | Passed, failed or incomplete |
 | Judge | Yes answers per check, and average scores for clarity and usefulness. Runs before spec 004 have an average from 1 to 5 for everything |
 | Example found | Questions with a fitting example for which the search found it |
-| Not measured | Cases that could not run, such as `example_search` when the daily limit of the free Gemini tier (1,000 embeddings) is used up. A golden run needs about 150. They count as neither passed nor failed, and the result is "incomplete" |
+| Not measured | Cases that could not run, such as `example_search` when the daily limit of the free Gemini tier (1,000 embeddings) is used up. A golden run with Gemini needs about 150, and one with Claude none. They count as neither passed nor failed, and the result is "incomplete" |
 | No example used | Questions without a fitting example for which none was used |
 | Seconds, $/turn | Median time and average cost of one message, from the traces |
 

@@ -66,15 +66,15 @@ async def test_the_backup_judges_and_is_named():
 
 
 def test_which_model_judges():
-    assert _names(anthropic="a", gemini="g") == ["claude-opus-5-6", "gemini-4-hydrogen"]
+    assert _names(anthropic="a", gemini="g") == ["claude-opus-5-6", "gemini-4-hydrogen", "gemini-3.5-flash-lite"]
     assert _names(anthropic="a") == ["claude-opus-5-6"]
-    assert _names(gemini="g") == ["gemini-4-hydrogen"]
+    assert _names(gemini="g") == ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
     assert _names("gemini-3.5-flash-lite", anthropic="a", gemini="g") == ["gemini-3.5-flash-lite"]
 
 
 def test_the_answering_model_never_judges():
     assert _names(main=["gemini-4-hydrogen"], gemini="g") == ["gemini-3.5-flash-lite"]
-    assert _names(main=["claude-opus-5-6"], anthropic="a", gemini="g") == ["gemini-4-hydrogen"]
+    assert _names(main=["claude-opus-5-6"], anthropic="a", gemini="g") == ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
     with pytest.raises(ValueError, match="another model"):
         _names(main=["claude-opus-5-6"], anthropic="a")
     with pytest.raises(ValueError, match="another model"):
