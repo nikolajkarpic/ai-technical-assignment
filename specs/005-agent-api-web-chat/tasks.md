@@ -45,7 +45,7 @@ Its fixes are merged into this branch when they arrive.
 
 - [ ] T009 [US1] Add runs to `assistant/api.py`: `POST /chats`, `POST /chats/{chat_id}/messages`, `GET /runs/{run_id}/events` and `POST /runs/{run_id}/stop`. One run per user across all chats, 409 with the busy chat, a run survives a closed stream, a stream starts from the first event, `result` comes exactly once and last. A message to another chat than the session's opens that chat first. Tests in `tests/test_api_runs.py`, including two requests at the same moment, stop just as the answer arrives, a stream opened after the end, and another user's `run_id` (needs T005) [tier:opus]
 - [X] T010 [P] [US1] Create `web/components/message.tsx`: each kind of `TurnResult` as in contracts/web.md, with `react-markdown` and `remark-gfm`, readable tables, no raw HTML, no images, links as text, choices as buttons, a "What is missing" box, failure codes, and the note for hidden private data (needs T007) [tier:sonnet]
-- [ ] T011 [US1] Create `web/components/chat.tsx`, `web/components/picker.tsx` and `web/app/page.tsx`: first screen with brands and "Demo: this is not a login", example questions, message box with a 2,000 character limit, progress steps in a polite live region, Stop, masked own message, and picking up a running question after a reload from `/status` (needs T006, T007, T010) [tier:sonnet]
+- [X] T011 [US1] Create `web/components/chat.tsx`, `web/components/picker.tsx` and `web/app/page.tsx`: first screen with brands and "Demo: this is not a login", example questions, message box with a 2,000 character limit, progress steps in a polite live region, Stop, masked own message, and picking up a running question after a reload from `/status` (needs T006, T007, T010) [tier:sonnet]
 - [ ] T012 [US1] Set up Playwright in `web/playwright.config.ts` to start `tests/fake_api.py` and the web app on free ports, with `web/e2e/ask.spec.ts`: ask and see a table, click a choice, stop, reload while running, and a masked name (needs T008, T009, T011) [tier:sonnet]
 
 **Checkpoint**: the web chat answers questions.
@@ -80,7 +80,7 @@ Its fixes are merged into this branch when they arrive.
 
 **Independent Test**: quickstart checks 5 and 10.
 
-- [ ] T017 [P] [US4] Create `web/components/report-panel.tsx`: title, date in local time, incomplete mark, formatted text, Copy and Close, beside the chat (needs T010) [tier:sonnet]
+- [X] T017 [P] [US4] Create `web/components/report-panel.tsx`: title, date in local time, incomplete mark, formatted text, Copy and Close, beside the chat (needs T010) [tier:sonnet]
 - [ ] T018 [US4] Create `web/components/sidebar.tsx` and connect it in `web/app/page.tsx`: new chat, 20 chats, all reports, empty texts, loaded again after each result and deletion. While a question runs elsewhere, a chat can be read, sending is off, and the busy chat can be opened or stopped. An open report closes when it is deleted. Test in `web/e2e/history.spec.ts` (needs T015, T017, T019) [tier:sonnet]
 - [ ] T019 [US4] Add `GET /chats`, `POST /chats/{chat_id}/open`, `GET /reports` and `GET /reports/{report_id}` to `assistant/api.py`. Opening uses `read_chat`, cancels a waiting deletion and never stops a run. All work while the user is blocked. 503 if the database cannot be read. Tests in `tests/test_api_history.py`, including a chat started in the CLI and a chat held with other brands (needs T016) [tier:sonnet]
 
