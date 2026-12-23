@@ -388,7 +388,8 @@ a retry.
   3. `claude-haiku-5-5`
 - **R12.2** Models without a key are skipped. With only a Gemini key, Gemini is the main model and
   everything works. This is how the client will test it.
-- **R12.3** The adversarial check uses `claude-haiku-5-5`, then `gemini-3.5-flash-lite`.
+- **R12.3** The adversarial check uses `claude-haiku-5-5`, then `gemini-3.5-flash-lite`, then
+  `gemini-helium`, so that it has a backup with only a Gemini key.
 - **R12.4** The search by meaning for the Golden Bucket uses a Gemini embedding model.
 - **R12.5** The evaluation is run separately for the Claude and the Gemini setup, without fallbacks to
   the other provider. Both must pass (R6).

@@ -27,7 +27,7 @@ flowchart LR
 
 | Spec | Requirements | Needs first | Status |
 |---|---|---|---|
-| 001 CLI assistant | R2, R3, R5, R7 (local traces), R11, R12 | Nothing | Spec agreed, plan next |
+| 001 CLI assistant | R2, R3, R5, R7 (local traces), R11, R12 | Nothing | Plan written, tasks next |
 | 002 Golden Bucket | R1 | 001 | Not started |
 | 003 Preferences and ratings | R4 | 002, because good ratings suggest new trios | Not started |
 | 004 Langfuse and evaluation | R6, R7 (Langfuse) | 001. The comparison with and without trios needs 002 | Not started |
