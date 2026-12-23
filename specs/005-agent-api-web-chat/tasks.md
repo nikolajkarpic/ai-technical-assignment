@@ -58,7 +58,7 @@ Its fixes are merged into this branch when they arrive.
 
 **Independent Test**: quickstart check 9 and the direct access checks.
 
-- [ ] T013 [P] [US2] Add access tests to `tests/test_api_access.py`: for every endpoint with a number, another user's item gives the same answer as one that does not exist; a message claiming to be the CEO changes nothing; a user blocked in the core sees the reason and can still read; the limits of SC-001 (needs T009, T016, T019) [tier:opus]
+- [X] T013 [P] [US2] Add access tests to `tests/test_api_access.py`: for every endpoint with a number, another user's item gives the same answer as one that does not exist; a message claiming to be the CEO changes nothing; a user blocked in the core sees the reason and can still read; the limits of SC-001 (needs T009, T016, T019) [tier:opus]
 - [ ] T014 [US2] Add the executive menu to `web/components/top-bar.tsx` and `web/app/page.tsx`: switching starts a new chat and removes everything of the previous executive, also answers that arrive late. A run of the previous executive goes on. Test in `web/e2e/switch.spec.ts`, including a new tab that asks again (needs T012) [tier:sonnet]
 
 ---

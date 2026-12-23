@@ -24,7 +24,7 @@ Body: `{"message": "<plain language>"}`, never internal details.
 
 | Code | When |
 |---|---|
-| 401 | Token missing, changed, expired, or without access |
+| 401 | Token missing, changed, expired, or without access. A body that cannot be read may give 400, 413 or 422 first, without doing anything |
 | 404 | Not there, or not the user's. Both look the same |
 | 409 | A question is already running. Also returns its `run_id` and `chat_id` |
 | 400, 413, 422 | Body not readable, too large or not valid. The input is not repeated in the answer or the log |
