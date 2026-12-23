@@ -96,6 +96,7 @@ class QueryResult(BaseModel):
     columns: list[str]
     rows: list[list[Any]] = Field(max_length=20)
     total_rows: int
+    truncated: bool = False  # the query hit the row limit, so total_rows is only a minimum
     bytes_scanned: int
 
     @model_validator(mode="after")
