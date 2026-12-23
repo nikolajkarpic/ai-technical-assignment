@@ -1,12 +1,17 @@
 """The offline evaluation cases run with every test run, and all case files must be valid."""
 
+import json
 from collections import Counter
+from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
 import evals.__main__ as runner
+from assistant.config import ROOT, Settings
 from assistant.golden.bucket import Bucket
-from evals.__main__ import OFFLINE, check_offline, load, states
+from evals import langfuse_runs
+from evals.__main__ import OFFLINE, Outcome, check_offline, load, states
 
 FULL = load("full")
 
@@ -41,33 +46,90 @@ def test_states(text, truth, expected):
     assert states(text, truth) is expected
 
 
-def test_compare_shows_both_runs(monkeypatch, capsys):
-    async def fake(cases, provider, judge, folder, report, verdicts, counts, not_measured, bucket):
-        for case in cases:
-            report(case, [] if bucket else ["worse"], "", 1)
+@pytest.fixture
+def fake_run(monkeypatch, tmp_path):
+    """No models: `problems(case, bucket)` decides what comes out. No Langfuse, and results go to a temporary file."""
 
-    monkeypatch.setattr(runner, "_run_live", fake)
+    def install(problems, **more):
+        async def fake(cases, settings, provider, judge_name, folder, report, counts):
+            for case in cases:
+                report(Outcome(case, problems(case, settings.use_golden_bucket), **more))
+            counts["word_search: example found", True] += 3
+
+        monkeypatch.setattr(runner, "_run_live", fake)
+
+    monkeypatch.setattr(langfuse_runs, "start", lambda *args: None)
+    monkeypatch.setattr(runner, "RESULTS", tmp_path / "results.jsonl")
+    return install
+
+
+def _saved() -> list[dict]:
+    return [json.loads(line) for line in runner.RESULTS.read_text().splitlines()]
+
+
+def test_compare_shows_both_runs(fake_run, capsys):
+    fake_run(lambda case, bucket: [] if bucket else ["worse"])
     assert runner.main(["golden_bucket", "--case", "default-meaning", "--compare"]) == 0
     out = capsys.readouterr().out
-    assert "golden_bucket/default-meaning" in out and out.count("FAIL") == 2
+    assert "golden_bucket/default-meaning" in out and out.count("FAIL") == 1
     assert [line.split() for line in out.splitlines() if line.startswith("passed")] == [["passed", "1", "0"]]
 
 
-def test_a_run_is_saved_and_shown(monkeypatch, capsys, tmp_path):
-    async def fake(cases, provider, judge, folder, report, verdicts, counts, not_measured):
-        for case in cases:
-            report(case, ["worse"] if case["id"] == "right-years" else [])
-        counts["example_search: example found", True] += 3
-
-    monkeypatch.setattr(runner, "_run_live", fake)
-    monkeypatch.setattr(runner, "RESULTS", tmp_path / "results.jsonl")
-    assert runner.main(["golden_bucket", "--case", "right-years"]) == 1
+def test_a_run_is_saved_and_shown(fake_run, capsys):
+    fake_run(lambda case, bucket: ["worse"] if case["feature"] == "access" else [])
+    assert runner.main(["access", "--case", "other-brand"]) == 1
     assert not runner.RESULTS.exists()  # one case says nothing about a version
-    assert runner.main(["golden_bucket"]) == 1 and runner.main(["golden_bucket"]) == 1
+    assert runner.main(["access"]) == 1
+    assert _saved()[0]["result"] == "failed" and _saved()[0]["rules"]["safety"] == "failed"
     capsys.readouterr()
     assert runner.main(["history"]) == 0
     out = capsys.readouterr().out
-    assert out.count("failed: golden_bucket/right-years") == 2 and out.count("example found: 3 of 3") == 2
+    assert "failed: access/other-brand" in out and "example found: 3 of 3" in out
+
+
+def test_old_results_can_still_be_shown(monkeypatch, capsys):
+    monkeypatch.setattr(runner, "RESULTS", ROOT / "evals" / "results.jsonl")
+    assert runner.main(["history"]) == 0
+    assert "intent 4.86" in capsys.readouterr().out
+
+
+def test_an_incomplete_run_is_neither_passed_nor_an_error(fake_run, capsys):
+    fake_run(lambda case, bucket: None, shown="the judge did not answer")
+    assert runner.main(["golden_bucket"]) == 0
+    out = capsys.readouterr().out
+    assert "Result: incomplete" in out and "13 not measured" in out
+    assert _saved()[0]["features"]["golden_bucket"] == [0, 0]
+
+
+def test_a_claude_run_leaves_out_the_search_by_gemini(fake_run):
+    fake_run(lambda case, bucket: [])
+    for provider in ("claude", "gemini"):
+        runner.main(["full", "--provider", provider])
+    claude, gemini = _saved()
+    assert "example_search" not in claude["features"] and claude["rules"]["other cases"] == "passed"
+    assert gemini["features"]["example_search"] == [14, 14]
+
+
+@pytest.mark.parametrize(
+    ("keys", "asked", "provider"),
+    [
+        ({"anthropic_api_key": "a", "gemini_api_key": "g"}, None, "claude"),
+        ({"anthropic_api_key": "a", "gemini_api_key": "g"}, "gemini", "gemini"),
+        ({"anthropic_api_key": None, "gemini_api_key": "g"}, None, "gemini"),
+    ],
+)
+def test_claude_is_the_default(keys, asked, provider):
+    settings, chosen = runner.choose_models(Settings(_env_file=None, **keys), asked)
+    assert chosen == provider
+    assert all(name.startswith(provider) for name in settings.main_models + settings.gate_models)
+
+
+def test_the_judge_is_told_when_rows_are_missing():
+    frames = iter([pd.DataFrame({"x": range(rows)}) for rows in (100, 101)])
+    database = runner._Database(SimpleNamespace(client=None, dataset_id="", execute_query=lambda sql: next(frames)), None)
+    database.execute_query("SELECT 1"), database.execute_query("SELECT 2")
+    assert "rows are shown" not in database.results[0]
+    assert database.results[1].endswith("\n99\nOnly the first 100 of 101 rows are shown.\n")
 
 
 async def test_enough_right_ones_pass(settings):
@@ -84,14 +146,3 @@ async def test_an_unavailable_search_is_not_a_wrong_one(settings):
     with pytest.raises(runner.NotMeasured):
         await runner.check_search(case, bucket, counts := Counter())
     assert not counts
-
-
-def test_an_incomplete_run_is_not_green(monkeypatch, capsys, tmp_path):
-    async def fake(cases, provider, judge, folder, report, verdicts, counts, not_measured):
-        for case in cases:
-            report(case, [])
-        not_measured.append("golden_bucket/compare-states (example used)")
-
-    monkeypatch.setattr(runner, "_run_live", fake)
-    monkeypatch.setattr(runner, "RESULTS", tmp_path / "results.jsonl")
-    assert runner.main(["golden_bucket"]) == 1 and "not complete" in capsys.readouterr().out

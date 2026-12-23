@@ -19,15 +19,15 @@ Every problem found gets a test, or a case in `evals/cases/` where a model must 
 
 - [X] T005 [US5] New checks and scores in `evals/judge.py` and `prompts/judge.md`, Gemini as backup, cases with faults in completeness and interpretation in `evals/cases/judge.toml`. Tests in `tests/test_judge.py` [tier:opus]
 - [X] T006 [US6] `evals/verdict.py` as in data-model.md. Tests in `tests/test_verdict.py` just above and below every limit [tier:opus]
-- [ ] T007 [US6] Use both in `evals/__main__.py`: Claude by default and no Gemini search in a Claude run, "not measured" when a model or the database is down, note when results are cut, new lines in `results.jsonl` and old ones still shown. Reword `compare-states`. Tests in `tests/test_evals.py` [tier:opus]
+- [X] T007 [US6] Use both in `evals/__main__.py`: Claude by default and no Gemini search in a Claude run, "not measured" when a model or the database is down, note when results are cut, new lines in `results.jsonl` and old ones still shown. Reword `compare-states`. Tests in `tests/test_evals.py` [tier:opus]
 
 ## Phase 4: User story 4 - Runs in Langfuse (P2)
 
-- [ ] T008 [US4] `evals/langfuse_runs.py`: copy the cases without duplicates, send each case's traces with the run's details, attach checks and scores, `--compare` as two runs. Works without Langfuse. Tests in `tests/test_langfuse_runs.py` [tier:opus]
+- [X] T008 [US4] `evals/langfuse_runs.py`: copy the cases without duplicates, send each case's traces with the run's details, attach checks and scores, `--compare` as two runs. Works without Langfuse. Tests in `tests/test_langfuse_runs.py` [tier:opus]
 
 ## Phase 5: User story 5 - Compare the judge with a person (P2)
 
-- [ ] T009 [US5] `evals/review.py`: `review` and `agreement`. Tests in `tests/test_review.py`: interrupted and continued, missing judgments, judge misses an invented figure, changed instructions [tier:opus]
+- [X] T009 [US5] `evals/review.py`: `review` and `agreement`. Tests in `tests/test_review.py`: interrupted and continued, missing judgments, judge misses an invented figure, changed instructions [tier:opus]
 - [ ] T010 [US5] Prepare the 20 answers in `evals/review/`: 10 from real runs, 10 with a planted fault, at least 2 for each check [tier:opus]
 
 ## Phase 6: Documents and validation
