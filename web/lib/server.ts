@@ -18,6 +18,17 @@ const TOKEN_LIFETIME_S = 50; // the API accepts at most 60
 // npm scripts run in web/, so the repository root is one level up.
 const inRoot = (file: string) => path.resolve(/* turbopackIgnore: true */ process.cwd(), "..", file);
 
+/** From the environment, or else from the repository's .env, like the API. Take only values that are needed here:
+ * the web server has no use for the AI keys in the same file. */
+function setting(name: "EXECUTIVES_PATH" | "WEB_JWT_SECRET"): string | undefined {
+  if (process.env[name]) return process.env[name];
+  try {
+    return parseEnv(readFileSync(inRoot(".env"), "utf8"))[name];
+  } catch {
+    return undefined; // no .env file is the same as no value
+  }
+}
+
 export function problem(status: number, message: string): Response {
   return Response.json({ message }, { status, headers: { "cache-control": "no-store" } });
 }
@@ -40,7 +51,7 @@ function toExecutive(id: string, entry: unknown): Executive | null {
 export function listExecutives(): Executive[] {
   let entries: unknown;
   try {
-    const file = process.env.EXECUTIVES_PATH || inRoot("executives.toml");
+    const file = inRoot(setting("EXECUTIVES_PATH") || "executives.toml"); // an absolute path stays as it is
     entries = parse(readFileSync(/* turbopackIgnore: true */ file, "utf8")).executives;
   } catch {
     throw new SetupError("The list of executives cannot be read. Check executives.toml.");
@@ -49,15 +60,7 @@ export function listExecutives(): Executive[] {
 }
 
 function readSecret(): Uint8Array {
-  let secret = process.env.WEB_JWT_SECRET;
-  if (!secret) {
-    try {
-      // Only this value is taken: the web server has no use for the AI keys in the same file.
-      secret = parseEnv(readFileSync(inRoot(".env"), "utf8")).WEB_JWT_SECRET;
-    } catch {
-      // No .env file is the same as no secret.
-    }
-  }
+  const secret = setting("WEB_JWT_SECRET");
   if (!secret || secret.length < MIN_SECRET_CHARS) {
     throw new SetupError(
       `WEB_JWT_SECRET is missing or shorter than ${MIN_SECRET_CHARS} characters. ` +

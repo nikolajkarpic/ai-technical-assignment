@@ -110,7 +110,7 @@ flowchart LR
 
 ```bash
 pytest                          # no keys or network needed
-cd web && npx playwright install chromium && npm run test:e2e   # the web chat in a real browser, no keys needed
+cd web && npx playwright install chromium && npm test && npm run test:e2e   # the web chat, no keys needed
 python -m evals full --offline  # evaluation cases that need no model
 python -m evals pr              # a small set with real models and BigQuery
 ```

@@ -55,7 +55,8 @@ const components: Components = {
 export function Markdown({ text }: { text: string }) {
   return (
     <div className="min-w-0 space-y-3 leading-relaxed [overflow-wrap:anywhere]">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      {/* singleTilde: otherwise "~5% (~$300)", two approximate figures, is shown crossed out. */}
+      <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }]]} components={components}>
         {text}
       </ReactMarkdown>
     </div>

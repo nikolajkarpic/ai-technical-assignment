@@ -1,5 +1,4 @@
-// Run in web/ (the alias replaces the package that stops use outside Next.js):
-// JITI_ALIAS="{\"server-only\":\"$PWD/node_modules/server-only/empty.js\"}" node --import jiti/register --test lib/server.test.ts
+// Run with `npm test`. Its alias replaces the package that stops use outside Next.js.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,6 +26,26 @@ test("only entries with clear access are offered", () => {
     { id: "all", name: "all", all_brands: true, brands: [] },
     { id: "some", name: "Some", all_brands: false, brands: ["Diesel"] },
   ]);
+});
+
+test("the file named in .env is used, relative to the repository root as in the API", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "root-"));
+  mkdirSync(path.join(root, "web"));
+  writeFileSync(path.join(root, ".env"), "EXECUTIVES_PATH=custom.toml\n");
+  writeFileSync(path.join(root, "executives.toml"), "[executives.d]\nall_brands = true");
+  writeFileSync(path.join(root, "custom.toml"), '[executives.d]\nbrands = ["Diesel"]');
+  const before = process.cwd();
+  process.chdir(path.join(root, "web"));
+  try {
+    const expected = [{ id: "d", name: "d", all_brands: false, brands: ["Diesel"] }];
+    delete process.env.EXECUTIVES_PATH;
+    assert.deepEqual(listExecutives(), expected);
+    process.env.EXECUTIVES_PATH = "custom.toml";
+    assert.deepEqual(listExecutives(), expected);
+  } finally {
+    process.chdir(before);
+    delete process.env.EXECUTIVES_PATH;
+  }
 });
 
 test("a short secret is refused and not shown", () => {

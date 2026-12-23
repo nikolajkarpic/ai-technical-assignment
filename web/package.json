@@ -6,6 +6,7 @@
     "build": "next build",
     "start": "next start -H 127.0.0.1 -p 3000",
     "typecheck": "tsc --noEmit",
+    "test": "JITI_ALIAS=\"{\\\"server-only\\\":\\\"$PWD/node_modules/server-only/empty.js\\\"}\" node --import jiti/register --test lib/server.test.ts",
     "test:e2e": "next build && playwright test"
   },
   "engines": {

@@ -18,6 +18,13 @@ test("an answer with a table is shown as a table", async ({ page }) => {
   await expect(page.getByRole("cell", { name: "$2,345" })).toBeVisible();
 });
 
+test("approximate figures are not crossed out", async ({ page }) => {
+  await choose(page);
+  await ask(page, "Did sales fall ~5% (~$300)?"); // the scripted answer repeats it
+  await expect(answers(page)).toContainText("You asked: Did sales fall ~5% (~$300)?");
+  await expect(answers(page).locator("del")).toHaveCount(0);
+});
+
 test("an unsafe answer runs nothing, loads nothing and shows no image", async ({ page }) => {
   const hosts = new Set<string>();
   page.on("request", (request) => hosts.add(new URL(request.url()).hostname));

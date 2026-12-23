@@ -4,7 +4,12 @@ import { defineConfig, devices } from "@playwright/test";
 // Spare ports, so that a running app (3000, 8000) is neither used nor disturbed.
 const WEB = "http://127.0.0.1:3131";
 const API = "http://127.0.0.1:8131";
-const env = { WEB_JWT_SECRET: "e2e-only-secret-not-for-any-real-use-0000", AGENT_API_URL: API, PYDANTIC_AI_NO_BANNER: "1" };
+const env = {
+  WEB_JWT_SECRET: "e2e-only-secret-not-for-any-real-use-0000",
+  EXECUTIVES_PATH: "executives.toml", // not the one a developer's .env may name
+  AGENT_API_URL: API,
+  PYDANTIC_AI_NO_BANNER: "1",
+};
 const server = { env, reuseExistingServer: false, gracefulShutdown: { signal: "SIGTERM" as const, timeout: 5000 } };
 // The fake API runs in the repository root.
 const python = process.env.PYTHON || (existsSync("../.venv/bin/python") ? ".venv/bin/python" : "python3");
