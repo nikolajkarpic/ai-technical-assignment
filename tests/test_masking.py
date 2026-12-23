@@ -196,6 +196,22 @@ def test_placeholders_from_an_earlier_session_are_not_reused():
     assert Masker().mask("[NAME_1] and John Smith") == "[NAME_1] and [NAME_2]"
 
 
+def test_find_private_sees_the_text_as_markdown_shows_it():
+    assert Masker().find_private(r"Write to jane.doe\@example.com") == ["email"]
+    assert Masker().find_private(r"Write to jane.doe@example\.com") == ["email"]
+    assert Masker().find_private("Write to jane.doe@**example.com**") == ["email"]
+    assert Masker().find_private("Write to **jane.doe**@`example.com`") == ["email"]
+    assert Masker().find_private(r"Sales \~5% \(\$300\) in C:\May") == []
+    assert Masker().find_private("**Diesel**: `$300`, ~~5%~~ **12.5%** * 3") == []
+
+
+@pytest.mark.parametrize("invisible", ["\u200b", "\u200e", "\u202a", "\u2061", "\u2066", "\U000e0061"])
+def test_invisible_characters_do_not_hide_private_data(invisible):
+    masked = Masker().mask(f"Orders of jane.doe@exam{invisible}ple.com and John Sm{invisible}ith")
+    assert masked == "Orders of [EMAIL_1] and [NAME_1]"
+    assert Masker().find_private(f"jane.doe@exam{invisible}ple.com") == ["email"]
+
+
 def test_find_private_returns_only_kinds():
     text = "jane@example.com, +381 64 123 4567, 12 Main Street, 44.7866, 20.4489"
     assert Masker().find_private(text) == ["address", "email", "location", "phone"]

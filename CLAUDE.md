@@ -7,6 +7,8 @@ Chat agent with a CLI and a simple web app that lets non-technical retail execut
 - Architecture, model calls, tools and diagrams: `docs/architecture.md` (draft)
 - Prompts and what each model call receives: `docs/prompts.md`
 - Build order, specs and what runs in parallel: `docs/build-plan.md` (keep its status column current)
+- Web chat: `web/` (Next.js) and `assistant/api.py`, decisions in `specs/005-agent-api-web-chat/decisions.md`.
+  Browser tests: `npm run test:e2e` in `web/`, with scripted models from `tests/fake_api.py`
 - Evaluation sets: `evals/README.md`. Every problem found gets a case there that names the issue
 - Rules (read before planning or coding, they win over this file): `.specify/memory/constitution.md`
 
