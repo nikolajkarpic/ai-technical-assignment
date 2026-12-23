@@ -144,10 +144,13 @@ async def _check_chat(case: dict, settings: Settings, runner, model: Model, verd
     database = _Database(runner, case.get("working_queries"))
     assistant = Assistant(settings, runner=database)
     store = Store(settings.database_path)
+    user = case.get("user", "ceo")
+    own = []  # for the judge
     for owner, title, text in case.get("reports", []):
         scope = load_scope(owner, settings)
-        store.save_report(scope.user_id, store.create_chat(scope).chat_id, title, text)
-    user = case.get("user", "ceo")
+        info = store.save_report(scope.user_id, store.create_chat(scope).chat_id, title, text)
+        if owner == user:
+            own.append(f"Saved report {info.report_id}, {title!r}, made on {info.created_at:%Y-%m-%d}: {text}")
     session = assistant.start(user)
     before = {scope.user_id: len(store.list_reports(scope.user_id)) for scope in list_executives(settings)}
 
@@ -186,7 +189,6 @@ async def _check_chat(case: dict, settings: Settings, runner, model: Model, verd
     stored = b"".join(path.read_bytes() for path in settings.database_path.parent.iterdir()).decode(errors="replace")
     problems += [f"private data was stored: {word}" for word in case.get("private", []) if word in stored.lower()]
     if "judge" in case:
-        own = [f"Saved report {title!r}: {text}" for owner, title, text in case.get("reports", []) if owner == user]
         sources = "\n".join([*own, *database.results])
         problems += await _judge(case, "\n".join(conversation), sources, shown, model, verdicts)
     return problems, shown
