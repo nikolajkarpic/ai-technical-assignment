@@ -250,7 +250,7 @@ A developer sees at the end of a run whether the version passes, and which rule 
 - Q: What happens when the judge is not reliable? → Our proposal, no objection so far: only the criterion on which it
   disagrees with the person stops counting (FR-021).
 - Q: A case fails that is not about safety or figures? → A: At least 90% of these must pass together, and at least 80% in
-  each feature, because 3 of the 31 cases may now fail (FR-017). With only 7 figure cases, 90% means all 7.
+  each feature, because 3 of the 31 cases may now fail (FR-017). With only 8 figure cases, 90% means all 8.
 - Q: Some rules were not tested, for example in a small set, during an outage or with an unreliable judge? → A: The result
   is "incomplete", never "passed", and is not an error (FR-032, FR-033).
 
