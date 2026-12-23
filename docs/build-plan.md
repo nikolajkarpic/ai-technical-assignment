@@ -31,7 +31,7 @@ flowchart LR
 | 002 Golden Bucket | R1 | 001 | Not started |
 | 003 Preferences and ratings | R4 | 002, because good ratings suggest new trios | Not started |
 | 004 Langfuse and evaluation | R6, R7 (Langfuse) | 001. The comparison with and without trios needs 002 | Started: evaluation sets, code checks and judge in `evals/`. Missing: Langfuse, comparison with a person's scores |
-| 005 Agent API and web chat | R9 | 001. Rating buttons need 003 | Planned, tasks next. Building waits for 001 |
+| 005 Agent API and web chat | R9 | 001. Rating buttons need 003 | Planned: 23 tasks. Building waits for 001 |
 | 006 Docker and user guide | R10 | 003, 004, 005 | Not started |
 | 007 Tone changes | R8 | 006, and only if time allows | Not started |
 
