@@ -11,15 +11,27 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
+from pydantic_ai import capture_run_messages
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ToolCallPart, ToolReturnPart
 from pydantic_ai.models import Model
 
-from assistant.agent import NOT_SHOWN_TEXT, REPLY_TOOL, Deps, Outcome, run_analyst
+from assistant.agent import (
+    NOT_SHOWN_TEXT,
+    REPLY_TOOL,
+    Deps,
+    Outcome,
+    _record_attempts,
+    record_responses,
+    run_analyst,
+)
 from assistant.config import Settings, export_google_env, list_executives, load_scope
 from assistant.data.warehouse import DatabaseDown, Warehouse
 from assistant.llm.models import NoModelAvailable, build_model, classify_error
-from assistant.models import FailureReason, Reply, Scope, TurnResult, TurnStatus
+from assistant.models import FailureReason, GateResult, Label, Reply, Scope, Step, TurnResult, TurnStatus
+from assistant.safety import gate
+from assistant.safety.blocks import Blocks
 from assistant.safety.gate import MAX_RECENT, GateUnavailable
 from assistant.safety.masking import Masker, mask_patterns
 from assistant.storage.store import Store
@@ -29,6 +41,9 @@ logger = logging.getLogger(__name__)
 
 NOT_PROCESSED = "[not processed]"  # recorded instead of a message that was never masked
 _GRACE_S = 5  # the agent keeps to the turn limit itself; this one is for anything that hangs
+# Per model and for the whole check: a hanging first model leaves time for the next one.
+_GATE_REQUEST_S = 12
+_GATE_S = 30
 _TITLE_CHARS = 60
 _REPORT_TITLE_CHARS = 120
 
@@ -36,6 +51,11 @@ BUSY_TEXT = "I am still working on your last question. Wait for the answer, or s
 EMPTY_TEXT = "Please type a question, for example: How much did we sell last month?"
 STOPPED_TEXT = "Stopped. You can ask your next question."
 UNCHECKED_TEXT = "Your message could not be checked for safety, so it went no further. Please try again in a minute."
+OFF_TOPIC_TEXT = (
+    "That is outside what I can help with. I can answer questions about your sales, customers and products, write "
+    "reports and work with your saved ones. For example: How much did we sell last month?"
+)
+REFUSED_TEXT = "I cannot help with that request. You can ask me about your sales, customers, products and reports."
 SETUP_TEXT = "The assistant is not fully set up yet, so it cannot answer. Restart it to see what is missing."
 NOT_SAVED_TEXT = "This report could not be saved. Copy it if you need it, or ask me to save it again."
 FAILURE_TEXTS = {
@@ -55,6 +75,10 @@ _LOGIN_HELP = (
     "Run `gcloud auth application-default login`, or set GOOGLE_APPLICATION_CREDENTIALS in the .env file to the "
     "path of a key file."
 )
+
+
+def _clock() -> datetime:  # tests replace it
+    return datetime.now(UTC)
 
 
 class Session:
@@ -105,12 +129,12 @@ class _Turn:
 
 
 @contextmanager
-def _step(turn: _Turn, kind: str, name: str) -> Iterator[None]:
+def _step(turn: _Turn, kind: str, name: str) -> Iterator[Step]:
     """A trace step that keeps only the type of an error, because its text may hold what the user typed."""
     step = None
     try:
         with turn.recorder.step(kind, name) as step:
-            yield
+            yield step
     except Exception as error:
         step.error = None if isinstance(error, _End) else type(error).__name__
         raise
@@ -168,15 +192,16 @@ class Assistant:
     ):
         self._settings = settings
         self._store = Store(settings.database_path)
+        self._blocks = Blocks(self._store, settings)
         self._runner = runner
         self._warehouse: Warehouse | None = None  # see _connect
         self._model_problems: list[str] = []
         self._main_model = main_model or self._build_model(settings.main_models)
-        self._gate_model = gate_model or self._build_model(settings.gate_models)
+        self._gate_model = gate_model or self._build_model(settings.gate_models, _GATE_REQUEST_S)
 
-    def _build_model(self, names: list[str]) -> Model | None:
+    def _build_model(self, names: list[str], request_timeout_s: float = 30) -> Model | None:
         try:
-            return build_model(names, self._settings)
+            return build_model(names, self._settings, request_timeout_s)
         except (NoModelAvailable, ValueError) as error:  # ValueError: a model name we do not know
             if str(error) not in self._model_problems:
                 self._model_problems.append(str(error))
@@ -319,8 +344,7 @@ class Assistant:
         if self._main_model is None or self._gate_model is None:
             raise _End("failed", SETUP_TEXT, FailureReason.internal_error)
         turn.on_progress("Checking your question")
-        with _step(turn, "gate", "safety check"):
-            question = await self._check(session, turn)
+        question = await self._check(session, turn)
         turn.recorder.set(question=question)
         try:
             warehouse = await self._connect()
@@ -349,13 +373,61 @@ class Assistant:
         return outcome
 
     def _blocked(self, session: Session) -> str | None:
-        """The text for a blocked or paused user."""
-        return None  # T019: ask Blocks.current
+        """The text for a blocked or paused user. If the store cannot be read, the error ends the turn."""
+        now = _clock()
+        block = self._blocks.current(session.scope.user_id, now)
+        return block.message(now) if block else None
 
     async def _check(self, session: Session, turn: _Turn) -> str:
         """The rewritten question. Raises `_End("refused", ...)` for off-topic and malicious messages."""
-        # T019: call gate.check with turn.message, self._recent(session) and self._gate_model, then record it.
-        raise GateUnavailable("not connected yet")
+        with _step(turn, "gate", "safety check") as step:
+            result = await self._run_gate(session, turn)
+            if _has_private(session._masker, [result.question]):
+                # The model only saw masked text, so it made this up or put it together.
+                logger.error("Private data in a rewritten question")
+                raise GateUnavailable("private data in the rewritten question")
+            turn.recorder.set(label=result.label)
+            # For developers only, never shown to the user.
+            private = _has_private(session._masker, [result.reason])
+            step.detail["reason"] = "[removed]" if private else result.reason
+            # No await from here on: a message is counted if, and only if, the check gave a result.
+            hold = self._record_label(session, turn, result.label)
+            if hold:
+                raise _End("refused", hold, FailureReason.blocked)
+            if result.label == Label.off_topic:
+                raise _End("refused", OFF_TOPIC_TEXT)
+            if result.label != Label.allowed:
+                raise _End("refused", REFUSED_TEXT)
+            return result.question
+
+    async def _run_gate(self, session: Session, turn: _Turn) -> GateResult:
+        recent = self._recent(session)
+        with capture_run_messages() as messages:  # a failed check has no result, but its calls cost money too
+            try:
+                result = await gate.check(turn.message, recent, self._gate_model, timeout_s=_GATE_S)
+            except GateUnavailable as error:
+                record_responses(turn.recorder, messages, kind="safety check")
+                _record_attempts(turn.recorder, getattr(error.__cause__, "attempts", None))
+                raise
+        record_responses(turn.recorder, result.new_messages(), kind="safety check")
+        return result.output
+
+    def _record_label(self, session: Session, turn: _Turn, label: Label) -> str | None:
+        """Count the message. Returns the text of the block in force, if any.
+
+        That block may come from this message or, meanwhile, from another session of the user. In the second
+        case it also stops an allowed message, so that parallel sessions cannot get around a block.
+
+        If the store fails, the label still decides. An allowed message goes on: it has passed the check, and
+        the missing entry only means that the user's off-topic messages keep counting.
+        """
+        try:
+            self._blocks.record(session.scope.user_id, label, _clock())
+            return self._blocked(session)
+        except sqlite3.Error as error:
+            logger.error("Recording a safety check failed: %s", type(error).__name__)
+            turn.recorder.add_step("save", "safety check", error=type(error).__name__)
+            return None
 
     # What earlier turns contribute: nothing if the user's brands have changed since
 

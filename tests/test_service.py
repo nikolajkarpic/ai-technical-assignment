@@ -7,6 +7,8 @@ import pandas as pd
 import pytest
 from google.api_core import exceptions as api
 from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.models.function import FunctionModel
 
 from assistant import service as module
 from assistant.agent import NOT_SHOWN_TEXT, Outcome
@@ -36,20 +38,25 @@ def no_waits(monkeypatch):
     monkeypatch.setattr(warehouse_module, "_RETRY_WAITS", (0, 0))
 
 
+def open_gate():
+    """A gate model that allows every message and leaves it as it is."""
+
+    def allow(messages, info):
+        sent = messages[0].parts[0].content.rpartition("<message>")[2].removesuffix("</message>")
+        args = {"label": "allowed", "reason": "sales", "question": sent}
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, args)])
+
+    return FunctionModel(allow)
+
+
 @pytest.fixture
-def make(settings, fake_runner, monkeypatch):
-    """An assistant with a scripted agent model. The safety check lets everything through, unless `checked=False`."""
+def make(settings, fake_runner):
+    """An assistant with a scripted agent model. The safety check lets everything through."""
 
-    def build(*steps, seen=None, checked=True, **changes):
+    def build(*steps, seen=None, **changes):
         used = settings.model_copy(update=changes)
-        assistant = Assistant(used, runner=fake_runner, main_model=scripted_model(*steps, seen=seen))
-        if checked:
-
-            async def check(session, turn):
-                return turn.message
-
-            monkeypatch.setattr(assistant, "_check", check)
-        return assistant
+        main = scripted_model(*steps, seen=seen)
+        return Assistant(used, runner=fake_runner, main_model=main, gate_model=open_gate())
 
     return build
 
@@ -93,7 +100,15 @@ async def test_answer(make, fake_runner):
     assert shown == ["Checking your question", "Checking revenue"]
     [record] = traces(assistant)
     assert (record.code, record.status, record.message) == (result.code, "ok", "Revenue\n in May?")
-    assert [step.kind for step in record.steps] == ["mask", "gate", "model", "query", "model", "save"]
+    assert [step.kind for step in record.steps] == [
+        "mask",
+        "gate",
+        "safety check",
+        "model",
+        "query",
+        "model",
+        "save",
+    ]
     assert [(m.role, m.text, m.status) for m in stored(assistant, session)] == [
         ("user", "Revenue\n in May?", "ok"),
         ("assistant", ANSWER["text"], "ok"),
@@ -124,7 +139,8 @@ async def test_steps_run_in_order(make, monkeypatch):
     ):
         spy(owner, name)
     await assistant.send(session, "Hi")
-    assert order == ["_blocked", "mask", "_check", "run_analyst", "_store_messages", "write_record"]
+    # The second look is for a block that another session caused during the check.
+    assert order == ["_blocked", "mask", "_check", "_blocked", "run_analyst", "_store_messages", "write_record"]
 
 
 async def test_the_agent_gets_only_the_rewritten_question(make, monkeypatch):
@@ -157,18 +173,6 @@ async def test_question_choices_are_stored(make):
 
 
 # Refusals
-
-
-async def test_every_message_is_refused_until_the_check_is_connected(make, fake_runner):
-    seen = []
-    assistant = make(HELLO, seen=seen, checked=False)
-    session = assistant.start("ceo")
-    result = await assistant.send(session, "Revenue?")
-    assert result.status == "failed" and result.code in result.message and "try again" in result.message
-    assert seen == [] and fake_runner.dry_run_sql == []
-    assert [m.status for m in stored(assistant, session)] == ["failed", "failed"]
-    assert assistant._store.model_history("ceo", session.chat_id, 10) == []
-    assert traces(assistant)[0].steps[1].error == "GateUnavailable"
 
 
 async def test_blocked_user(make, monkeypatch):
@@ -486,15 +490,11 @@ async def test_database_down(make, fake_runner):
 
 
 async def test_no_database_login(settings, monkeypatch):
-    assistant = Assistant(settings, main_model=scripted_model(HELLO))
-
-    async def check(session, turn):
-        return turn.message
+    assistant = Assistant(settings, main_model=scripted_model(HELLO), gate_model=open_gate())
 
     async def no_login():
         raise OSError("/home/someone/key.json")
 
-    monkeypatch.setattr(assistant, "_check", check)
     monkeypatch.setattr(assistant, "_connect", no_login)
     result = await assistant.send(assistant.start("ceo"), "Revenue?")
     assert result.message.startswith("The sales data cannot be reached")

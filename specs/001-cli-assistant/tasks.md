@@ -48,7 +48,7 @@ may run without them.
 
 - [X] T014 [US1] Implement `assistant/agent.py`: the analyst agent with `Reply` output, the prompts, today's date, role and brands as context, `run_query` and `save_report` as in contracts/tools.md, and the output check. Tests in `tests/test_agent.py` [tier:opus]
 - [X] T015 [US1] Implement `start` and `send` in `assistant/service.py` as in contracts/service.md: length check, masking, agent, storage, trace, progress texts, the last 10 turns as history, and automatic saving of complete reports only. Mark the place where the safety check of T018 goes and refuse all messages until it exists. Tests in `tests/test_service.py` [tier:opus]
-- [ ] T016 [US1] Implement `assistant/cli.py` and `assistant/__main__.py`: choose an executive, `--user`, `/switch`, `/help`, `/quit`, progress steps, a different display for each kind of reply, and startup checks. Tests in `tests/test_cli.py` [tier:sonnet]
+- [X] T016 [US1] Implement `assistant/cli.py` and `assistant/__main__.py`: choose an executive, `--user`, `/switch`, `/help`, `/quit`, progress steps, a different display for each kind of reply, and startup checks. Tests in `tests/test_cli.py` [tier:sonnet]
 
 ---
 
@@ -60,7 +60,7 @@ may run without them.
 
 - [X] T017 [P] [US2] Implement `assistant/safety/blocks.py`: 3 malicious messages within one hour per user gives a 15-minute block, 5 off-topic in a row gives a 5-minute pause, counted across chats and restarts, can be switched off. Tests in `tests/test_blocks.py` [tier:opus]
 - [X] T018 [P] [US2] Implement `assistant/safety/gate.py`: one model call without tools that returns `GateResult` from the masked message and recent messages, and stops the message if the check cannot run. Tests in `tests/test_gate.py` [tier:opus]
-- [ ] T019 [US2] Connect blocks and gate in `assistant/service.py` in the order of contracts/service.md, so that the agent receives only the rewritten question. Tests in `tests/test_safety_flow.py`: no private value in any model input, record, stored message or reply; other brands; a mixed message; a failed check [tier:opus]
+- [X] T019 [US2] Connect blocks and gate in `assistant/service.py` in the order of contracts/service.md, so that the agent receives only the rewritten question. Tests in `tests/test_safety_flow.py`: no private value in any model input, record, stored message or reply; other brands; a mixed message; a failed check [tier:opus]
 
 **Checkpoint**: Stories 1 and 2 together are the first usable version. Story 1 is not used without Story 2.
 
