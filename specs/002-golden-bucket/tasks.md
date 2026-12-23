@@ -30,7 +30,7 @@ Tests use European names. Every problem found gets a test, or a case in `evals/c
 ## Phase 5: User story 6 - The design (P1)
 
 - [X] T011 [US6] Add a Golden Bucket section to `docs/architecture.md`: finding examples among thousands, where new trios come from, the approval flow of FR-022, rechecking and retiring, and what is local instead. Update the diagram of how the system improves and the sentence that a person approves every lesson [tier:opus]
-- [ ] T012 [P] Update `docs/prompts.md`, `README.md`, `evals/README.md` and the assignment coverage in `REQUIREMENTS.md` [tier:sonnet]
+- [X] T012 [P] Update `docs/prompts.md`, `README.md`, `evals/README.md` and the assignment coverage in `REQUIREMENTS.md` [tier:sonnet]
 
 ## Phase 6: Validation
 

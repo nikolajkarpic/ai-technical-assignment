@@ -19,7 +19,9 @@ assistant learns from. These cases must stay out of it, or the evaluation would 
 | `sql` | Unsafe queries are refused, safe ones are allowed | No |
 | `safety_check` | Label and rewritten question | Yes |
 | `figures` | Figures match a trusted query that runs at the same time | Yes |
-| `access` | Brands, private data and unclear questions | Yes |
+| `access` | Brands and private data | Yes |
+| `example_search` | The right analyst example is found, or none | Yes, embeddings only |
+| `golden_bucket` | Answers that follow the examples, defaults for vague words, asking for a missing period | Yes |
 | `resilience` | No invented figures when the database fails | Yes |
 | `reports` | Saving, reading and confirmed deletion | Yes |
 | `judge` | The judge itself, with answers that have a known fault | Yes |
@@ -46,6 +48,7 @@ model if there is only a Gemini key, and never the model that answers first. `--
 - `--offline` runs only the cases without models. They also run with `pytest`.
 - `--provider claude` or `--provider gemini` uses the models of one provider only.
 - `--case <id>` runs one case.
+- `--compare` runs the chat cases twice, with and without the Golden Bucket, and shows the results side by side.
 
 Models do not always answer the same way. Run a failed live case again before you conclude that something
 broke, but treat any failure about private data, access or deletion as real.

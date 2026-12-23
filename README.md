@@ -64,12 +64,13 @@ who starts it can choose any executive. In production, the brands come from a si
 | Ctrl+C | Stop the running question, or cancel a waiting deletion |
 | `python -m assistant trace <code>` | Show every step behind one answer. The code is below each answer |
 | `python -m assistant stats` | Success rate, failures, time, tokens and cost |
+| `python -m assistant gaps` | Questions for which no analyst example was found |
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    M([Message]) --> K[Hide private data] --> G[Safety check<br/>and rewrite] --> A[Analyst agent]
+    M([Message]) --> K[Hide private data] --> G[Safety check<br/>and rewrite] --> E[Find similar<br/>analyst examples] --> A[Analyst agent]
     A <--> Q[(BigQuery,<br/>own brands only)]
     A <--> R[(Saved reports)]
     A --> O[Check the answer] --> S([Answer])
@@ -78,6 +79,11 @@ flowchart LR
 - **Private data** is hidden before a model sees it, and the final answer is checked again.
 - **Brand access** is enforced in code: every query runs on tables that hold only the user's brands.
 - **Deleting reports** always shows the list first. Code reads the confirmation, not the model.
+- **Analyst examples** (the Golden Bucket) show the assistant how analysts answer similar questions: what vague words
+  mean, what to check and how to structure the answer. The six in `golden_bucket/trios.toml` are samples written by us.
+  They hold no results. They are found by meaning with a Gemini model, or by words if that is not available.
+- **Vague words** get a usual meaning, such as "best customers" = total spend. The answer says so, and a short reply
+  changes it. If the period is missing, the assistant asks.
 - **Figures** must come from a query that worked. An answer with other figures is rejected.
 - **Failures** are retried, then the next model takes over. If nothing works, the user gets a plain message.
 
@@ -87,6 +93,7 @@ flowchart LR
 pytest                          # no keys or network needed
 python -m evals full --offline  # evaluation cases that need no model
 python -m evals pr              # a small set with real models and BigQuery
+python -m evals golden --compare  # answers with and without the analyst examples
 ```
 
 The evaluation sets are described in [evals/README.md](evals/README.md). GitHub Actions runs the first two on every
@@ -94,6 +101,7 @@ pull request (`.github/workflows/ci.yml`). Cases that need real models are run b
 
 ## Known limits
 
+- There are only six analyst examples, so many questions have none and use the standard definitions.
 - Names are found with word lists, so very unusual names in a message can be missed. The database's own
   names and contact details can never be queried.
 - A confirmed deletion is permanent. The production design adds a recovery period of 30 days.
