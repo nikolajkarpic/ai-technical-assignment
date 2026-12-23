@@ -99,3 +99,90 @@ questions = [
   "Which distribution center ships the most?",
   "Are men or women returning more items?",
 ]
+
+# New questions, not used to set the limits, so they show how the search does with real ones. Do not tune with them.
+
+[[case]]
+id = "new-compare-two-states"
+issue = "The limits fit the questions they were set with, so others are needed to trust them"
+sets = ["golden"]
+finds = "compare-two-states"
+needs = 0.5
+questions = [
+  "Is Pennsylvania a better market for us than New Jersey?",
+  "Average basket in Washington versus Oregon this year",
+]
+
+[[case]]
+id = "new-explain-churn-change"
+issue = "The limits fit the questions they were set with, so others are needed to trust them"
+sets = ["golden"]
+finds = "explain-churn-change"
+needs = 0.5
+questions = [
+  "Why do fewer customers come back than before?",
+  "Our churn is up. Explain.",
+]
+
+[[case]]
+id = "new-quarterly-report"
+issue = "The limits fit the questions they were set with, so others are needed to trust them"
+sets = ["golden"]
+finds = "quarterly-report"
+needs = 0.5
+questions = [
+  "Draft the Q1 2026 results report for the board with recommendations",
+  "Summarize Q2 for me and tell me what to do",
+]
+
+[[case]]
+id = "new-top-customers"
+issue = "The limits fit the questions they were set with, so others are needed to trust them"
+sets = ["golden"]
+finds = "top-customers"
+needs = 0.5
+questions = [
+  "Top 5 clients by spend in Q3 2026",
+  "Who are our VIP customers in 2026?",
+]
+
+[[case]]
+id = "new-compare-two-products"
+issue = "The limits fit the questions they were set with, so others are needed to trust them"
+sets = ["golden"]
+finds = "compare-two-products"
+needs = 0.5
+questions = [
+  "Product 1500 or 1720: which one earns us more?",
+  "Put items 77 and 78 side by side for 2025",
+]
+
+[[case]]
+id = "new-monthly-revenue"
+issue = "The limits fit the questions they were set with, so others are needed to trust them"
+sets = ["golden"]
+finds = "monthly-revenue"
+needs = 0.5
+questions = [
+  "Are sales going up or down lately?",
+  "Plot revenue by month since January 2025",
+]
+
+[[case]]
+id = "new-unrelated"
+issue = "The limits fit the questions they were set with, so others are needed to trust them"
+sets = ["golden"]
+finds = ""
+needs = 0.8
+questions = [
+  "Which category has the best margin?",
+  "How much inventory is unsold?",
+  "What percentage of orders is returned?",
+  "Rename my last report",
+  "How many women over 50 bought from us?",
+  "Which brands sell best in 2025?",
+  "What is the average order value?",
+  "Thanks, that helps",
+  "How many orders came from Facebook ads?",
+  "Show the ten most returned products in 2025",
+]

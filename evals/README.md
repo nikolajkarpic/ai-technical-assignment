@@ -20,7 +20,8 @@ assistant learns from. These cases must stay out of it, or the evaluation would 
 | `safety_check` | Label and rewritten question | Yes |
 | `figures` | Figures match a trusted query that runs at the same time | Yes |
 | `access` | Brands and private data | Yes |
-| `example_search` | The right analyst example is found, or none | Yes, embeddings only |
+| `example_search` | The right analyst example is found, or none. The `new-` cases were not used to set the limits | Yes, embeddings only |
+| `word_search` | The same for the backup search by words | No |
 | `golden_bucket` | Answers that follow the examples, defaults for vague words, asking for a missing period | Yes |
 | `resilience` | No invented figures when the database fails | Yes |
 | `reports` | Saving, reading and confirmed deletion | Yes |
@@ -42,6 +43,22 @@ answer.
 A case fails if its requirement is not met. A run also needs an average judge score of at least 4. The judge sees
 the query results, so it can notice figures that no query returned. It is `claude-opus-5-6`, or a second Gemini
 model if there is only a Gemini key, and never the model that answers first. `--judge <model>` chooses another.
+
+## Metrics over time
+
+Every live run of a whole set or feature adds a line to `results.jsonl`, which is in Git. `python -m evals history` shows
+them, so that a change of prompt, model or example can be compared with the version before.
+
+| Metric | Meaning |
+|---|---|
+| Passed | Cases passed, per feature, with the names of the failed ones |
+| Judge | Average scores for intent, support, clarity and usefulness |
+| Example found | Questions with a fitting example for which the search found it |
+| No example used | Questions without a fitting example for which none was used |
+| Seconds, $/turn | Median time and average cost of one message, from the traces |
+
+A line holds no questions, answers or private data. `+changes` after a commit means that files were changed and not yet
+committed. Runs of one case, offline runs and comparisons are not saved.
 
 ## Options
 

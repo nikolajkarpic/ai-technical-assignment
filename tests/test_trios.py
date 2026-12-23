@@ -88,3 +88,9 @@ def test_the_checks_themselves_find_problems():
     assert results_in("Fewer than 45 customers bought it.")
     assert brands_in("Calvin Klein sold best.") == ["Calvin Klein"]
     assert Masker().mask("Ask Björn Lindqvist about it.") != "Ask Björn Lindqvist about it."
+
+
+def test_no_running_totals():
+    """Gemini copied one and called it the share of revenue."""
+    text = (ROOT / "golden_bucket" / "trios.toml").read_text(encoding="utf-8")
+    assert "UNBOUNDED PRECEDING" not in text

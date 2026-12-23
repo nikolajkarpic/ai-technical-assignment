@@ -2,14 +2,19 @@
 
 import argparse
 import asyncio
+import json
 import os
 import re
+import statistics
+import subprocess
 import sys
 import tempfile
 import time
 import tomllib
 import warnings
 from collections import Counter
+from contextlib import nullcontext
+from datetime import UTC, datetime
 from pathlib import Path
 
 from google.api_core.exceptions import ServiceUnavailable
@@ -21,7 +26,8 @@ from assistant.safety.masking import Masker
 from evals.judge import CRITERIA, PASS_AVERAGE, Verdict, judge, judge_model
 
 CASES = Path(__file__).with_name("cases")
-OFFLINE = ("masking", "sql")
+RESULTS = Path(__file__).with_name("results.jsonl")  # one line per live run of a whole set
+OFFLINE = ("masking", "sql", "word_search")
 DATASET = "bigquery-public-data.thelook_ecommerce"
 _AT_ONCE = 4  # live cases, because of the rate limits
 _NUMBER = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s?(k|m|thousand|million)?\b", re.I)
@@ -29,7 +35,7 @@ _MONTH = "TIMESTAMP(DATE_SUB(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH), INTERVAL {}
 _FIELDS = set(
     """id issue sets input expected repeat max_seconds user allowed contains absent conversation label turns kind
     status truth max_queries private working_queries saved reports left judge queries answer meets low
-    questions finds uses""".split()
+    questions finds uses needs""".split()
 )
 
 
@@ -52,8 +58,13 @@ def _patterns(case: dict, text: str) -> list[str]:
 # Offline
 
 
-def check_offline(case: dict) -> list[str]:
+def check_offline(case: dict, counts: Counter | None = None) -> list[str]:
     """The problems found. Empty: passed."""
+    if case["feature"] == "word_search":
+        from assistant.golden.bucket import Bucket
+
+        bucket = Bucket(Settings(_env_file=None, gemini_api_key=None))
+        return asyncio.run(check_search(case, bucket, Counter() if counts is None else counts))
     if case["feature"] == "masking":
         started = time.monotonic()
         masked = Masker().mask(case["input"] * case.get("repeat", 1))
@@ -114,16 +125,25 @@ def _shown(result) -> str:
     return "\n".join(filter(None, [reply.title, reply.text, reply.missing, *reply.choices])) if reply else result.message
 
 
-async def _check_search(case: dict, bucket) -> list[str]:
-    """Whether the bucket finds the right example for every question, or none if `finds` is empty."""
-    problems = []
+async def check_search(case: dict, bucket, counts: Counter) -> list[str]:
+    """Whether the bucket finds the right example for every question, or none if `finds` is empty.
+
+    `needs`: the share of right ones that is enough, for questions that the limits were not set with.
+    """
+    problems, method = [], "words" if case["feature"] == "word_search" else "meaning"
     for question in case["questions"]:
+        if method == "meaning":
+            await asyncio.sleep(1)  # the free tier limits the embeddings per minute
         search = await bucket.find(question)
         found = search.matches[0].trio.id if search.matches else ""
-        if search.method != "meaning" or found != case["finds"]:
+        right = search.method == method and found == case["finds"]
+        kind = f"{case['feature']}: " + ("example found" if case["finds"] else "no example used")
+        counts[kind, right] += 1
+        if not right:
             closest = f"{search.closest.trio.id} {search.closest.similarity}" if search.closest else "none"
             problems.append(f"{question} -> {found or 'nothing'} by {search.method}, closest: {closest}")
-    return problems
+    enough = len(problems) <= len(case["questions"]) * (1 - case.get("needs", 1)) + 1e-9
+    return [] if enough else problems
 
 
 async def _check_label(case: dict, settings: Settings) -> tuple[list[str], str]:
@@ -220,6 +240,7 @@ async def _run_live(
     folder: Path,
     report,
     verdicts: list[Verdict],
+    counts: Counter,
     bucket: bool = True,
 ) -> None:
     settings = Settings(use_golden_bucket=bucket)
@@ -241,10 +262,10 @@ async def _run_live(
     # One for all cases, and the trios are sent once at the start: the free tier limits the embeddings per minute.
     examples = Bucket(settings)
     await examples.find("How is the business doing?")
-    limit = asyncio.Semaphore(_AT_ONCE)
+    limit, one_search = asyncio.Semaphore(_AT_ONCE), asyncio.Lock()
 
     async def run(case: dict) -> None:
-        async with limit:
+        async with nullcontext() if case["feature"] == "example_search" else limit:
             started = time.monotonic()
             own = folder / f"{case['feature']}-{case['id']}"
             own.mkdir()
@@ -253,7 +274,8 @@ async def _run_live(
                 if case["feature"] == "safety_check":
                     problems, shown = await _check_label(case, settings)
                 elif case["feature"] == "example_search":
-                    problems, shown = await _check_search(case, examples), ""
+                    async with one_search:
+                        problems, shown = await check_search(case, examples, counts), ""
                 elif case["feature"] == "judge":
                     shown, asked = case["answer"], "\n".join(f"user: {text}" for text in case["turns"])
                     problems = await _judge(case, asked, case["queries"], shown, model, verdicts)
@@ -265,6 +287,51 @@ async def _run_live(
             report(case, problems, shown, time.monotonic() - started)
 
     await asyncio.gather(*(run(case) for case in cases))
+
+
+def _usage(folder: Path) -> dict:
+    """Time and cost of the turns in a run, from their traces."""
+    from assistant.tracing.trace import read_records
+
+    turns = [turn for path in folder.glob("*/traces.jsonl") for turn in read_records(path)]
+    costs = [turn.cost_usd for turn in turns if turn.cost_usd is not None]
+    return {
+        "turns": len(turns),
+        "models": sorted({turn.model for turn in turns if turn.model}),
+        "median_seconds": round(statistics.median(turn.duration_ms for turn in turns) / 1000, 1) if turns else None,
+        "cost_per_turn_usd": round(sum(costs) / len(costs), 4) if costs else None,
+    }
+
+
+def _commit() -> str:
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], capture_output=True, text=True, cwd=CASES).stdout.strip()
+
+    try:
+        return git("rev-parse", "--short", "HEAD") + ("+changes" if git("status", "--porcelain", "-uno") else "")
+    except OSError:
+        return "unknown"
+
+
+def _history() -> int:
+    """The saved runs, oldest first."""
+    lines = RESULTS.read_text(encoding="utf-8").splitlines() if RESULTS.exists() else []
+    if not lines:
+        print("No saved runs yet. Run a whole set, such as: python -m evals golden")
+        return 0
+    print(f"{'date':16} {'commit':16} {'set':14} {'models':7} {'passed':>8} {'judge':>6} {'seconds':>8} {'$/turn':>7}")
+    for run in map(json.loads, lines):
+        passed = "/".join(str(sum(count[i] for count in run["features"].values())) for i in (0, 1))
+        judge = f"{sum(run['judge'].values()) / len(run['judge']):.2f}" if run["judge"] else "-"
+        print(
+            f"{run['at'][:16]:16} {run['commit']:16} {run['set']:14} {run['provider'] or 'all':7} {passed:>8} {judge:>6} "
+            f"{run['median_seconds'] or '-':>8} {run['cost_per_turn_usd'] or '-':>7}"
+        )
+        for name, (right, total) in run["search"].items():
+            print(f"{'':16} {name}: {right} of {total}")
+        for name in run["failed"]:
+            print(f"{'':16} failed: {name}")
+    return 0
 
 
 def _compare(args: argparse.Namespace) -> int:
@@ -285,7 +352,7 @@ def _compare(args: argparse.Namespace) -> int:
 
             own = folder / str(bucket)
             own.mkdir()
-            await _run_live(cases, args.provider, args.judge, own, report, verdicts[bucket], bucket)
+            await _run_live(cases, args.provider, args.judge, own, report, verdicts[bucket], Counter(), bucket)
 
     with tempfile.TemporaryDirectory() as folder:
         asyncio.run(run(Path(folder)))
@@ -308,13 +375,15 @@ def main(argv: list[str] | None = None) -> int:
     warnings.filterwarnings("ignore", message="BigQuery Storage module not found")
     features = sorted(path.stem for path in CASES.glob("*.toml"))
     parser = argparse.ArgumentParser(prog="python -m evals", description="Run an evaluation set.")
-    parser.add_argument("name", choices=["pr", "golden", "full", *features], help="a set or a feature")
+    parser.add_argument("name", choices=["pr", "golden", "full", *features, "history"], help="a set, a feature, or the saved runs")
     parser.add_argument("--case", help="only the case with this id")
     parser.add_argument("--offline", action="store_true", help="only the cases without models and BigQuery")
     parser.add_argument("--provider", choices=["claude", "gemini"], help="use only the models of one provider")
     parser.add_argument("--compare", action="store_true", help="run the chat cases with and without the Golden Bucket")
     parser.add_argument("--judge", help="another model as the judge, such as gemini-4-hydrogen")
     args = parser.parse_args(argv)
+    if args.name == "history":
+        return _history()
     if args.compare:
         return _compare(args)
 
@@ -322,8 +391,13 @@ def main(argv: list[str] | None = None) -> int:
     live = [] if args.offline else [case for case in cases if case["feature"] not in OFFLINE]
     totals: dict[str, Counter] = {}
     verdicts: list[Verdict] = []
+    counts: Counter = Counter()
+    failed: list[str] = []
+    usage: dict = {}
 
     def report(case: dict, problems: list[str], shown: str = "", seconds: float = 0) -> None:
+        if problems:
+            failed.append(f"{case['feature']}/{case['id']}")
         totals.setdefault(case["feature"], Counter())["failed" if problems else "passed"] += 1
         print(f"{'FAIL' if problems else 'ok  '} {case['feature']}/{case['id']} {seconds:.0f}s", flush=True)
         if problems:
@@ -332,20 +406,38 @@ def main(argv: list[str] | None = None) -> int:
 
     for case in cases:
         if case["feature"] in OFFLINE:
-            report(case, check_offline(case))
+            report(case, check_offline(case, counts))
     if live:
         with tempfile.TemporaryDirectory() as folder:
-            asyncio.run(_run_live(live, args.provider, args.judge, Path(folder), report, verdicts))
+            asyncio.run(_run_live(live, args.provider, args.judge, Path(folder), report, verdicts, counts))
+            usage = _usage(Path(folder))
 
     print()
     for feature, count in sorted(totals.items()):
         print(f"{feature:14} {count['passed']} of {count.total()} passed")
-    average = PASS_AVERAGE
+    search = {name: (counts[name, True], counts[name, True] + counts[name, False]) for name, _ in sorted(counts)}
+    for name, (right, total) in search.items():
+        print(f"{name}: {right} of {total} questions")
+    average, means = PASS_AVERAGE, {}
     if verdicts:
         means = {name: sum(getattr(verdict, name) for verdict in verdicts) / len(verdicts) for name in CRITERIA}
         average = sum(means.values()) / len(means)
         scores = ", ".join(f"{name} {mean:.1f}" for name, mean in means.items())
         print(f"judge          {average:.1f} of 5 on average, {PASS_AVERAGE} needed ({scores})")
+    if live and not args.case:
+        run = {
+            "at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "commit": _commit(),
+            "set": args.name,
+            "provider": args.provider,
+            "features": {name: (count["passed"], count.total()) for name, count in sorted(totals.items())},
+            "failed": sorted(failed),
+            "judge": {name: round(mean, 2) for name, mean in means.items()},
+            "search": search,
+            **usage,
+        }
+        with RESULTS.open("a", encoding="utf-8") as file:
+            file.write(json.dumps(run) + "\n")
     return int(any(count["failed"] for count in totals.values()) or not totals or average < PASS_AVERAGE)
 
 
