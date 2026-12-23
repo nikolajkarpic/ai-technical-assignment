@@ -47,7 +47,7 @@ may run without them.
 **Independent Test**: quickstart checks 1 to 3 and 7.
 
 - [X] T014 [US1] Implement `assistant/agent.py`: the analyst agent with `Reply` output, the prompts, today's date, role and brands as context, `run_query` and `save_report` as in contracts/tools.md, and the output check. Tests in `tests/test_agent.py` [tier:opus]
-- [ ] T015 [US1] Implement `start` and `send` in `assistant/service.py` as in contracts/service.md: length check, masking, agent, storage, trace, progress texts, the last 10 turns as history, and automatic saving of complete reports only. Mark the place where the safety check of T018 goes and refuse all messages until it exists. Tests in `tests/test_service.py` [tier:opus]
+- [X] T015 [US1] Implement `start` and `send` in `assistant/service.py` as in contracts/service.md: length check, masking, agent, storage, trace, progress texts, the last 10 turns as history, and automatic saving of complete reports only. Mark the place where the safety check of T018 goes and refuse all messages until it exists. Tests in `tests/test_service.py` [tier:opus]
 - [ ] T016 [US1] Implement `assistant/cli.py` and `assistant/__main__.py`: choose an executive, `--user`, `/switch`, `/help`, `/quit`, progress steps, a different display for each kind of reply, and startup checks. Tests in `tests/test_cli.py` [tier:sonnet]
 
 ---

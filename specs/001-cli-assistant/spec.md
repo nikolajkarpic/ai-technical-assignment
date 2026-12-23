@@ -212,6 +212,8 @@ saved reports.
   one stays until the user deletes it.
 - Q: How does a user stop a running question? → A: Ctrl+C stops it and returns to the chat. The web chat
   gets a stop button as well (spec 005).
+- Q: How is the return rate calculated? → A: Returned items divided by completed plus returned items.
+  Cancelled items and items still on their way are left out.
 - Q: What happens to a report that could not be finished? → A: It is shown but not saved automatically.
   The user can save it as incomplete or try the missing part again.
 
@@ -240,7 +242,8 @@ saved reports.
 - **FR-008**: Answers MUST be understandable for non-technical readers, state assumptions such as period
   and definitions, and separate facts from interpretation. Query text is shown only on request.
 - **FR-009**: By default, revenue MUST exclude cancelled and returned items, and a churned customer MUST
-  be one without an order for 12 months.
+  be one without an order for 12 months. The return rate MUST be returned items divided by completed plus
+  returned items.
 - **FR-010**: Periods such as "last month" MUST mean calendar periods in UTC, and the answer MUST state the
   exact dates. An unfinished period MUST be labelled as unfinished and compared with the same number of
   days of the earlier period. If the user names another period, such as "the last 30 days", that is used.
