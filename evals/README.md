@@ -50,4 +50,8 @@ model if there is only a Gemini key, and never the model that answers first. `--
 Models do not always answer the same way. Run a failed live case again before you conclude that something
 broke, but treat any failure about private data, access or deletion as real.
 
+The web chat has no cases of its own. It uses the same agent core, so these cases cover its answers too. What only
+the web adds has exact answers and needs no model: identity and access (`tests/test_api_access.py`,
+`tests/test_identity.py`), confirming a deletion (`tests/test_api_deletion.py`), and the page itself (`web/e2e/`).
+
 Not built yet (spec 004): scores in Langfuse, and the comparison of the judge with a person's scores (R6.9).

@@ -81,7 +81,7 @@ Its fixes are merged into this branch when they arrive.
 **Independent Test**: quickstart checks 5 and 10.
 
 - [X] T017 [P] [US4] Create `web/components/report-panel.tsx`: title, date in local time, incomplete mark, formatted text, Copy and Close, beside the chat (needs T010) [tier:sonnet]
-- [ ] T018 [US4] Create `web/components/sidebar.tsx` and connect it in `web/app/page.tsx`: new chat, 20 chats, all reports, empty texts, loaded again after each result and deletion. While a question runs elsewhere, a chat can be read, sending is off, and the busy chat can be opened or stopped. An open report closes when it is deleted. Test in `web/e2e/history.spec.ts` (needs T015, T017, T019) [tier:sonnet]
+- [ ] T018 [US4] Create `web/components/sidebar.tsx` and connect it in `web/app/page.tsx`: new chat, all chats, all reports, empty texts, loaded again after each result and deletion. While a question runs elsewhere, a chat can be read, sending is off, and the busy chat can be opened or stopped. An open report closes when it is deleted. Test in `web/e2e/history.spec.ts` (needs T015, T017, T019) [tier:sonnet]
 - [X] T019 [US4] Add `GET /chats`, `POST /chats/{chat_id}/open`, `GET /reports` and `GET /reports/{report_id}` to `assistant/api.py`. Opening uses `read_chat`, cancels a waiting deletion and never stops a run. All work while the user is blocked. 503 if the database cannot be read. Tests in `tests/test_api_history.py`, including a chat started in the CLI and a chat held with other brands (needs T016) [tier:sonnet]
 
 ---
@@ -96,8 +96,8 @@ Its fixes are merged into this branch when they arrive.
 
 ## Phase 8: Polish
 
-- [ ] T021 [P] Update `README.md`, `docs/architecture.md`, `docs/build-plan.md` and `CLAUDE.md`: how to start the web chat, that choosing an executive is not a login, the single API process, and no "planned" label on what is built [tier:sonnet]
-- [ ] T022 [P] Add cases for web access and deletion to `evals/` where they differ from the CLI, as `evals/README.md` asks, or note there why the API tests cover them [tier:sonnet]
+- [X] T021 [P] Update `README.md`, `docs/architecture.md`, `docs/build-plan.md` and `CLAUDE.md`: how to start the web chat, that choosing an executive is not a login, the single API process, and no "planned" label on what is built [tier:sonnet]
+- [X] T022 [P] Add cases for web access and deletion to `evals/` where they differ from the CLI, as `evals/README.md` asks, or note there why the API tests cover them [tier:sonnet]
 - [ ] T023 Run all tests and the 12 checks in quickstart.md with only a Gemini key, including keyboard use, the 2-second goals (SC-003, SC-004) and the page with the API stopped. Record the results in `specs/005-agent-api-web-chat/validation.md` [tier:opus]
 
 ---

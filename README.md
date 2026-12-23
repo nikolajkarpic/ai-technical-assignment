@@ -40,6 +40,30 @@ You need Python 3.11 or newer, a Google Cloud project with BigQuery, and a Gemin
 
 If something is missing, the assistant says what it is and how to fix it.
 
+### Web chat (optional)
+
+The web chat uses the same assistant, chats and reports as the command line. It also needs Node.js 20.18.1 or newer.
+
+1. Add a secret to `.env`. It signs who is asking between the web app and the assistant:
+
+   ```bash
+   echo "WEB_JWT_SECRET=$(openssl rand -hex 32)" >> .env
+   ```
+
+2. Start the assistant's API, with the virtual environment active:
+
+   ```bash
+   python -m assistant.api
+   ```
+
+3. In a second terminal, build and start the web app, then open <http://localhost:3000>:
+
+   ```bash
+   cd web && npm ci && npm run build && npm start
+   ```
+
+Both listen only on your own computer.
+
 **Free Gemini keys have daily limits.** In our tests, `gemini-helium` allowed 20 requests a day, and one
 question needs several. The assistant then continues with the next Gemini model, which can make answers slower
 or simpler.
@@ -53,7 +77,8 @@ or simpler.
 | `diesel_manager` | Diesel |
 
 The executives are made up and defined in `executives.toml`. **There is no login in this prototype**: anyone
-who starts it can choose any executive. In production, the brands come from a signed token.
+who starts it can choose any executive, in the command line and in the web chat. The web app signs a token with the
+brands of the chosen executive, and the API checks it. In production, the company sign-on issues that token.
 
 | Command | Effect |
 |---|---|
@@ -85,6 +110,7 @@ flowchart LR
 
 ```bash
 pytest                          # no keys or network needed
+cd web && npx playwright install chromium && npm run test:e2e   # the web chat in a real browser, no keys needed
 python -m evals full --offline  # evaluation cases that need no model
 python -m evals pr              # a small set with real models and BigQuery
 ```
@@ -98,6 +124,10 @@ pull request (`.github/workflows/ci.yml`). Cases that need real models are run b
   names and contact details can never be queried.
 - A confirmed deletion is permanent. The production design adds a recovery period of 30 days.
 - A query that has already started in BigQuery may finish in the background after Ctrl+C.
+
+- In the web chat, one question can run at a time for each executive. It goes on if you close the page. If the API is
+  restarted, a running question is lost.
+- The API runs as one process. Several copies would need shared state, which is design only.
 
 ## Read more
 

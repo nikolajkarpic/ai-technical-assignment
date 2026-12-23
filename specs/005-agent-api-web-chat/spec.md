@@ -311,7 +311,7 @@ recorded with the right answers.
 - It is made for current desktop browsers. It stays readable on a phone, but is not designed for it.
 - Conversations and the interface are in English.
 - Chats cannot be deleted or renamed, as in the CLI.
-- The sidebar lists the 20 most recently used chats, as in the CLI, and all reports.
+- The sidebar lists all chats, last used first, and all reports, newest first.
 - In a reopened chat, earlier choices are shown as text and are no longer buttons, because only the text of an
   answer is stored. The short code of a failure is part of that text, so it stays visible.
 - Dates of chats and reports are shown in the user's local time. Periods in answers stay in UTC.
