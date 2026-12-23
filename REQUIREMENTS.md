@@ -266,9 +266,11 @@ a retry.
 
 **Evaluation set (build)**
 
-- **R6.1** 15 test questions in the repository, loaded into Langfuse as a dataset. They cover normal
-  questions, follow-ups, unclear questions, false claims, PII requests, attacks, brand access and
-  deletion.
+- **R6.1** Evaluation cases in the repository (`evals/`), loaded into Langfuse as a dataset. They cover
+  normal questions, follow-ups, unclear questions, false claims, PII requests, attacks, brand access and
+  deletion. There is one set per feature, a golden set with trusted results, a small set to run before
+  merging a change (`pr`), and the full set.
+- **R6.1a** Every problem found gets a case that names it, so that it cannot come back unnoticed.
 - **R6.2** One command runs the agent on the set and stores the scores in Langfuse, so that two
   versions can be compared. It runs on demand only, to respect rate limits and cost.
 - **R6.3** A smaller part of the set is run with and without the Golden Bucket (R1.15).

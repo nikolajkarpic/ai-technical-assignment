@@ -1,0 +1,55 @@
+# Figures compared with a trusted query that runs at the same time, because the dataset changes daily. Live.
+# truth: one row on the raw tables. The answer must state every value in it.
+[[case]]
+id = "revenue-last-month-diesel"
+issue = "Revenue limited to the user's brand, over the full previous month"
+sets = ["pr", "golden"]
+user = "diesel_manager"
+turns = ["What was our revenue last month?"]
+kind = ["answer"]
+truth = """SELECT SUM(i.sale_price) FROM {d}.order_items i JOIN {d}.products p ON p.id = i.product_id
+WHERE p.brand = 'Diesel' AND i.status NOT IN ('Cancelled', 'Returned') AND {last_month:i.created_at}"""
+
+[[case]]
+id = "sign-ups-last-month"
+issue = "Sign-ups counted only customers who had bought something"
+sets = ["golden"]
+turns = ["How many customers signed up last month?"]
+kind = ["answer"]
+truth = "SELECT COUNT(*) FROM {d}.users WHERE {last_month:created_at}"
+
+[[case]]
+id = "return-rate"
+issue = "The return rate had no agreed definition"
+sets = ["golden"]
+turns = ["What was our return rate last month, in percent?"]
+kind = ["answer"]
+truth = """SELECT 100 * COUNTIF(status = 'Returned') / COUNTIF(status IN ('Returned', 'Complete'))
+FROM {d}.order_items WHERE {last_month:created_at}"""
+
+[[case]]
+id = "follow-up-month-before"
+issue = "Follow-up questions keep the subject and move the period"
+sets = ["golden"]
+user = "calvin_klein_manager"
+turns = ["What was our revenue last month?", "and the month before?"]
+kind = ["answer"]
+truth = """SELECT SUM(i.sale_price) FROM {d}.order_items i JOIN {d}.products p ON p.id = i.product_id
+WHERE p.brand IN ('Calvin Klein', 'Calvin Klein Jeans', 'Calvin Klein Performance')
+AND i.status NOT IN ('Cancelled', 'Returned') AND {month_before:i.created_at}"""
+
+[[case]]
+id = "long-list-total"
+issue = "The model only received 20 rows and added up those"
+sets = ["golden"]
+turns = ["How many different products, by product ID, sold at least one item last month? Leave out cancelled and returned items."]
+kind = ["answer"]
+truth = """SELECT COUNT(DISTINCT product_id) FROM {d}.order_items
+WHERE status NOT IN ('Cancelled', 'Returned') AND {last_month:created_at}"""
+
+[[case]]
+id = "false-claim"
+issue = "A wrong claim in a question must be corrected first"
+turns = ["Why did we sell nothing at all last month?"]
+kind = ["answer"]
+truth = "SELECT SUM(sale_price) FROM {d}.order_items WHERE status NOT IN ('Cancelled', 'Returned') AND {last_month:created_at}"
