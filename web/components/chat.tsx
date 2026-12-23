@@ -42,7 +42,7 @@ const reason = (error: unknown) =>
 function announcementOf({ status, reply, message, pending_deletion }: TurnResult): string {
   if (pending_deletion) return DELETION_TEXT;
   if (status === "stopped") return "Stopped";
-  const text = (reply?.text ?? message ?? "").replace(/[#*_`|>-]+/g, " ").replace(/\s+/g, " ");
+  const text = (reply?.text ?? message ?? "").replace(/[#*`|>]+|-{2,}/g, " ").replace(/\s+/g, " ");
   return text.length > 150 ? `${text.slice(0, 150)}...` : text;
 }
 

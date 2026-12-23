@@ -50,8 +50,12 @@ const STORED_STATUS: Record<string, [LucideIcon, string]> = {
   partial: [CircleDashed, "Incomplete"],
 };
 
+// ponytail: a stored message has no `hidden` flag, so a placeholder of assistant/safety/masking.py stands for it.
+// Someone who types one gets the note too. Have the API store the flag if that matters.
+const PLACEHOLDER = /\[(NAME|EMAIL|PHONE|ADDRESS|LOCATION)(_\d+)?\]/;
+
 export function StoredMessage({ message }: { message: Message }) {
-  if (message.role === "user") return <UserMessage text={message.text} hidden={false} />;
+  if (message.role === "user") return <UserMessage text={message.text} hidden={PLACEHOLDER.test(message.text)} />;
   const status = STORED_STATUS[message.status];
   return (
     <Assistant>
