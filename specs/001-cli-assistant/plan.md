@@ -17,7 +17,7 @@ steps. Access limits, deletion and private-data rules are enforced in code.
 **Language/Version**: Python 3.11+
 
 **Primary Dependencies**: PydanticAI v2 (Anthropic and Google), Pydantic v2 and pydantic-settings, sqlglot,
-spaCy with `en_core_web_sm`, google-cloud-bigquery, Rich
+google-cloud-bigquery, Rich
 
 **Storage**: one SQLite file through `sqlite3`; traces in a local JSON Lines file
 

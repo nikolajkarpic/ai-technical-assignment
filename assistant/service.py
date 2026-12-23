@@ -7,6 +7,7 @@ storage, trace. A step that cannot run ends the turn.
 import asyncio
 import logging
 import sqlite3
+import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -14,7 +15,16 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from pydantic_ai import capture_run_messages
-from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ToolCallPart, ToolReturnPart
+from pydantic_ai.exceptions import ContentFilterError
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelMessagesTypeAdapter,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+)
 from pydantic_ai.models import Model
 
 from assistant.agent import (
@@ -22,13 +32,13 @@ from assistant.agent import (
     REPLY_TOOL,
     Deps,
     Outcome,
-    _record_attempts,
+    record_attempts,
     record_responses,
     run_analyst,
 )
 from assistant.config import Settings, export_google_env, list_executives, load_scope
 from assistant.data.warehouse import DatabaseDown, Warehouse
-from assistant.llm.models import NoModelAvailable, build_model, classify_error
+from assistant.llm.models import NoModelAvailable, build_model, check_keys, classify_error
 from assistant.models import FailureReason, GateResult, Label, Reply, Scope, Step, TurnResult, TurnStatus
 from assistant.safety import gate
 from assistant.safety.blocks import Blocks
@@ -41,9 +51,15 @@ logger = logging.getLogger(__name__)
 
 NOT_PROCESSED = "[not processed]"  # recorded instead of a message that was never masked
 _GRACE_S = 5  # the agent keeps to the turn limit itself; this one is for anything that hangs
+# Per model: long enough for a long report, and a hanging first model leaves the second one its full time
+# within the query phase.
+_MAIN_REQUEST_S = 45
 # Per model and for the whole check: a hanging first model leaves time for the next one.
 _GATE_REQUEST_S = 12
 _GATE_S = 30
+# One for the process: the word lists are shared, and a stopped turn may still be masking in its thread when
+# the next message of the same session comes.
+_mask_lock = threading.Lock()
 _TITLE_CHARS = 60
 _REPORT_TITLE_CHARS = 120
 
@@ -51,11 +67,17 @@ BUSY_TEXT = "I am still working on your last question. Wait for the answer, or s
 EMPTY_TEXT = "Please type a question, for example: How much did we sell last month?"
 STOPPED_TEXT = "Stopped. You can ask your next question."
 UNCHECKED_TEXT = "Your message could not be checked for safety, so it went no further. Please try again in a minute."
+REPHRASE_TEXT = "Your message could not be checked for safety, so it went no further. Please ask it in other words."
 OFF_TOPIC_TEXT = (
     "That is outside what I can help with. I can answer questions about your sales, customers and products, write "
     "reports and work with your saved ones. For example: How much did we sell last month?"
 )
 REFUSED_TEXT = "I cannot help with that request. You can ask me about your sales, customers, products and reports."
+# What the agent sees of a refused message, so that it can answer "why not?"
+REFUSED_MESSAGE = (
+    "(The user sent a message that the assistant did not process, because it is outside its scope or against its "
+    "rules.)"
+)
 SETUP_TEXT = "The assistant is not fully set up yet, so it cannot answer. Restart it to see what is missing."
 NOT_SAVED_TEXT = "This report could not be saved. Copy it if you need it, or ask me to save it again."
 FAILURE_TEXTS = {
@@ -71,6 +93,7 @@ FAILURE_TEXTS = {
         "Something went wrong on our side. Please try again. If it happens again, pass on this code."
     ),
 }
+_NO_DATA_TEXT = "Until it works again, questions about the data cannot be answered."
 _LOGIN_HELP = (
     "Run `gcloud auth application-default login`, or set GOOGLE_APPLICATION_CREDENTIALS in the .env file to the "
     "path of a key file."
@@ -79,6 +102,14 @@ _LOGIN_HELP = (
 
 def _clock() -> datetime:  # tests replace it
     return datetime.now(UTC)
+
+
+@dataclass
+class Setup:
+    """What `check_setup` found, in plain language, with what to do about it."""
+
+    problems: list[str] = field(default_factory=list)  # the assistant cannot be used
+    warnings: list[str] = field(default_factory=list)  # it can, but something does not work
 
 
 class Session:
@@ -115,17 +146,34 @@ def _failed(failure: FailureReason) -> _End:
     return _End("failed", FAILURE_TEXTS[failure], failure)
 
 
+def _failed_by(error: BaseException) -> _End:
+    reason = classify_error(error)
+    if reason == FailureReason.internal_error:  # a wrong key or model name: trying again does not help
+        return _End("failed", SETUP_TEXT, reason)
+    return _failed(reason or FailureReason.internal_error)
+
+
+def _unchecked(cause: BaseException | None) -> _End:
+    """The safety check gave no result. No cause: its result was not usable."""
+    if cause is None or isinstance(cause, ContentFilterError):
+        return _End("failed", REPHRASE_TEXT, FailureReason.internal_error)
+    if classify_error(cause) == FailureReason.internal_error:
+        return _failed_by(cause)
+    return _End("failed", UNCHECKED_TEXT, FailureReason.model_down)
+
+
 @dataclass
 class _Turn:
     recorder: TurnRecorder
     on_progress: Callable[[str], None]
     started: float = field(default_factory=time.monotonic)
     message: str | None = None  # masked. None: masking has not succeeded, so nothing of it may be kept
+    label: Label | None = None
     deps: Deps | None = None
 
     @property
     def saved(self) -> list:
-        return self.deps._saved if self.deps else []
+        return self.deps.saved if self.deps else []
 
 
 @contextmanager
@@ -196,10 +244,10 @@ class Assistant:
         self._runner = runner
         self._warehouse: Warehouse | None = None  # see _connect
         self._model_problems: list[str] = []
-        self._main_model = main_model or self._build_model(settings.main_models)
+        self._main_model = main_model or self._build_model(settings.main_models, _MAIN_REQUEST_S)
         self._gate_model = gate_model or self._build_model(settings.gate_models, _GATE_REQUEST_S)
 
-    def _build_model(self, names: list[str], request_timeout_s: float = 30) -> Model | None:
+    def _build_model(self, names: list[str], request_timeout_s: float) -> Model | None:
         try:
             return build_model(names, self._settings, request_timeout_s)
         except (NoModelAvailable, ValueError) as error:  # ValueError: a model name we do not know
@@ -226,34 +274,51 @@ class Assistant:
 
     # Setup and sessions
 
-    async def check_setup(self) -> list[str]:
-        """Problems in plain language, with what to do about them. Empty: ready."""
-        problems = list(self._model_problems)
+    async def check_setup(self) -> Setup:
+        """Without problems, the assistant can start."""
+        problems, warnings = list(self._model_problems), []
+        if not problems:
+            try:
+                warnings += await check_keys(self._settings)
+            except NoModelAvailable as error:
+                problems += error.args
         if not self._settings.google_cloud_project:
             problems.append("No Google Cloud project is set. Set GOOGLE_CLOUD_PROJECT in the .env file.")
         else:
             try:
                 await (await self._connect()).check_connection()
             except DatabaseDown as error:
-                problems.append(f"{error} {_LOGIN_HELP}" if "login is missing" in str(error) else str(error))
+                text = str(error)
+                if "login is missing" in text:
+                    problems.append(f"{text} {_LOGIN_HELP}")
+                elif "GOOGLE_CLOUD_PROJECT" in text:  # names what to correct
+                    problems.append(text)
+                else:
+                    warnings.append(f"{text} {_NO_DATA_TEXT}")
             except Exception as error:
                 logger.error("Connecting to BigQuery failed: %s", type(error).__name__)
                 problems.append(f"Google Cloud could not be used with the current login. {_LOGIN_HELP}")
         try:
-            await self._load_masking()
+            # The first use loads the word lists.
+            await self._mask(Masker(), "ready")
         except Exception as error:
-            logger.error("Loading the language model failed: %s", type(error).__name__)
+            logger.error("Loading the word lists failed: %s", type(error).__name__)
             problems.append(
-                "The language model that hides private data is missing. Run `pip install -r requirements.txt`."
+                "The word lists that hide private data could not be loaded. Download the project again."
             )
         if not self.executives():
             problems.append("No demo executive with access was found. Check the executives.toml file.")
-        return problems
+        return Setup(problems, warnings)
 
     @staticmethod
-    async def _load_masking() -> None:
-        """The first use loads the language model (about a second), so not on the event loop. Later it is instant."""
-        await asyncio.to_thread(Masker().mask, "ready")
+    async def _mask(masker: Masker, text: str) -> str:
+        """In a thread, because a long text takes a while. A stopped turn drops the result."""
+
+        def mask() -> str:  # a closure, so that the text is in no argument list that asyncio could log
+            with _mask_lock:
+                return masker.mask(text)
+
+        return await asyncio.to_thread(mask)
 
     def executives(self) -> list[Scope]:
         return [scope for scope in list_executives(self._settings) if scope.has_access]
@@ -317,11 +382,11 @@ class Assistant:
             return await self._ask(session, turn)
         except _End as end:
             return end
-        except GateUnavailable:
-            return _End("failed", UNCHECKED_TEXT, FailureReason.model_down)
+        except GateUnavailable as error:
+            return _unchecked(error.__cause__)
         except Exception as error:
             logger.error("A turn failed: %s", type(error).__name__)
-            return _failed(classify_error(error) or FailureReason.internal_error)
+            return _failed_by(error)
 
     async def _accept(self, session: Session, turn: _Turn, text: str) -> None:
         """Everything that needs no model. Afterwards `turn.message` is the only copy of the message."""
@@ -336,9 +401,8 @@ class Assistant:
                 f"Your message has {len(text):,} characters and the limit is {limit:,}. Please shorten it.",
             )
         with _step(turn, "mask", "message"):
-            await self._load_masking()
-            turn.message = session._masker.mask(text)
-        turn.recorder._message = turn.message
+            turn.message = await self._mask(session._masker, text)
+        turn.recorder.set_message(turn.message)
 
     async def _ask(self, session: Session, turn: _Turn) -> Outcome:
         if self._main_model is None or self._gate_model is None:
@@ -386,6 +450,7 @@ class Assistant:
                 # The model only saw masked text, so it made this up or put it together.
                 logger.error("Private data in a rewritten question")
                 raise GateUnavailable("private data in the rewritten question")
+            turn.label = result.label
             turn.recorder.set(label=result.label)
             # For developers only, never shown to the user.
             private = _has_private(session._masker, [result.reason])
@@ -407,7 +472,7 @@ class Assistant:
                 result = await gate.check(turn.message, recent, self._gate_model, timeout_s=_GATE_S)
             except GateUnavailable as error:
                 record_responses(turn.recorder, messages, kind="safety check")
-                _record_attempts(turn.recorder, getattr(error.__cause__, "attempts", None))
+                record_attempts(turn.recorder, getattr(error.__cause__, "attempts", None))
                 raise
         record_responses(turn.recorder, result.new_messages(), kind="safety check")
         return result.output
@@ -469,6 +534,8 @@ class Assistant:
         else:
             status, failure = end.status, end.failure
             shown = message = f"{end.text} (Code: {code})" if status == "failed" else end.text
+            if status == "refused" and turn.label in (Label.off_topic, Label.malicious):
+                history = [ModelRequest.user_text_prompt(REFUSED_MESSAGE), ModelResponse(parts=[TextPart(shown)])]
         if turn.message is not None:
             self._store_messages(session, turn, shown, status, history)
         try:

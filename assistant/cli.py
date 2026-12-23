@@ -23,7 +23,7 @@ from rich.text import Text
 
 from assistant.config import Settings, list_executives, load_settings
 from assistant.models import Scope, TurnResult
-from assistant.tracing.report import _clean, compute_stats, stats_view, trace_view
+from assistant.tracing.report import clean_text, compute_stats, stats_view, trace_view
 from assistant.tracing.trace import find_record, read_records
 
 logger = logging.getLogger(__name__)
@@ -49,7 +49,7 @@ class _Markdown(Markdown):
     `[NAME_1]: ...` lines and character codes such as `&#8238;` stay as written."""
 
     def __init__(self, text: str):
-        text = _clean(text)
+        text = clean_text(text)
         super().__init__(text, hyperlinks=False)
         parser = MarkdownIt("commonmark", {"html": False}).enable(["strikethrough", "table"])
         self.parsed = parser.disable(["reference", "entity"]).parse(text)
@@ -57,7 +57,7 @@ class _Markdown(Markdown):
 
 def _line(text: str) -> str:
     """Untrusted text as one safe line."""
-    return " ".join(_clean(text).split())
+    return " ".join(clean_text(text).split())
 
 
 # Showing a result
@@ -71,7 +71,7 @@ def _show(console: Console, result: TurnResult) -> None:
             title = Text(_line(reply.title), "bold")
             console.print(Panel(_Markdown(reply.text), title=title, title_align="left", padding=(1, 2)))
         elif reply.kind == "declined":
-            console.print(Text(_clean(reply.text)))
+            console.print(Text(clean_text(reply.text)))
         else:
             console.print(_Markdown(reply.text))
         if reply.choices:
@@ -81,9 +81,9 @@ def _show(console: Console, result: TurnResult) -> None:
             console.print("Type a number, or answer in your own words.", style="dim")
         if reply.missing:
             console.print()
-            console.print(Text(f"Not complete: {_clean(reply.missing)}", "bold yellow"))
+            console.print(Text(f"Not complete: {clean_text(reply.missing)}", "bold yellow"))
     elif result.message is not None:
-        console.print(Text(_clean(result.message), "red" if result.status == "failed" else ""))
+        console.print(Text(clean_text(result.message), "red" if result.status == "failed" else ""))
     else:
         # Confirming a deletion is a later task. Until then nothing can be deleted from here.
         for report in result.pending_deletion.reports:
@@ -151,21 +151,17 @@ def _ask(console: Console, prompt: str = PROMPT) -> str:
     finally:
         signal.signal(signal.SIGINT, previous)
     if not sys.stdin.isatty():
-        console.print(Text(_clean(line)))  # piped input is not echoed by a terminal
+        console.print(Text(clean_text(line)))  # piped input is not echoed by a terminal
     return line
 
 
 def _more_is_waiting() -> bool:
-    """Lines of a paste that the terminal delivered one by one. They are thrown away."""
+    """Whether a line typed or pasted after the last one is there already."""
     if os.name != "posix" or not sys.stdin.isatty():
         return False
     import select
-    import termios
 
-    if not select.select([sys.stdin], [], [], 0.05)[0]:
-        return False
-    termios.tcflush(sys.stdin, termios.TCIFLUSH)
-    return True
+    return bool(select.select([sys.stdin], [], [], 0.05)[0])
 
 
 def _enable_line_editing() -> None:
@@ -174,7 +170,7 @@ def _enable_line_editing() -> None:
         return
     try:
         # Importing it is all it takes. Where it supports bracketed paste (GNU readline), a paste arrives
-        # as one message; elsewhere `_more_is_waiting` catches it.
+        # as one message; elsewhere line by line, and `_chat` joins the lines.
         import readline  # noqa: F401
     except ImportError:
         pass
@@ -239,13 +235,15 @@ def _build_assistant(settings: Settings):
 async def _chat(console: Console, settings: Settings, executives: list[Scope], user_id: str | None) -> int:
     with console.status("Getting ready"):
         assistant = _build_assistant(settings)
-        problems = await assistant.check_setup()
-    if problems:
+        setup = await assistant.check_setup()
+    if setup.problems:
         console.print("The assistant cannot start yet:\n")
-        for number, problem in enumerate(problems, 1):
-            console.print(Text(f"  {number}. {_clean(problem)}"))
-        console.print("\nHow to set it up: see the README or specs/001-cli-assistant/quickstart.md.")
+        for number, problem in enumerate(setup.problems, 1):
+            console.print(Text(f"  {number}. {clean_text(problem)}"))
+        console.print("\nHow to set it up: see specs/001-cli-assistant/quickstart.md.")
         return 1
+    for warning in setup.warnings:
+        console.print(Text(f"Please note: {clean_text(warning)}", "yellow"))
 
     _enable_line_editing()
     if user_id is None:
@@ -259,11 +257,10 @@ async def _chat(console: Console, settings: Settings, executives: list[Scope], u
 
     choices: list[str] = []  # of the question just asked
     while True:
-        line = _ask(console)
-        if _more_is_waiting():
-            console.print("Several lines were pasted, so nothing was sent. Please use one line.")
-            continue
-        text = line.strip()
+        lines = [_ask(console)]
+        while _more_is_waiting():  # a paste. An unfinished last line waits for Enter
+            lines.append(_ask(console, ""))
+        text = "\n".join(lines).strip()
         if not text:
             continue
         if text.startswith("/"):

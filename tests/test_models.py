@@ -75,7 +75,7 @@ def test_reply_fields_are_described():
 
 def test_query_result_limits():
     base = {"columns": ["a"], "bytes_scanned": 0}
-    bad(QueryResult, rows=[[1]] * 21, total_rows=21, **base)
+    bad(QueryResult, rows=[[1]] * 101, total_rows=101, **base)
     bad(QueryResult, rows=[[1], [2]], total_rows=1, **base)
 
 

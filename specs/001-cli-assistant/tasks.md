@@ -17,7 +17,7 @@ may run without them.
 
 ## Phase 1: Setup
 
-- [X] T001 Create the package folders from plan.md with `__init__.py` files, `requirements.txt` with pinned versions (pydantic-ai-slim[google,anthropic], pydantic-settings, sqlglot, spacy and the `en_core_web_sm` wheel, google-cloud-bigquery with pandas and db-dtypes, rich, pytest, pytest-asyncio), `pytest.ini` with a `live` marker, and `.env.example` without values [tier:sonnet]
+- [X] T001 Create the package folders from plan.md with `__init__.py` files, `requirements.txt` with pinned versions (pydantic-ai-slim[google,anthropic], pydantic-settings, sqlglot, google-cloud-bigquery with pandas and db-dtypes, rich, pytest, pytest-asyncio), `pytest.ini` with a `live` marker, and `.env.example` without values [tier:sonnet]
 - [X] T002 [P] Create `executives.toml` with `ceo` (all brands), `calvin_klein_manager` (Calvin Klein, Calvin Klein Jeans, Calvin Klein Performance) and `diesel_manager` (Diesel) [tier:haiku]
 - [X] T003 [P] Create `prompts/definitions.md`: the four tables with allowed columns only, their joins, and the definitions of revenue (excludes cancelled and returned), churn (no order for 12 months), calendar periods in UTC, USD, and duplicate country names (Spain/España, Germany/Deutschland) [tier:sonnet]
 - [X] T004 [P] Create `prompts/analyst.md` and `prompts/gate.md` from `docs/prompts.md`, adapted to `Reply` kinds, automatic saving of complete reports by code and lists of 20 rows. Leave out preferences and examples, which come with specs 002 and 003 [tier:sonnet]
@@ -97,7 +97,7 @@ may run without them.
 **Independent Test**: quickstart check 12.
 
 - [X] T026 [P] [US5] Add the `trace <code>` and `stats` views to `assistant/tracing/report.py`, with success rate, failure reasons, time, retries, fallbacks, blocked messages, tokens, estimated cost and data scanned. Tests in `tests/test_trace_report.py` [tier:sonnet]
-- [ ] T027 [US5] Add the `trace` and `stats` commands to `assistant/__main__.py` [tier:haiku]
+- [X] T027 [US5] Add the `trace` and `stats` commands to `assistant/__main__.py` [tier:haiku]
 
 ---
 

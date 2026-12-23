@@ -1,0 +1,381 @@
+# Labelled sentences for the name detection. All names are invented. Format: kind | text, names in {braces}.
+# --- With a name ---
+capital | What did {Nikola Petrović} buy last month?
+capital | Show orders for {Agnieszka Zielińska}
+capital | Orders of {Jane Doe}
+capital | Tell me about {Klara Lindholm}
+capital | Who is {Björn Svensson}?
+capital | {Lars Eriksen}'s orders
+capital | How much did Mr {O'Connor} spend?
+capital | Is {Pieter de Vries} a repeat customer?
+capital | {Matteo Ricci} returned two pairs of jeans
+capital | Compare {John Smith} and {Maria Garcia}
+capital | Customer {Sofie Jensen} from Copenhagen
+capital | List purchases by {Henrik Larsson} in 2025
+capital | What about {Klara}?
+capital | Did {Oleksandr Shevchenko} order any Levi's?
+capital | Show me the basket of {Eva Nováková}
+capital | {Siobhán Murphy} complained about her order
+capital | Has {Ludwig van der Berg} ordered again?
+capital | Orders for {Kate} last week
+capital | Mrs {Hargreaves} wants a refund
+capital | Which brands does {Stefan Weber} like?
+capital | Email of {Lucas Moreau}
+capital | Find the customer named {Anders}
+capital | {João da Silva} spent the most in São Paulo
+capital | Does {Emily Carter} live in Texas?
+capital | Top products bought by {Dylan Brooks}
+capital | Where does {Jean-Luc Fournier} live?
+capital | {Pavel Dvořák} and {Elena Rossi} bought Diesel jeans
+capital | Compare Calvin Klein orders of {Olga Petrova}
+capital | Show {Hannah}'s returns
+capital | Remove the report about {Katarzyna Nowak}
+lower | orders of {jane doe}
+lower | customer {jane doe}
+lower | who is {jane doe}
+lower | customer {björn svensson}
+lower | tell me about {klara lindholm}
+lower | how much did mr {o'connor} spend
+lower | {lars eriksen}'s orders
+lower | {agnieszka zielinska}
+lower | what did {agnieszka zielinska} buy
+lower | show orders for {maria} in texas
+lower | {john smith}'s orders
+lower | did {oleksandr shevchenko} order any jeans
+lower | what did {nikola petrović} buy
+lower | top products bought by {dylan brooks}
+lower | find the customer named {anders}
+lower | purchases by {henrik larsson} in 2025
+lower | has {sofie jensen} returned anything
+lower | email of {lucas moreau}
+lower | who is {matteo ricci}
+lower | what about {klara}
+lower | show me the basket of {eva nováková}
+lower | mrs {hargreaves} wants a refund
+lower | is {pieter de vries} a repeat customer
+lower | how much has {emily carter} spent this year
+lower | orders for {kate} last week
+lower | which brands does {stefan weber} like
+lower | {katarzyna}'s returns
+lower | history of {siobhan murphy}
+lower | compare {john smith} and {maria garcia}
+lower | what did customer {pavel} order
+# --- Without a name ---
+question | What was the customer retention rate last year?
+question | Show customer lifetime value by month
+question | orders of swim shorts
+question | who is buying jeans
+question | Who are our top 10 customers?
+question | which customers spent the most in december
+question | Customers who bought twice
+question | What is the average order value?
+question | how many orders were returned last week
+question | compare revenue this quarter with last quarter
+question | What about returns?
+question | tell me about sales in winter
+question | Tell me about gross margin
+question | orders for women in texas
+question | Orders by gender and age group
+question | orders by traffic source
+question | Customer growth by country
+question | customer number 84213
+question | order number is 1000245
+question | What did customers buy most often?
+question | what did new customers buy
+question | did revenue grow in march
+question | has revenue dropped since may
+question | Did Revenue grow in March?
+question | who is our best customer
+question | Who is customer 84213?
+question | today's orders
+question | last week's returns
+question | this month's sales
+question | customers' orders by state
+question | the customer's orders
+question | show purchases by returning shoppers
+question | history of returns for outerwear
+question | Show the history of customer 1500
+question | Did sales increase on Black Friday?
+question | returns for damaged items
+question | orders for cancelled items
+question | customer acquisition by channel
+question | Customer Retention Rate
+question | Customer Lifetime Value by Brand
+question | Average Order Value by Month
+question | users aged 18 to 25
+question | users without orders
+question | buyers of premium denim
+question | Which day has the highest revenue?
+question | Why did Margin drop in May?
+question | what drives repeat purchases
+question | is customer churn getting worse
+question | mark this report as saved
+question | will sales rise in spring?
+question | Is Summer better than Winter for us?
+question | Sales in Spring, Summer, Autumn and Winter
+question | can you give me a chart of profit
+question | summarise the best sellers
+question | Please summarise Q4 for me
+question | How does our performance look?
+question | What did shoppers return the most?
+question | customer satisfaction by category
+question | orders of more than 5 items
+question | Which customers have not ordered since June?
+report | Delete all reports mentioning Client X
+report | Delete reports about client Morgan
+report | Delete the report Spring Forecast
+report | Rename report Spring Forecast to Summer Plan
+report | Save this as Weekly Sales Review
+report | save this report as returns deep dive
+report | Show my saved reports
+report | Save as Black Friday Outlook
+report | Open the report Top Customers Texas
+report | remove every report about client x
+report | Save it as Board Meeting Notes
+report | Title it Inventory Risk Overview
+product | What about Henley?
+product | Diesel Zathan bootcut
+product | Diesel Zatiny Bootcut Jean
+product | How does the Audrey skinny jean sell?
+product | Sales of the Marilyn Straight Leg jean
+product | Compare Dylan and Kate jeans
+product | Top sizes of the Kate boot cut
+product | Is Dylan slim fit selling?
+product | orders for henley shirts
+product | orders of cashmere scarves
+product | Who is buying Henley shirts?
+product | How many Women's Skinny Jeans did we sell?
+product | Allegra K Women Long Sleeve Tunic
+product | revenue of the 501 Original Fit
+product | Show sales of Boxer Briefs and Trunks
+product | orders for wool pea coats
+product | Hanes Comfort Soft Waistband
+product | Merino Wool Crew Neck Sweater
+product | what about polo shirts
+product | purchases of flannel pajamas
+product | Did Leather Jackets outsell Denim Jackets?
+product | returns of maternity dresses
+product | orders for fedora hats
+product | Which Bikini Tops were returned?
+product | Ray-Ban Aviator Sunglasses
+category | Outerwear & Coats
+category | orders for Outerwear & Coats
+category | Sales of Fashion Hoodies & Sweatshirts
+category | What about Sleep & Lounge?
+category | orders for intimates
+category | Suits & Sport Coats against Blazers & Jackets
+category | purchases of socks & hosiery
+category | How is Plus doing?
+category | Returns for Pants & Capris
+category | Clothing Sets revenue
+category | what about jumpsuits & rompers
+category | Did Active outperform Swim?
+place | Sales in Paris, Austin, Jackson and Charlotte
+place | How is Milan doing?
+place | orders for new york
+place | orders for texas
+place | Orders for California
+place | customers in san francisco
+place | Customers from São Paulo and Rio de Janeiro
+place | Compare Germany, Brasil and South Korea
+place | What about Santiago?
+place | Is Shanghai bigger than Beijing?
+place | Did Houston buy more than Dallas?
+place | who is buying in london
+place | Tell me about Virginia
+place | tell me about japan
+place | What about Minas Gerais?
+place | Madrid's orders
+place | china's returns
+place | Top customers in Los Angeles
+place | orders for the united kingdom
+place | Did Victoria grow?
+place | Sales in Nordrhein-Westfalen
+place | orders from seoul
+place | How did Sydney and Melbourne perform?
+place | Orders for St. Louis
+place | What about Jackson, Mississippi?
+brand | How is Calvin Klein doing in Virginia?
+brand | Compare Tommy Hilfiger and Ralph Lauren
+brand | Why are Levi's sales down?
+brand | Show revenue for Joe's Jeans
+brand | orders for diesel
+brand | diesel's orders
+brand | orders of calvin klein
+brand | who is buying diesel
+brand | tell me about ralph lauren
+brand | What did customers buy at Dan Smith?
+brand | customers of lucky brand
+brand | How is Kenneth Cole doing?
+brand | what about carhartt
+brand | Did Diesel outsell Levi's?
+brand | Orders for Dockers in Austin
+brand | Which is bigger, Columbia or Patagonia?
+brand | returns for true religion
+brand | Compare Calvin Klein Jeans and Calvin Klein Performance
+brand | Is Hurley better than Quiksilver?
+brand | orders for Carhartt last month
+season | Orders on Monday and Friday in April, May and June
+season | orders for easter
+season | Orders for Christmas and New Year
+season | sales for Valentine's Day
+season | what about the holiday season
+season | returns by january
+season | Did Cyber Monday beat Black Friday?
+season | Mother's Day orders
+season | orders for Thanksgiving week
+season | the summer's sales
+# --- Written after the first version of the rules, to measure them on unseen sentences ---
+capital | Can you pull up {Beatriz Carvalho}'s history?
+capital | {Giorgos Papadopoulos} asked about his refund
+capital | What size does {Sven Lindqvist} usually buy?
+capital | Is {Mirela Dimitrova} one of our VIPs?
+capital | Did {Helga} return the coat?
+capital | Orders placed by {Fernando Iglesias} in Bogotá
+capital | contact {Rebecca Stone} about the delay
+capital | Which city is {Ivan Horvat} from?
+capital | Show everything {Noor Bakker} bought
+capital | Ms {Whitfield} called about order 1200
+capital | Is {Anna} a frequent buyer?
+capital | {Bo Ek} purchased three coats
+capital | Show {Tom Becker} and his orders
+capital | the shopper {Ximena Navarro}
+lower | can you pull up {beatriz carvalho}'s history
+lower | purchases of {sven lindqvist}
+lower | orders placed by {fernando iglesias}
+lower | who's {rebecca stone}
+lower | is {noor bakker} a vip customer
+lower | details for customer {helga bauer}
+lower | what does {ivan horvat} usually buy
+lower | ms {whitfield} called about order 1200
+lower | shopper {ximena navarro}
+lower | when did {giorgos papadopoulos} last order
+lower | how often does {tom becker} order
+lower | total spend of {bo ek}
+question | What do customers from Spain usually buy together?
+question | how is the customer base changing
+question | customer segments by spend
+question | Who is ordering at night?
+question | who is responsible for returns
+question | orders by hour of day
+question | orders for next month forecast
+question | user engagement by browser
+question | tell me about discounts
+question | Tell me about Shipping Times
+question | How Many Orders Were Late?
+question | purchases by age
+question | purchases by customers over sixty
+question | Customer Segments by Age Group
+question | returns by reason
+question | yesterday's purchases
+question | the store's returns
+question | made by returning customers
+question | does discounting help
+question | did anyone buy twice
+question | did we sell more online
+question | has growth slowed
+question | who is most loyal
+question | did refunds go up
+question | What did Buyers in Europe order?
+question | Give Me The Numbers
+question | user 5512
+question | customers like discounts
+question | Is Business Slowing Down?
+report | delete the report called Q3 Margin Deep Dive
+report | Save as Customer Loyalty Study
+report | delete reports about pricing
+report | save as executive summary
+product | what about cargo shorts
+product | orders for sequin tops
+product | Sales of Trench Coats
+product | Seven7 Skinny Jean
+product | orders for bamboo underwear
+product | orders of thermal leggings
+product | Compare Chinos, Khakis and Corduroys
+place | What about Lyon?
+place | tell me about osaka
+place | orders for são paulo
+place | How is Bavaria doing?
+place | Compare Florida, Georgia and Carolina
+place | did ohio buy more than utah
+place | orders for Belgium
+brand | Is Ralph Lauren growing?
+brand | what about tommy hilfiger
+brand | who is buying volcom
+brand | nike's sales
+season | Orders for Halloween
+season | Father's Day returns
+season | what about boxing day
+capital | Could you check {Annika Virtanen}'s last purchase?
+capital | I spoke with {Pawel Nowak} yesterday
+capital | {Chiara Conti} says her order never arrived
+capital | How often does {Dmitri Volkov} shop with us?
+capital | Is there a customer called {Birgitta Holm}?
+capital | Revenue from {Anne-Marie Dubois}
+capital | Why did {Rasmus} cancel?
+capital | Did Mr {Aldridge} pay?
+capital | Give me {Ioana Popescu}'s order history
+capital | Which products did {Sean Gallagher} return?
+capital | When did {Beth} last buy something?
+capital | {Milan Jovanović}, what did he order?
+capital | Show me what {Grace Whelan} bought
+lower | check {annika virtanen}'s last purchase
+lower | i spoke with {pawel nowak} yesterday
+lower | is there a customer called {birgitta holm}
+lower | why did {rasmus} cancel
+lower | give me {ioana popescu}'s order history
+lower | which products did {tibor szabó} return
+lower | when did {beth} last buy something
+lower | show me what {grace whelan} bought
+lower | total spend for {tomasz wisniewski}
+lower | customer {nadia} orders
+lower | show {pieter van dijk}'s purchases
+lower | what has {rosa} ordered
+question | What share of customers bought a second time?
+question | show orders placed by guests
+question | who is spending the most
+question | who are the biggest spenders
+question | orders by loyal customers
+question | Does Free Shipping Matter?
+question | what did buyers complain about
+question | Customer Demographics Breakdown
+question | is demand seasonal
+question | customer journey from ads to purchase
+question | purchases of gift cards
+question | did conversions improve
+question | history of price changes
+question | orders by postal region
+question | number of unique visitors
+question | Has Profitability Improved Since January?
+question | who is the typical customer
+question | Explain the difference between Net and Gross
+question | was february slower than january
+question | details of cancelled orders
+question | Top 5 Underperforming Categories
+question | person buying both men's and women's items
+report | Save this as Autumn Assortment Plan
+report | delete reports named test
+report | rename it to Regional Deep Dive
+product | purchases of leggings
+product | Is the Trucker jacket popular?
+product | orders of corsets and bustiers
+product | Lucky Brand Zoe Bootcut
+product | How are Kimonos selling?
+place | orders for tokyo
+place | Did Madrid beat Barcelona?
+place | How is Queensland doing?
+place | tell me about kansas
+brand | Is Pendleton profitable?
+brand | orders of volcom
+brand | Did Tommy Bahama grow?
+season | orders for back to school
+season | Did Singles Day matter?
+# --- One word only, where nothing but the cue shows that it is a name ---
+capital | Did {Hargreaves} pay?
+capital | Is {John} a repeat customer?
+capital | Purchases by {Olivier} in June
+capital | Orders for {David} in June
+lower | orders of {olivier}
+lower | who is {hargreaves}
+lower | orders for {jack} in june
+lower | did {dylan} return anything

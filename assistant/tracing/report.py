@@ -1,7 +1,7 @@
 """What `trace <code>` and `stats` show (R7.8, R7.10). Built from the local trace records.
 
 Record texts are only ever put into `Text` objects, never into Rich markup, and pass through
-`_clean` first.
+`clean_text` first.
 """
 
 import json
@@ -28,7 +28,7 @@ _ESCAPES = re.compile(
 )
 
 
-def _clean(value: Any) -> str:
+def clean_text(value: Any) -> str:
     """Text that is safe to print: no escape sequences, control or invisible format characters."""
     text = _ESCAPES.sub("", str(value)).replace("\r\n", "\n").replace("\r", "\n")
     return "".join(c for c in text if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf", "Cs"))
@@ -56,11 +56,11 @@ def _cost(usd: float | None) -> str:
 
 
 def _line(label: str, value: Any) -> Text:
-    return Text.assemble((f"{label}: ", "bold"), _clean(value))
+    return Text.assemble((f"{label}: ", "bold"), clean_text(value))
 
 
 def _block(text: str, indent: int = 3) -> Padding:
-    return Padding(Text(_clean(text)), (0, 0, 0, indent))
+    return Padding(Text(clean_text(text)), (0, 0, 0, indent))
 
 
 def _detail(key: str, value: Any) -> Padding:
@@ -100,10 +100,10 @@ def trace_view(record: TurnRecord) -> RenderableType:
         view.append(_block("none"))
     for number, step in enumerate(record.steps, 1):
         view.append(
-            Text(_clean(f"{number}. {step.kind}  {step.name}  {_time(step.duration_ms)}"), "cyan")
+            Text(clean_text(f"{number}. {step.kind}  {step.name}  {_time(step.duration_ms)}"), "cyan")
         )
         if step.error is not None:
-            view.append(Padding(Text(_clean(f"error: {step.error}"), "red"), (0, 0, 0, 3)))
+            view.append(Padding(Text(clean_text(f"error: {step.error}"), "red"), (0, 0, 0, 3)))
         for key, value in step.detail.items():
             if key == "sql":
                 view += [_block("sql:"), _block(str(value), 5)]

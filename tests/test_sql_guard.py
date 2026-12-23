@@ -26,7 +26,7 @@ DIESEL_TABLES = (
 )
 CEO_TABLES = DIESEL_TABLES.replace(" WHERE brand IN ('Diesel')", "").replace(
     " AND product_id IN (SELECT id FROM products)", ""
-).replace(BARRIER, "")
+).replace(" WHERE id IN (SELECT user_id FROM order_items)", "").replace(BARRIER, "")
 
 
 def own_part(result):
@@ -245,6 +245,23 @@ def test_a_path_through_an_alias_never_becomes_a_table(diesel, sql):
     except ForbiddenQuery:
         return
     assert not [t for t in tree.find_all(exp.Table) if t.db or t.catalog]
+
+
+ALIASES = ["Return rate %", "Cost & margin", "Margin + tax", "Men's", "Orders > 100", "Revenue / order", "#1", "a -- b",
+           "a /# b", "A: b=c|<d>"]  # fmt: skip
+
+
+@pytest.mark.parametrize("alias", ALIASES)
+def test_readable_aliases(diesel, alias):
+    sql = f"SELECT COUNT(*) AS `{alias}` FROM (SELECT 1 AS `{alias}`) ORDER BY `{alias}` DESC"
+    assert own_part(guard(sql, diesel, DATASET)) == f"{sql} LIMIT 1000"
+
+
+@pytest.mark.parametrize("name", [r"a\`b", r"a\\", "a.b", "a\nb", "a\tb", "a\x00b", "a`b", "a$b", "a;b", "a(b)", 'a"b', ""])
+@pytest.mark.parametrize("sql", ["SELECT 1 AS `{}`", "SELECT 1 AS `{}` FROM d.users -- `"])
+def test_names_that_are_refused(diesel, name, sql):
+    with pytest.raises((InvalidSql, ForbiddenQuery)):
+        guard(sql.format(name), diesel, DATASET)
 
 
 def test_no_access(diesel):

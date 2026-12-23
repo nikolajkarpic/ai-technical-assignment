@@ -5,11 +5,14 @@ Order: guard, free dry run, execution, conversion. Error texts and values are ma
 
 import asyncio
 import datetime as dt
+import json
 import logging
 import math
 import re
+import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import Future
 from decimal import Decimal
 from typing import Any
 
@@ -26,12 +29,19 @@ from assistant.models import FailureReason, QueryResult, Scope
 
 logger = logging.getLogger(__name__)
 
-SHOWN_ROWS = 20
+# What the model receives of one result.
+_MODEL_ROWS = 100
+_MAX_CHARS = 30_000
+_CELL_CHARS = 1000
+_CELL_ITEMS = 50
+_MASKED_CHARS = 100_000  # masking the megabytes that STRING_AGG can return would take too long
 _RETRY_WAITS = (0.5, 1.0)
 _REQUEST_TIMEOUT_S = 15
 _CONNECTION_CHECK_S = 45
 _BREAKER_FAILURES = 3
 _BREAKER_PAUSE_S = 60
+_THREADS = 8
+_HANG_S = 20  # queries on this data take seconds, so a timeout after this long is an outage
 _PRIVATE_COLUMNS = frozenset(
     """first_name last_name email street_address postal_code latitude longitude user_geom
     distribution_center_geom""".split()
@@ -85,6 +95,7 @@ class Warehouse:
         self._clock = time.monotonic
         self._failures = 0  # temporary outages in a row
         self._blocked_until = 0.0
+        self._free_threads = threading.Semaphore(_THREADS)
         # The runner's plain client.query(sql) picks these up. The job timeout is the longest that any query
         # may take: a shorter timeout_s ends our waiting, and this ends the job on the server.
         runner.client.default_query_job_config = QueryJobConfig(
@@ -109,6 +120,8 @@ class Warehouse:
                 # Also in a thread, because masking many values takes a while.
                 return await asyncio.to_thread(self._convert, frame, size)
         except TimeoutError:
+            if timeout_s >= _HANG_S:  # otherwise the turn was almost over, which says nothing about BigQuery
+                self._count_failure()
             raise QueryTimeout("The query took too long and was stopped.") from None
 
     async def check_connection(self) -> None:
@@ -117,6 +130,7 @@ class Warehouse:
             async with asyncio.timeout(_CONNECTION_CHECK_S):
                 await self._call(self._dry_run, sql)
         except TimeoutError:
+            self._count_failure()
             raise DatabaseDown("BigQuery did not answer in time. Check the network connection.") from None
         except FixableQuery:  # our own query is fine; BigQuery reports an unknown project like this
             raise DatabaseDown("BigQuery did not accept the project. Check GOOGLE_CLOUD_PROJECT.") from None
@@ -138,10 +152,12 @@ class Warehouse:
         if self._clock() < self._blocked_until:
             raise DatabaseDown("BigQuery is not available right now. Try again in a minute.")
         for wait in (*_RETRY_WAITS, None):
-            try:
-                return await asyncio.to_thread(function, sql)
-            except Exception as error:
-                problem = self._sort(error)
+            problem = None
+            if has_thread := self._free_threads.acquire(blocking=False):
+                try:
+                    return await asyncio.wrap_future(self._start(function, sql))
+                except Exception as error:
+                    problem = self._sort(error)
             # Raised outside `except`, so that the raw error is not attached to ours.
             if problem is not None:
                 if isinstance(problem, FixableQuery):
@@ -149,10 +165,36 @@ class Warehouse:
                 raise problem
             if wait is not None:
                 await asyncio.sleep(wait)
+        if has_thread:  # all threads busy says nothing new: the calls that hang are counted themselves
+            self._count_failure()
+        raise DatabaseDown("BigQuery is not available right now, also after several attempts.")
+
+    def _start(self, function: Callable[[str], Any], sql: str) -> Future:
+        """Run a call in a thread of our own. The caller has taken one from `_free_threads`.
+
+        A call that hangs must not use up the threads that everything else in the process shares. It is a daemon
+        thread and no ThreadPoolExecutor, because Python waits for the threads of an executor when it exits.
+        """
+        future = Future()
+        future.set_running_or_notify_cancel()  # the waiting side can give up, the call goes on
+
+        def work() -> None:
+            try:
+                result = function(sql)
+            except BaseException as error:
+                self._free_threads.release()
+                future.set_exception(error)
+            else:
+                self._free_threads.release()
+                future.set_result(result)
+
+        threading.Thread(target=work, name="bigquery", daemon=True).start()
+        return future
+
+    def _count_failure(self) -> None:
         self._failures += 1
         if self._failures >= _BREAKER_FAILURES:
             self._blocked_until = self._clock() + _BREAKER_PAUSE_S
-        raise DatabaseDown("BigQuery is not available right now, also after several attempts.")
 
     def _sort(self, error: Exception) -> QueryProblem | None:
         """Turn an error into one of ours. None means temporary."""
@@ -215,21 +257,34 @@ class Warehouse:
         private = sorted(_PRIVATE_COLUMNS.intersection(column.lower() for column in columns))
         if private:  # the guard already prevents this; a harmless alias such as `email` is refused as well
             raise sql_guard.ForbiddenQuery(f"Private columns are not available: {', '.join(private)}.")
-        rows = frame.head(SHOWN_ROWS).itertuples(index=False, name=None)
+        rows, chars = [], len(json.dumps(columns, ensure_ascii=False))
+        for values in frame.head(_MODEL_ROWS).itertuples(index=False, name=None):
+            row = [self._plain(value) for value in values]
+            chars += len(json.dumps(row, ensure_ascii=False))
+            if chars > _MAX_CHARS:
+                break
+            rows.append(row)
+        if not rows and len(frame):
+            raise FixableQuery(
+                "One row of the result is too large. Select fewer columns, or return rows instead of long lists "
+                "or texts."
+            )
         return QueryResult(
             columns=columns,
-            rows=[[self._plain(value) for value in row] for row in rows],
+            rows=rows,
             total_rows=len(frame),
-            truncated=len(frame) >= sql_guard.MAX_ROWS,
+            truncated=len(rows) < len(frame) or len(frame) >= sql_guard.MAX_ROWS,
             bytes_scanned=size,  # the dry-run estimate: the runner does not expose the finished job
         )
 
     def _plain(self, value: Any) -> Any:
-        """A JSON-safe copy of one value, with every text masked."""
+        """A JSON-safe copy of one value, with every text masked. Long texts and lists are cut, and say so."""
         if isinstance(value, np.ndarray):
             value = list(pd.Series(value))  # not tolist(), which turns timestamps into numbers
         if isinstance(value, (list, tuple)):
-            return [self._plain(item) for item in value]
+            items = [self._plain(item) for item in value[:_CELL_ITEMS]]
+            left_out = len(value) - len(items)
+            return [*items, f"[{left_out:,} more items left out]"] if left_out else items
         if isinstance(value, dict):
             return {str(key): self._plain(item) for key, item in value.items()}
         if isinstance(value, bytes):
@@ -244,4 +299,8 @@ class Warehouse:
             return round(float(value), 6) if math.isfinite(value) else None
         if isinstance(value, (dt.date, dt.time)):  # datetime and Timestamp are dates too
             return value.isoformat()
-        return self._masked(str(value), "[hidden]")
+        text = str(value)
+        masked = self._masked(text[:_MASKED_CHARS], "[hidden]")  # before the cut, which could split a private value
+        if len(masked) <= _CELL_CHARS and len(text) <= _MASKED_CHARS:
+            return masked
+        return f"{masked[:_CELL_CHARS]}[rest of the text left out]"

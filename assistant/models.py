@@ -94,9 +94,9 @@ class Reply(BaseModel):
 
 class QueryResult(BaseModel):
     columns: list[str]
-    rows: list[list[Any]] = Field(max_length=20)
-    total_rows: int
-    truncated: bool = False  # the query hit the row limit, so total_rows is only a minimum
+    rows: list[list[Any]] = Field(max_length=100)  # what the model receives; users are shown at most 20
+    total_rows: int  # rows the query returned: exact, or only a minimum if it is 1,000, the row limit
+    truncated: bool = False  # `rows` is not everything: some were left out, or the row limit was hit
     bytes_scanned: int
 
     @model_validator(mode="after")

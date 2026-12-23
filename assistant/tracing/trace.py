@@ -81,6 +81,16 @@ class TurnRecorder:
         self._usage = {"input_tokens": 0, "output_tokens": 0, "bytes_scanned": 0}
         self._record: TurnRecord | None = None
 
+    def set_message(self, text: str) -> None:
+        """Replace the message, once the masked text is known."""
+        self._message = text
+
+    @property
+    def cost_usd(self) -> float | None:
+        """The cost of all steps so far. None if the price of one of them is unknown."""
+        costs = [step.detail["cost_usd"] for step in self._steps if "cost_usd" in step.detail]
+        return None if None in costs else sum(costs)
+
     @contextmanager
     def step(self, kind: str, name: str, **detail: Any) -> Iterator[Step]:
         step = Step.model_construct(kind=kind, name=name, detail=detail, duration_ms=0, error=None)

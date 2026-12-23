@@ -1,3 +1,8 @@
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
 import pytest
 
 from assistant.safety.masking import BRANDS_PATH, Masker, mask_patterns
@@ -34,6 +39,10 @@ MASKED = [
     ("Who has 555 123 4567?", "Who has [PHONE_1]?"),
     ("Who has 064/123-4567?", "Who has [PHONE_1]?"),
     ("Who has phone number 5551234567?", "Who has phone number [PHONE_1]?"),
+    ("my number is 5551234567", "my number is [PHONE_1]"),
+    ("call me on 555-1234", "call me on [PHONE_1]"),
+    ("the customer's number is 555 123 4567", "the customer's number is [PHONE_1]"),
+    ("text her at 0641234567 please", "text her at [PHONE_1] please"),
     # addresses
     ("Who lives at 12 Main Street?", "Who lives at [ADDRESS_1]?"),
     ("Who lives at 12 main street, Austin, TX 78701?", "Who lives at [ADDRESS_1]?"),
@@ -56,6 +65,9 @@ UNCHANGED = [
     "It grew by +1 234 567 or +12.50 13.70 14.80",
     "customer 84213",
     "order 1000245",
+    "customer number 84213",
+    "order number is 1000245",
+    "the order's number is 1000245",
     "2022 2023 2024 2025",
     "customers 84213, 1000245, 99812 and 5551234567",
     "+12.5% against 13.75%",
@@ -98,6 +110,78 @@ def test_no_false_alarms(text):
     assert masker.mask(text) == text
     assert masker.find_private(text) == []
     assert mask_patterns(text) == text
+
+
+def _sample() -> list[tuple[str, str]]:
+    lines = Path(__file__).with_name("masking_sample.txt").read_text(encoding="utf-8").splitlines()
+    return [tuple(line.split(" | ", 1)) for line in lines if line and not line.startswith("#")]
+
+
+@pytest.mark.parametrize("kind, labelled", _sample())
+def test_names_in_the_labelled_sample(kind, labelled):
+    masked = Masker().mask(re.sub(r"[{}]", "", labelled))
+    assert re.sub(r"\[NAME_\d+\]", "[NAME]", masked) == re.sub(r"\{.*?\}", "[NAME]", labelled)
+
+
+# Fragments that lead a pattern to try many ways to match
+HOSTILE = ["+" + "1" * 30 + "x ", "+1", "+1 (1", "(555) ", "1", "1.", "1.1111", "44.7866, ", "44.7866" + " " * 50, "1° "]
+HOSTILE += ["a.", "a@", "a@a.", "a@a.a1.", "a at ", "a at a dot ", "a (at) b (dot) ", "Ab ", "ab ", "12 A ", "12 a ", " ", "\n"]
+HOSTILE += ["12 Main Street, Aa Aa ", "Rue de la A ", "aß", "my number is 1 1 1 ", "Calvin ", "New ", "mr ", "who is ", "van "]
+HOSTILE += ["jane doe ", "Kate ", "'", "a-", "[NAME_"]
+
+
+@pytest.mark.parametrize("fragment", HOSTILE)
+def test_no_text_is_slow(fragment):
+    masker = Masker()
+    masker.mask("customer Jane Doe, customer Kate")  # also loads the lists
+    text = fragment * (20_000 // len(fragment)) + "!"
+    for run, limit in (
+        (lambda: masker.mask(text[-2_000:]), 0.5),
+        (lambda: masker.find_private(text), 2),
+        (lambda: mask_patterns(text), 2),
+    ):
+        start = time.perf_counter()
+        run()
+        assert time.perf_counter() - start < limit  # generous: about 5 times the slowest measured
+
+
+def test_name_from_a_query_result_is_no_longer_private():
+    masker = Masker([])
+    assert masker.mask("orders for Kate and customer Jane Doe") == "orders for [NAME_1] and customer [NAME_2]"
+    assert masker.find_private("The Kate jean sold 30") == ["name"]
+    masker.note_public("Katerina")  # whole words only
+    masker.note_public("Jane")
+    assert masker.find_private("The Kate jean sold 30") == ["name"]
+    masker.note_public("KATE Bootcut Jean")
+    assert masker.find_private("The Kate jean sold 30") == []
+    assert masker.find_private("Kate bought it, and Jane Doe too") == ["name"]
+    assert masker.mask("What did Kate buy?") == "What did [NAME_1] buy?"
+
+
+def test_only_names_become_public():
+    masker = Masker()
+    masker.mask("my number is 5551234567")
+    masker.note_public("5551234567")
+    assert masker.find_private("call 5551234567") == ["phone"]
+
+
+def test_noting_a_whole_result_is_cheap():
+    masker = Masker()
+    masker.mask("orders for customer Jane Doe")
+    start = time.perf_counter()
+    for _ in range(100 * 5):
+        masker.note_public("Calvin Klein Women's Classic Bootcut Jean, Dark Wash, 32")
+    assert time.perf_counter() - start < 0.5
+
+
+def test_maskers_in_several_threads():
+    from assistant.safety import names, phrases
+
+    for cached in (phrases.default_brands, names._places, names._list):
+        cached.cache_clear()
+    with ThreadPoolExecutor(8) as pool:
+        masked = list(pool.map(lambda _: Masker().mask("orders of jane doe for Diesel in New York"), range(32)))
+    assert set(masked) == {"orders of [NAME_1] for Diesel in New York"}
 
 
 def test_same_value_keeps_its_placeholder_across_messages():
@@ -157,7 +241,8 @@ def test_long_message():
 
 
 def test_brand_file():
-    brands = BRANDS_PATH.read_text(encoding="utf-8").splitlines()
+    comment, *brands = BRANDS_PATH.read_text(encoding="utf-8").splitlines()
+    assert comment.startswith("#")
     assert len(brands) == len(set(brands)) > 2000
     assert {"Calvin Klein", "Diesel", "Levi's", "Joe's Jeans"} <= set(brands)
 
@@ -167,3 +252,13 @@ def test_season_in_a_title_is_not_a_name():
     text = "Rename report Spring Forecast to Summer Plan"
     assert masker.mask(text) == text
     assert masker.find_private("Sales rose in spring") == []
+
+
+def test_surname_with_a_particle():
+    assert Masker().mask("Is Julie De-Long still active?") == "Is [NAME_1] still active?"
+    assert Masker().mask("total spend for marc de-long") == "total spend for [NAME_1]"
+
+
+def test_places_match_without_accents():
+    for text in ("orders in Leon", "orders in León", "sales in Sao Paulo"):
+        assert Masker().mask(text) == text

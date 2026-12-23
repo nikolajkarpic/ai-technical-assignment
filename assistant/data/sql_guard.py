@@ -163,8 +163,9 @@ def _check(tree: exp.Expression) -> None:
         elif isinstance(node, exp.In) and node.args.get("field"):
             raise InvalidSql("After IN, use a list, a subquery or UNNEST.")
         # BigQuery and sqlglot escape names differently, and a dot in backticks makes a path.
-        elif isinstance(node, exp.Identifier) and not re.fullmatch(r"[\w -]+", node.name):
-            raise InvalidSql("Use only letters, digits and underscores in names and aliases.")
+        # The other characters are the ones that BigQuery accepts in column names.
+        elif isinstance(node, exp.Identifier) and not re.fullmatch(r"[\w %&+#:=<>|'/-]+", node.name):
+            raise InvalidSql("Use only letters, digits, spaces, underscores and % & + - / in names and aliases.")
     _check_functions(_generate(tree))
 
 
@@ -249,12 +250,16 @@ def _add_tables(tree: exp.Query, scope: Scope, dataset: str) -> None:
         order_items = order_items.where(
             exp.column("product_id").isin(query=exp.select("id").from_("products"))
         )
+    # All brands: also the customers who never ordered.
+    users = exp.select(*_USER_COLUMNS).from_(source("users"))
+    if not scope.all_brands:
+        users = users.where(bought("id", "user_id"))
     orders = exp.select(exp.Star(except_=[exp.to_identifier("num_of_item")]))
     queries = {
         "products": products,
         "order_items": order_items,
         "orders": orders.from_(source("orders")).where(bought("order_id", "order_id")),
-        "users": exp.select(*_USER_COLUMNS).from_(source("users")).where(bought("id", "user_id")),
+        "users": users,
     }
     if not scope.all_brands:
         # BigQuery may run the query's own filter before ours. `WHERE 1 / IF(<other brand>, 0, 1) = 1` or a

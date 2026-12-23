@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import sqlite3
+import threading
 import time
 
 import pandas as pd
@@ -13,6 +14,7 @@ from pydantic_ai.models.function import FunctionModel
 from assistant import service as module
 from assistant.agent import NOT_SHOWN_TEXT, Outcome
 from assistant.data import warehouse as warehouse_module
+from assistant.llm.models import NoModelAvailable
 from assistant.models import FailureReason, Reply, TurnResult
 from assistant.safety.masking import Masker
 from assistant.service import NOT_PROCESSED, Assistant, _End
@@ -36,6 +38,20 @@ def frame():
 @pytest.fixture(autouse=True)
 def no_waits(monkeypatch):
     monkeypatch.setattr(warehouse_module, "_RETRY_WAITS", (0, 0))
+
+
+@pytest.fixture(autouse=True)
+def keys(monkeypatch):
+    """What the check of the API keys finds. The real one is tested in test_llm.py."""
+    found = []
+
+    async def check(settings):
+        if found and isinstance(found[0], Exception):
+            raise found[0]
+        return found
+
+    monkeypatch.setattr(module, "check_keys", check)
+    return found
 
 
 def open_gate():
@@ -353,12 +369,34 @@ async def test_stop_while_the_model_works(make):
 
 
 async def test_stop_during_masking(make, monkeypatch):
-    monkeypatch.setattr(Assistant, "_load_masking", staticmethod(lambda: asyncio.sleep(5)))
+    """The thread goes on, so the next message of the session has to wait for it."""
     assistant = make(HELLO)
     session = assistant.start("ceo")
+    real, order = session._masker.mask, []
+
+    def slow(text):
+        order.append("start")
+        time.sleep(0.3)
+        masked = real(text)
+        order.append("end")
+        return masked
+
+    monkeypatch.setattr(session._masker, "mask", slow)
     _, result = await stop_after(assistant, session, 0.05, PRIVATE)
     assert result.status == "stopped" and stored(assistant, session) == []
     assert traces(assistant)[0].message == NOT_PROCESSED
+    assert (await assistant.send(session, "Hi")).status == "ok"
+    assert order == ["start", "end"] * 2
+    assert not any(secret in everything_on_disk(assistant) for secret in SECRETS)
+
+
+async def test_masking_does_not_block_the_event_loop(make, monkeypatch):
+    assistant = make(HELLO)
+    session = assistant.start("ceo")
+    threads = []
+    monkeypatch.setattr(session._masker, "mask", lambda text: threads.append(threading.current_thread()) or text)
+    await assistant.send(session, "Hi")
+    assert len(threads) == 1 and threads[0] is not threading.main_thread()
 
 
 async def test_stop_during_the_check(make, monkeypatch):
@@ -498,7 +536,7 @@ async def test_no_database_login(settings, monkeypatch):
     monkeypatch.setattr(assistant, "_connect", no_login)
     result = await assistant.send(assistant.start("ceo"), "Revenue?")
     assert result.message.startswith("The sales data cannot be reached")
-    problems = await assistant.check_setup()
+    problems = (await assistant.check_setup()).problems
     assert len(problems) == 1 and "gcloud auth application-default login" in problems[0]
     assert "someone" not in problems[0]
 
@@ -516,8 +554,9 @@ async def test_unexpected_error(make, monkeypatch, caplog):
     assert "RuntimeError" in caplog.text and "Smith" not in caplog.text + everything_on_disk(assistant)
 
 
-async def test_storage_failures_do_not_lose_the_answer(make, monkeypatch, caplog):
-    assistant = make(REPORT, REPORT)  # asked once more, because no query has run
+async def test_storage_failures_do_not_lose_the_answer(make, fake_runner, monkeypatch, caplog):
+    fake_runner.results = [frame()]
+    assistant = make(QUERY, REPORT)
     session = assistant.start("ceo")
     monkeypatch.setattr(assistant._store, "save_report", broken)
     monkeypatch.setattr(assistant._store, "add_message", broken)
@@ -549,7 +588,7 @@ async def test_broken_progress(make):
 
 async def test_setup_is_ready(make):
     assistant = make()
-    assert await assistant.check_setup() == []
+    assert await assistant.check_setup() == module.Setup([], [])
     assert [scope.user_id for scope in assistant.executives()] == ["ceo", "calvin_klein_manager", "diesel_manager"]
 
 
@@ -559,16 +598,39 @@ async def test_setup_problems(settings, tmp_path, monkeypatch):
     )
     assistant = Assistant(bare)
     monkeypatch.setattr(Masker, "mask", broken)
-    problems = await assistant.check_setup()
-    for part in ("GEMINI_API_KEY", "GOOGLE_CLOUD_PROJECT", "requirements.txt", "executives.toml"):
+    problems = (await assistant.check_setup()).problems
+    for part in ("GEMINI_API_KEY", "GOOGLE_CLOUD_PROJECT", "word lists", "executives.toml"):
         assert sum(part in problem for problem in problems) == 1
     assert len(problems) == 4
 
 
 async def test_setup_database_problem(make, fake_runner):
     fake_runner.dry_runs = [api.Unauthorized("test-key")]
-    [problem] = await make().check_setup()
+    [problem] = (await make().check_setup()).problems
     assert "login is missing" in problem and "gcloud auth" in problem and "test-key" not in problem
+
+
+@pytest.mark.parametrize("error", [api.Forbidden("no"), api.NotFound("no"), api.BadRequest("unknown project")])
+async def test_setup_wrong_project(make, fake_runner, error):
+    fake_runner.dry_runs = [error]
+    setup = await make().check_setup()
+    assert len(setup.problems) == 1 and "GOOGLE_CLOUD_PROJECT" in setup.problems[0] and setup.warnings == []
+
+
+@pytest.mark.parametrize("error", [api.ServiceUnavailable("down"), ConnectionError("down")])
+async def test_setup_goes_on_while_bigquery_is_down(make, fake_runner, error):
+    fake_runner.dry_runs = [error] * 3
+    assistant = make(HELLO)
+    setup = await assistant.check_setup()
+    assert setup.problems == [] and len(setup.warnings) == 1 and "BigQuery is not available" in setup.warnings[0]
+    assert (await assistant.send(assistant.start("ceo"), "Hi")).status == "ok"
+
+
+async def test_setup_wrong_keys(make, keys):
+    keys.append("The API key in ANTHROPIC_API_KEY was not accepted.")
+    assert await make().check_setup() == module.Setup([], keys)
+    keys[:] = [NoModelAvailable("first", "second")]
+    assert await make().check_setup() == module.Setup(["first", "second"], [])
 
 
 async def test_no_key(settings, fake_runner):

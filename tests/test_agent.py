@@ -12,7 +12,15 @@ from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RequestUsage
 
 from assistant import agent as module
-from assistant.agent import DEFAULT_PURPOSE, MISSING_TEXT, NOT_SHOWN_TEXT, TOO_LONG_TEXT, Deps, run_analyst
+from assistant.agent import (
+    DEFAULT_PURPOSE,
+    MISSING_TEXT,
+    NO_FIGURES_TEXT,
+    NOT_SHOWN_TEXT,
+    TOO_LONG_TEXT,
+    Deps,
+    run_analyst,
+)
 from assistant.config import ROOT
 from assistant.data import warehouse as warehouse_module
 from assistant.data.sql_guard import MAX_ROWS
@@ -34,6 +42,17 @@ REPORT = {"kind": "report", "title": "Returns", "text": "Returns rose by 5%."}
 EMAIL = "jane.doe@example.com"
 
 
+class PublicMasker(Masker):
+    """Records what the agent reports as public."""
+
+    def __init__(self, brands):
+        super().__init__(brands)
+        self.public = []
+
+    def note_public(self, text):
+        self.public.append(text)
+
+
 def frame(value=1234.0):
     return pd.DataFrame({"revenue": [value]})
 
@@ -47,7 +66,7 @@ def no_waits(monkeypatch):
 def make_deps(fake_runner, settings):
     def make(scope, **changes):
         used = settings.model_copy(update=changes)
-        masker, store = Masker(["Diesel", "Calvin Klein"]), Store(used.database_path)
+        masker, store = PublicMasker(["Diesel", "Calvin Klein"]), Store(used.database_path)
         return Deps(
             scope=scope,
             chat_id=store.create_chat(scope).chat_id,
@@ -161,6 +180,33 @@ async def test_failed_query_is_corrected(deps, fake_runner):
     assert [step.error is not None for step in query_steps(deps)] == [True, True, False]
 
 
+async def test_a_failure_after_a_good_query_makes_the_report_incomplete(deps, fake_runner):
+    fake_runner.dry_runs = [1000, *[api.ServiceUnavailable("down")] * 3]
+    fake_runner.results = [frame()]
+    outcome = await ask(deps, QUERY, QUERY, REPORT)
+    assert (outcome.failure, outcome.reply.missing) == (FailureReason.database_down, MISSING_TEXT)
+
+
+async def test_a_query_given_up_after_a_good_one(deps, fake_runner):
+    fake_runner.results = [frame()]
+    outcome = await ask(deps, QUERY, BROKEN, BROKEN, BROKEN, REPORT)
+    assert (outcome.failure, outcome.reply.missing) == (FailureReason.bad_sql, MISSING_TEXT)
+
+
+async def test_a_limit_after_a_good_query(make_deps, diesel, fake_runner):
+    fake_runner.results = [frame()]
+    outcome = await ask(make_deps(diesel, max_queries=1), QUERY, QUERY, REPORT)
+    assert (outcome.failure, outcome.reply.missing) == (FailureReason.limit_reached, MISSING_TEXT)
+
+
+@pytest.mark.parametrize("last", [frame(), frame(None)])
+async def test_a_replaced_query_leaves_a_complete_report(deps, fake_runner, last):
+    fake_runner.dry_runs = [1000, *[api.ServiceUnavailable("down")] * 3]
+    fake_runner.results = [frame(), last]
+    outcome = await ask(deps, QUERY, QUERY, QUERY, REPORT)
+    assert (outcome.failure, outcome.reply.missing) == (None, None)
+
+
 async def test_two_corrections_at_most(deps, fake_runner):
     seen = []
     outcome = await ask(deps, BROKEN, BROKEN, BROKEN, SORRY, seen=seen)
@@ -241,11 +287,28 @@ async def test_wrong_arguments_do_not_end_the_turn(deps, fake_runner):
     assert outcome.reply.text == ANSWER["text"]
 
 
-async def test_truncated_result(deps, fake_runner):
+async def test_a_tool_that_does_not_exist(deps):
     seen = []
-    fake_runner.results = [pd.DataFrame({"id": range(MAX_ROWS)})]
+    unknown = ("open_report", {"report_id": 1})
+    text = "I cannot open saved reports yet."
+    outcome = await ask(deps, unknown, unknown, unknown, {"kind": "answer", "text": text}, seen=seen)
+    assert (len(seen), outcome.reply.text) == (4, text)
+
+
+@pytest.mark.parametrize(("count", "truncated"), [(36, False), (101, True), (MAX_ROWS, True)])
+async def test_rows_for_the_model(deps, fake_runner, count, truncated):
+    seen = []
+    fake_runner.results = [pd.DataFrame({"id": range(5000, 5000 + count)})]
     await ask(deps, QUERY, ANSWER, seen=seen)
-    assert "truncated\nTrue" in seen[1]
+    assert f"truncated\n{truncated}" in seen[1]
+    assert "5035" in seen[1] and "5100" not in seen[1]
+
+
+async def test_texts_in_a_result_are_public(deps, fake_runner):
+    values = {"brand": ["Diesel"], "n": [1], "top": [[{"city": "Austin", "tags": ["a", None]}]]}
+    fake_runner.results = [pd.DataFrame(values)]
+    await ask(deps, QUERY, ANSWER)
+    assert deps.masker.public == ["Diesel", "Austin", "a"]
 
 
 # Saving
@@ -266,6 +329,14 @@ async def test_save_report_refuses_private_data(deps):
     outcome = await ask(deps, call, {"kind": "answer", "text": "Not saved."}, seen=seen)
     assert "private data (email)" in seen[1]
     assert outcome.saved == [] and deps.store.list_reports(deps.scope.user_id) == []
+
+
+async def test_save_report_refuses_invented_figures(deps, fake_runner):
+    seen = []
+    call = ("save_report", {"title": "T", "text": "Revenue was $4.3 million."})
+    fake_runner.results = [frame()]
+    outcome = await ask(deps, call, QUERY, call, SORRY, seen=seen)
+    assert "no query has worked" in seen[1] and len(outcome.saved) == 1
 
 
 async def test_save_report_failures(deps, monkeypatch):
@@ -358,19 +429,67 @@ async def test_figures_need_a_query(make_deps, diesel, fake_runner, reply):
     seen = []
     fake_runner.results = [frame()]
     first = await ask(make_deps(diesel), reply, QUERY, reply, seen=seen)
-    assert "No query has run in this conversation" in seen[1]
+    assert "No query has worked in this conversation" in seen[1]
     seen.clear()  # a later turn may use the earlier result
     await ask(make_deps(diesel), reply, history=first.messages, seen=seen)
     assert len(seen) == 1
 
 
-async def test_figures_are_only_questioned_once(deps):
-    assert (await ask(deps, ANSWER, ANSWER)).reply.text == ANSWER["text"]
+@pytest.mark.parametrize("reply", [REPORT, {**REPORT, "text": "No figures."}, ANSWER])
+async def test_figures_without_data_are_never_shown(deps, reply):
+    outcome = await ask(deps, reply, reply, reply)
+    assert (outcome.reply.kind, outcome.reply.text) == ("declined", NO_FIGURES_TEXT)
+    assert outcome.failure == FailureReason.internal_error and outcome.saved == []
+    assert reply["text"] not in dumped(outcome)
 
 
-async def test_plain_numbers_need_no_query(deps):
-    text = "I can compare the last 30 days or 12 months, up to 23 December 2026."
-    assert (await ask(deps, {"kind": "answer", "text": text})).reply.text == text
+async def test_a_failed_query_is_no_data(make_deps, diesel, fake_runner):
+    fake_runner.dry_runs = [api.ServiceUnavailable("down")] * 3
+    first = await ask(make_deps(diesel), QUERY, ANSWER, SORRY)
+    assert (first.reply.text, first.failure) == ("Sorry.", FailureReason.database_down)
+    later = await ask(make_deps(diesel), ANSWER, SORRY, history=first.messages)
+    assert later.reply.text == "Sorry."
+
+
+async def test_a_rejected_reply_does_not_make_its_figures_known(deps):
+    invalid = {"kind": "report", "text": "Revenue was $987."}  # no title: the error text can quote the reply
+    outcome = await ask(deps, invalid, {"kind": "answer", "text": "Revenue was $987."}, SORRY)
+    assert outcome.reply.text == "Sorry."
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["4.3 million dollars", "4.3M", "$20", "€ 20", "USD 20", "5%", "5 percent", "12k", "2 billion", "20 dollars",
+     "1,234 orders", "312 customers", "98765", "2.7 items", "**4.3** million", "1,950 orders"],
+)  # fmt: skip
+@pytest.mark.parametrize("kind", ["answer", "declined", "question"])
+async def test_what_counts_as_a_figure(deps, text, kind):
+    assert (await ask(deps, {"kind": kind, "text": f"It was {text}."}, SORRY)).reply.text == "Sorry."
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["I can compare the last 30 days or 12 months, up to 23 December 2026.", "The top 10 products of 2024 in Q3.",
+     "I show 20 rows and use up to 6 queries of 500 MB, with 1,000 rows at most.", "The last 365 days, a 90-day period.",
+     "From 2025-12-01 to 2026-01-31, 09:30 UTC.", "You asked about 5,000 dollars and customer 48213, so 5000."],
+)  # fmt: skip
+async def test_harmless_numbers_need_no_query(deps, text):
+    question = "Did customer 48213 spend more than $5,000?"
+    assert (await ask(deps, {"kind": "answer", "text": text}, question=question)).reply.text == text
+
+
+async def test_choices_may_have_limits(deps):
+    reply = {"kind": "question", "text": "What is a big order?", "choices": ["Over $100", "Over $500"]}
+    assert (await ask(deps, reply)).reply.choices == reply["choices"]
+
+
+async def test_the_number_of_a_saved_report_is_known(deps, monkeypatch):
+    save = deps.store.save_report
+    changed = {"report_id": 512}
+    monkeypatch.setattr(deps.store, "save_report", lambda *a, **k: save(*a, **k).model_copy(update=changed))
+    call = ("save_report", {"title": "T", "text": "Text"})
+    outcome = await ask(deps, call, {"kind": "answer", "text": "Saved as report 512."})
+    assert outcome.reply.text == "Saved as report 512."
 
 
 # Time limit, cancellation, model errors
@@ -411,6 +530,13 @@ async def test_failed_partial_answer(make_deps, diesel, fake_runner, last):
     assert time.monotonic() - started < 2
     assert (outcome.reply.text, outcome.failure) == (TOO_LONG_TEXT, FailureReason.limit_reached)
     assert outcome.reply.missing and EMAIL not in dumped(outcome)
+
+
+async def test_closing_answer_shows_no_figures_without_data(make_deps, diesel):
+    outcome = await ask(limited(make_deps, diesel), 0.6, ANSWER, ANSWER, ANSWER)
+    assert (outcome.reply.text, outcome.failure) == (TOO_LONG_TEXT, FailureReason.limit_reached)
+    outcome = await ask(limited(make_deps, diesel), 0.6, REPORT, SORRY)
+    assert (outcome.reply.text, outcome.reply.missing) == ("Sorry.", MISSING_TEXT)
 
 
 async def test_deadline_already_passed(make_deps, diesel):

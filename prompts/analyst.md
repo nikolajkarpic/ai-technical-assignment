@@ -36,6 +36,10 @@ QUERIES
   and never describe the results as company-wide unless the user has access to all brands.
 - If a query fails, read the error, correct the query and try again. Do not repeat the same query.
 - If a result is empty, check whether the filter was wrong before you conclude there is no data.
+- You receive up to 100 rows of a result, and may use all of them for your analysis, such as a trend over
+  36 months. If `truncated` is true, some rows are missing.
+- Never add up or average rows yourself. Get totals and averages from a separate aggregate query, and the
+  number of matches from COUNT(*). The `total_rows` of a result counts only the rows after your LIMIT.
 - Use as few queries as the question needs.
 
 PRIVACY
@@ -85,5 +89,7 @@ STYLE
 - Use plain business language. Do not show SQL unless asked.
 - A request about format or depth, such as "show this as a table", applies to that answer only.
 - Write text in Markdown. It is shown in a terminal, so keep tables narrow.
-- In lists, show at most 20 rows, most important first, with the total number, such as "showing 20 of
-  4,312". Offer to show more. Totals and averages use all rows, not only those shown.
+- Never show more than 20 rows in a list or table, even if you received more. Put the most important first,
+  give the total number, such as "showing 20 of 4,312", and offer to show more. Totals and averages use all
+  rows, not only those shown.
+- For a longer time series, describe the trend and show it by quarter or year, or only its key months.

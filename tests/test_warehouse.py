@@ -2,6 +2,8 @@ import asyncio
 import datetime as dt
 import json
 import logging
+import subprocess
+import sys
 import threading
 import time
 from decimal import Decimal
@@ -16,6 +18,7 @@ from google.auth import exceptions as auth
 from google.auth.credentials import AnonymousCredentials
 from google.cloud import bigquery
 
+from assistant.config import ROOT
 from assistant.data import warehouse as module
 from assistant.data.sql_guard import MAX_ROWS, ForbiddenQuery
 from assistant.data.warehouse import DatabaseDown, FixableQuery, QueryTimeout, TooMuchData, Warehouse
@@ -345,11 +348,91 @@ async def test_typed_columns(warehouse, fake_runner, diesel):
     assert (await warehouse.run(SQL, diesel, 5)).rows == [[1, "2026-01-02T00:00:00"], [None, None]]
 
 
-@pytest.mark.parametrize(("count", "shown", "truncated"), [(0, 0, False), (50, 20, False), (MAX_ROWS, 20, True)])
+@pytest.mark.parametrize(("count", "shown", "truncated"), [(0, 0, False), (100, 100, False), (101, 100, True), (MAX_ROWS, 100, True)])
 async def test_rows(warehouse, fake_runner, diesel, count, shown, truncated):
     fake_runner.results = [pd.DataFrame({"n": range(count)})]
     result = await warehouse.run(SQL, diesel, 5)
     assert (len(result.rows), result.total_rows, result.truncated) == (shown, count, truncated)
+
+
+async def test_long_texts_and_lists_are_cut(warehouse, fake_runner, diesel):
+    text = "x" * 990 + " " + SECRET + "y" * 500  # the cut must not leave half of a private value
+    nested = [{"ids": list(range(300_000))}] * 60
+    fake_runner.results = [pd.DataFrame({"t": [text], "l": [np.arange(51)], "n": [nested], "huge": ["z" * 5_000_000]})]
+    [[t, items, n, huge]] = (await warehouse.run(SQL, diesel, 5)).rows
+    assert t.endswith("[rest of the text left out]") and "jane" not in t and len(t) < 1050
+    assert items == [*range(50), "[1 more items left out]"]
+    assert n[0]["ids"][-1] == "[299,950 more items left out]" and len(n) == 51
+    assert len(huge) < 1050
+
+
+async def test_total_size(warehouse, fake_runner, diesel):
+    fake_runner.results = [pd.DataFrame({"t": ["x" * 990] * 60})]
+    result = await warehouse.run(SQL, diesel, 5)
+    assert (len(result.rows), result.total_rows, result.truncated) == (30, 60, True)
+    fake_runner.results = [pd.DataFrame({f"c{i}": ["x" * 990] for i in range(40)})]
+    assert "One row of the result is too large" in str(await problem(warehouse, diesel, FixableQuery))
+
+
+@pytest.fixture
+def hanging(fake_runner):
+    """Every query hangs until the end of the test."""
+    release = threading.Event()
+    fake_runner.execute_query = lambda sql: release.wait(20)
+    yield
+    release.set()
+
+
+async def test_hanging_calls_open_the_breaker(warehouse, fake_runner, diesel, hanging, monkeypatch):
+    for _ in range(3):  # little time was left in the turn: says nothing about BigQuery
+        await problem(warehouse, diesel, QueryTimeout, timeout_s=0.02)
+    task = asyncio.create_task(warehouse.run(SQL, diesel, 5))
+    await asyncio.sleep(0.05)
+    task.cancel()  # the user's stop
+    await asyncio.gather(task, return_exceptions=True)
+    assert warehouse._failures == 0
+    monkeypatch.setattr(module, "_HANG_S", 0.02)
+    for _ in range(3):
+        await problem(warehouse, diesel, QueryTimeout, timeout_s=0.02)
+    fake_runner.dry_run_sql.clear()
+    await problem(warehouse, diesel, DatabaseDown)
+    assert fake_runner.dry_run_sql == []
+
+
+async def test_all_threads_busy_fails_quickly(warehouse, fake_runner, diesel, hanging):
+    for _ in range(module._THREADS):
+        await problem(warehouse, diesel, QueryTimeout, timeout_s=0.02)
+    started = time.monotonic()
+    await problem(warehouse, diesel, DatabaseDown, timeout_s=10)
+    assert time.monotonic() - started < 1
+    assert warehouse._failures == 0
+    assert await asyncio.wait_for(asyncio.to_thread(lambda: "free"), 1) == "free"  # the shared pool is not touched
+
+
+async def test_threads_are_given_back(warehouse, fake_runner, diesel):
+    for _ in range(module._THREADS + 1):
+        await warehouse.run(SQL, diesel, 5)
+        fake_runner.results = [BAD_COLUMN]
+        await problem(warehouse, diesel, FixableQuery)
+
+
+def test_a_hanging_call_does_not_keep_the_process_alive():
+    code = """if True:
+        import asyncio, time
+        from assistant.config import Settings
+        from assistant.data.warehouse import QueryTimeout, Warehouse
+        from assistant.models import Scope
+        from tests.conftest import FakeRunner
+        runner = FakeRunner()
+        runner.execute_query = lambda sql: time.sleep(60)
+        warehouse = Warehouse(runner, Settings(_env_file=None), str)
+        try:
+            asyncio.run(warehouse.run("SELECT 1", Scope(user_id="x", name="x", all_brands=True), 0.1))
+        except QueryTimeout:
+            print("timeout")
+    """
+    done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    assert (done.returncode, done.stdout.strip(), done.stderr) == (0, "timeout", "")
 
 
 @pytest.mark.parametrize("column", ["email", "Last_Name", "user_geom", "distribution_center_geom"])

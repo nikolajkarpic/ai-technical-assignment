@@ -28,7 +28,8 @@ user may see. Customer names and contact details are not available.
 - `retail_price` FLOAT64: list price. For sales use `sale_price`.
 - `distribution_center_id` INT64: warehouse number, with no table to join to
 
-`users`: one row per customer who has ordered the user's products.
+`users`: one row per customer. For a user with all brands, these are all registered customers, also those who
+never ordered. For any other user, these are only the customers who ordered that user's products.
 - `id` INT64: customer ID
 - `age` INT64
 - `gender` STRING: `F` or `M`
@@ -54,6 +55,11 @@ Always date sales by `order_items.created_at`.
 
 State the definition you used when it affects the answer.
 
+- Customers: in sales figures, averages, rankings and churn, only customers who ordered, so count them from
+  `order_items`. Count `users` only for sign-ups or registered customers.
+- Sign-ups: rows in `users` by `created_at`. Only a user with all brands can see all sign-ups. For any other
+  user, customers who signed up but never ordered these products are missing, so say that sign-up numbers and
+  the share of sign-ups that ordered are not available, and offer the number of buyers instead.
 - Revenue: sum of `order_items.sale_price`, leaving out items with status `Cancelled` or `Returned`.
 - Margin: `sale_price - products.cost`, over the same items as revenue.
 - Return rate: items with status `Returned` divided by items with status `Complete` or `Returned`. Items
@@ -61,7 +67,7 @@ State the definition you used when it affects the answer.
 - Average spend per customer: revenue divided by customers who bought (distinct `user_id` among
   the items counted in revenue), both for the same period.
 - Churned customer: has ordered before, but not in the last 12 months. Customers who never ordered
-  are not counted.
+  are not counted, neither as churned nor in the total for a churn rate, although `users` can hold them.
 
 ## Time
 
@@ -114,6 +120,6 @@ GROUP BY period
 
 ## Lists
 
-Show at most 20 rows and give the total number of matches. Order by what matters most, add an ID as
-a tie-breaker, add `COUNT(*) OVER () AS total_rows`, and use `LIMIT 20`. For "show more", keep the
+Show the user at most 20 rows and give the total number of matches. Order by what matters most, add an ID as
+a tie-breaker, add `COUNT(*) OVER () AS matches`, and use `LIMIT 20`. For "show more", keep the
 same order and add `OFFSET`. Totals and averages use all rows, not only those shown.

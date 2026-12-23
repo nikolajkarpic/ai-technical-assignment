@@ -1,3 +1,4 @@
+# Brands of thelook_ecommerce (products.brand).
 !it Jeans
 '47 Brand
 007Lingerie

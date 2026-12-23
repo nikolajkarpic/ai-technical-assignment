@@ -48,6 +48,19 @@ def test_masks_everything(tmp_path):
     assert read_records(path) == [record]
 
 
+def test_message_and_cost():
+    turn = recorder(message="raw")
+    turn.set_message(f"from {SECRET}")
+    assert turn.cost_usd == 0
+    turn.add_step("model", "a", cost_usd=0.25)
+    turn.add_step("query", "b")
+    turn.add_step("model", "c", cost_usd=0.5)
+    assert turn.cost_usd == 0.75
+    turn.add_step("model", "d", cost_usd=None)
+    assert turn.cost_usd is None  # one unknown price: the sum is unknown
+    assert turn.finish("ok").message == "from <EMAIL_1>"
+
+
 def test_credentials_removed():
     keys = ["sk-ant-api03-abcdefgh123", "AIza" + "x" * 35, "AQ." + "y" * 30]
     turn = recorder(message=" ".join(keys))

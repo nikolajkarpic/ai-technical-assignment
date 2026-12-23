@@ -62,6 +62,7 @@ _TEMPORARY = (
 _MAX_RETRY_AFTER_S = 2.0  # a provider asking for more is left for the next model
 BREAKER_FAILURES = 3
 BREAKER_SECONDS = 60.0
+_KEY_CHECK_S = 5
 
 _clock = time.monotonic  # tests replace it
 # model name: [failures in a row, skipped until]. No lock: nothing awaits between read and write.
@@ -69,7 +70,7 @@ _breakers: dict[str, list[float]] = {}
 
 
 class NoModelAvailable(Exception):
-    """None of the configured models has an API key."""
+    """None of the configured models can be used. `args` holds the reasons, in plain language."""
 
 
 class _Skipped(ModelAPIError):
@@ -179,10 +180,11 @@ class _Guarded(WrapperModel):
         if _is_config_error(error) and not isinstance(error, (ModelAuthenticationError, ModelNotFoundError)):
             return
         breaker = _breakers.setdefault(name, [0, 0.0])
-        breaker[0] += 1
+        # A hanging model has already cost a whole time limit, and one question makes several requests.
+        breaker[0] += BREAKER_FAILURES if isinstance(error, ModelRequestTimeout) else 1
         if breaker[0] >= BREAKER_FAILURES:
             breaker[1] = _clock() + BREAKER_SECONDS
-            logger.warning("Model %s failed %d times in a row, skipping it for a while", name, breaker[0])
+            logger.warning("Model %s hangs or keeps failing, skipping it for a while", name)
 
 
 def _chain(models: list[Model], timeout_s: float, retry_delay_s: float = 1.0) -> Model:
@@ -190,7 +192,15 @@ def _chain(models: list[Model], timeout_s: float, retry_delay_s: float = 1.0) ->
     return FallbackModel(*(_Guarded(model, peers, timeout_s, retry_delay_s) for model in models))
 
 
-def build_model(names: list[str], settings: Settings, request_timeout_s: float = 30) -> Model:
+def _connection(name: str, settings: Settings) -> tuple[type[Model], AnthropicProvider | GoogleProvider]:
+    key_field, _, provider = _provider(name)
+    key = getattr(settings, key_field).get_secret_value()
+    if provider == "anthropic":
+        return AnthropicModel, AnthropicProvider(api_key=key)
+    return GoogleModel, GoogleProvider(api_key=key)
+
+
+def build_model(names: list[str], settings: Settings, request_timeout_s: float) -> Model:
     usable = usable_models(names, settings)
     if not usable:
         variables = " or ".join(sorted({_provider(name)[1] for name in names}))
@@ -199,13 +209,44 @@ def build_model(names: list[str], settings: Settings, request_timeout_s: float =
     model_settings = {"timeout": float(request_timeout_s), "max_retries": 0}
     models: list[Model] = []
     for name in usable:
-        key_field, _, provider = _provider(name)
-        key = getattr(settings, key_field).get_secret_value()
-        model_class, provider_class = (
-            (AnthropicModel, AnthropicProvider) if provider == "anthropic" else (GoogleModel, GoogleProvider)
-        )
-        models.append(model_class(name, provider=provider_class(api_key=key), settings=model_settings))
+        model_class, provider = _connection(name, settings)
+        models.append(model_class(name, provider=provider, settings=model_settings))
     return _chain(models, request_timeout_s)
+
+
+async def _find_problem(name: str, settings: Settings) -> str | None:
+    """Look the model up at its provider. This generates nothing, so it uses no quota."""
+    _, provider = _connection(name, settings)
+    try:
+        async with asyncio.timeout(_KEY_CHECK_S):
+            if isinstance(provider, AnthropicProvider):
+                await provider.client.models.retrieve(name)
+            else:
+                await provider.client.aio.models.get(model=name)
+    except Exception as error:
+        code = getattr(error, "status_code", None) or getattr(error, "code", None)
+        # Never the error text: it may hold the key. Google reports a wrong key as a 400.
+        if code in (401, 403) or (code == 400 and "API_KEY_INVALID" in str(error)):
+            return f"The API key in {_provider(name)[1]} was not accepted. Correct it in the .env file."
+        if code == 404:
+            return f"The AI model {name!r} does not exist. Check MAIN_MODELS and GATE_MODELS in the .env file."
+        logger.warning("Model %s could not be looked up: %s", name, type(error).__name__)  # not a wrong key
+    return None
+
+
+async def check_keys(settings: Settings) -> list[str]:
+    """Rejected keys and unknown model names, in plain language. The models that are left are enough to work.
+
+    Raises NoModelAvailable with the same texts if the main chain or the safety check has no usable model left.
+    """
+    chains = [usable_models(names, settings) for names in (settings.main_models, settings.gate_models)]
+    names = list(dict.fromkeys(name for chain in chains for name in chain))
+    found = await asyncio.gather(*(_find_problem(name, settings) for name in names))
+    problems = {name: problem for name, problem in zip(names, found) if problem}
+    texts = list(dict.fromkeys(problems.values()))
+    if any(chain and problems.keys() >= set(chain) for chain in chains):
+        raise NoModelAvailable(*texts)
+    return texts
 
 
 def classify_error(error: BaseException) -> FailureReason | None:

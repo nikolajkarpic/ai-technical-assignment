@@ -10,17 +10,18 @@ import pytest
 from assistant import cli
 from assistant.config import load_scope
 from assistant.models import Reply, TurnResult
+from assistant.service import Setup
 from assistant.tracing.trace import TurnRecorder, write_record
 
 
 class Fake:
     def __init__(self, settings, *results):
         self.settings, self.results = settings, list(results)
-        self.sent, self.started, self.stops, self.problems = [], [], 0, []
+        self.sent, self.started, self.stops, self.setup = [], [], 0, Setup()
         self.stopped = None
 
     async def check_setup(self):
-        return self.problems
+        return self.setup
 
     def executives(self):
         return [load_scope(name, self.settings) for name in ("ceo", "calvin_klein_manager", "diesel_manager")]
@@ -117,10 +118,12 @@ def test_number_picks_the_choice_only_right_after_the_question(run, settings):
     assert fake.sent == ["who?", "By orders", "1"]
 
 
-def test_paste_that_arrives_line_by_line_is_not_sent(run, monkeypatch):
-    monkeypatch.setattr(cli, "_more_is_waiting", lambda: True)
-    _, out, fake = run("Who are our")
-    assert fake.sent == [] and "nothing was sent" in out
+def test_paste_that_arrives_line_by_line_is_one_message(run, monkeypatch, settings):
+    waiting = [True, True, False]
+    monkeypatch.setattr(cli, "_more_is_waiting", lambda: waiting.pop(0) if waiting else False)
+    _, out, fake = run("Who are our", "best customers", "in May?", "Thanks", fake=Fake(settings, ok(), ok()))
+    assert fake.sent == ["Who are our\nbest customers\nin May?", "Thanks"]
+    assert out.count("sent as one message") == 1
 
 
 def test_failed_shows_the_code_once(run, settings):
@@ -151,9 +154,17 @@ def test_unknown_user(run):
 
 def test_setup_problems(run, settings):
     fake = Fake(settings)
-    fake.problems = ["No project is set.", "No key."]
+    fake.setup = Setup(problems=["No project is set.", "No key."])
     code, out, _ = run(fake=fake)
+    assert "specs/001-cli-assistant/quickstart.md" in out and "README" not in out
     assert code == 1 and "1. No project is set." in out and "2. No key." in out and fake.started == []
+
+
+def test_the_chat_starts_with_a_warning(run, settings):
+    fake = Fake(settings, ok())
+    fake.setup = Setup(warnings=["BigQuery is down."])
+    code, out, _ = run("a", fake=fake)
+    assert code == 0 and "Please note: BigQuery is down." in out and fake.sent == ["a"]
 
 
 @pytest.mark.parametrize("error", [sqlite3.OperationalError("secret path"), OSError("secret path")])
@@ -202,7 +213,7 @@ def test_nothing_logged_to_the_screen(run, settings):
         import warnings
 
         warnings.warn("storage module missing")
-        return []
+        return Setup()
 
     fake.check_setup = check_setup
     _, out, _ = run("a", fake=fake)  # `run` also asserts that stderr is empty

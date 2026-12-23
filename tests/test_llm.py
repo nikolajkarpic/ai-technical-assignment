@@ -1,7 +1,10 @@
 import asyncio
 import logging
+from types import SimpleNamespace
 
+import anthropic
 import pytest
+from google.genai import errors as google_errors
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import (
     FallbackExceptionGroup,
@@ -95,12 +98,12 @@ def test_build_model_with_only_gemini_and_without_keys():
     assert [m.model_name for m in chain.models] == ["gemini-helium", "gemini-4-hydrogen", "gemini-3.5-flash-lite"]
     assert chain.models[0].wrapped.settings == {"timeout": 12.0, "max_retries": 0}
     with pytest.raises(llm.NoModelAvailable, match="ANTHROPIC_API_KEY or GEMINI_API_KEY in the .env"):
-        llm.build_model(settings.main_models, _settings())
+        llm.build_model(settings.main_models, _settings(), 30)
 
 
 def test_keys_are_not_in_repr():
     settings = _settings(**KEYS)
-    chain = llm.build_model(settings.main_models, settings)
+    chain = llm.build_model(settings.main_models, settings, 30)
     text = repr(chain) + "".join(repr(m.wrapped) + repr(m.wrapped.client) + repr(m.wrapped.provider) for m in chain.models)
     assert "SECRET" not in text
 
@@ -142,6 +145,18 @@ def test_timeout_moves_on():
     result = _ask(_chain(_model("a", 30.0, calls=calls), _model("b", "ok", calls=calls), timeout_s=0.05))
     assert (result.output, calls) == ("ok", ["a", "b"])
     assert ModelRequestTimeout.__name__ in result.response.failed_attempts[0].error
+
+
+def test_a_hanging_model_costs_its_time_limit_only_once(clock):
+    """One question makes several requests, and all of them must fit into the query phase."""
+    calls = []
+    chain = _chain(_model("a", 30.0, calls=calls), _model("b", "ok", calls=calls), timeout_s=0.05)
+    for _ in range(3):
+        assert _ask(chain).output == "ok"
+    assert calls == ["a", "b", "b", "b"]
+    clock[0] += llm.BREAKER_SECONDS + 1
+    _ask(chain)
+    assert calls[-2:] == ["a", "b"]
 
 
 def test_all_fail():
@@ -215,6 +230,88 @@ def test_cancellation_passes_through(first_error):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(run())
     assert calls == ["a"] and not llm._breakers
+
+
+def _claude_error(status):
+    response = SimpleNamespace(status_code=status, headers={}, request=None)
+    return anthropic.APIStatusError("ant-SECRET-2", response=response, body=None)
+
+
+def _google_error(status, reason="OTHER"):
+    return google_errors.ClientError(status, {"error": {"message": "gem-SECRET-1", "details": [{"reason": reason}]}})
+
+
+@pytest.fixture
+def providers(monkeypatch):
+    """Fake providers. `answers` maps a model name to an error, or to seconds of waiting."""
+    answers, asked = {}, []
+
+    async def look_up(name):
+        asked.append(name)
+        answer = answers.get(name, 0)
+        if isinstance(answer, Exception):
+            raise answer
+        await asyncio.sleep(answer)
+
+    class Claude:  # `_find_problem` tells the two apart by class
+        client = SimpleNamespace(models=SimpleNamespace(retrieve=look_up))
+
+    class Google:
+        client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(get=lambda *, model: look_up(model))))
+
+    monkeypatch.setattr(llm, "AnthropicProvider", Claude)
+    monkeypatch.setattr(
+        llm, "_connection", lambda name, settings: (None, Claude() if name.startswith("claude") else Google())
+    )
+    return SimpleNamespace(answers=answers, asked=asked)
+
+
+CLAUDE = ("claude-sonnet-5-6", "claude-haiku-5-5")
+GEMINI = ("gemini-helium", "gemini-4-hydrogen", "gemini-3.5-flash-lite")
+WRONG_CLAUDE = dict.fromkeys(CLAUDE, _claude_error(401))
+WRONG_GEMINI = dict.fromkeys(GEMINI, _google_error(400, "API_KEY_INVALID"))
+
+
+async def test_check_keys_all_fine(providers):
+    assert await llm.check_keys(_settings(**KEYS)) == []
+    assert sorted(providers.asked) == sorted(CLAUDE + GEMINI)  # each model once
+
+
+@pytest.mark.parametrize(
+    ("answers", "variable"), [(WRONG_CLAUDE, "ANTHROPIC_API_KEY"), (WRONG_GEMINI, "GEMINI_API_KEY")]
+)
+async def test_check_keys_one_wrong_key(providers, caplog, answers, variable):
+    providers.answers.update(answers)
+    [text] = await llm.check_keys(_settings(**KEYS))
+    assert variable in text and "SECRET" not in text + caplog.text
+
+
+async def test_check_keys_no_usable_key(providers):
+    providers.answers.update({**WRONG_CLAUDE, **WRONG_GEMINI})
+    with pytest.raises(llm.NoModelAvailable) as raised:
+        await llm.check_keys(_settings(**KEYS))
+    assert len(raised.value.args) == 2
+    with pytest.raises(llm.NoModelAvailable, match="GEMINI_API_KEY"):
+        await llm.check_keys(_settings(gemini_api_key="k"))
+
+
+async def test_check_keys_unknown_model(providers):
+    providers.answers["gemini-helium"] = _google_error(404)
+    [text] = await llm.check_keys(_settings(**KEYS))
+    assert "'gemini-helium'" in text and "MAIN_MODELS" in text
+    # Fine for the main chain, but the safety check has nothing else.
+    with pytest.raises(llm.NoModelAvailable):
+        await llm.check_keys(_settings(gemini_api_key="k", gate_models=["gemini-helium"]))
+
+
+@pytest.mark.parametrize(
+    "answer", [5.0, OSError("gem-SECRET-1"), _claude_error(500), _google_error(429), _google_error(400)]
+)
+async def test_check_keys_does_not_blame_the_key_for_an_outage(providers, monkeypatch, caplog, answer):
+    monkeypatch.setattr(llm, "_KEY_CHECK_S", 0.05)
+    providers.answers.update(dict.fromkeys(CLAUDE + GEMINI, answer))
+    assert await llm.check_keys(_settings(**KEYS)) == []
+    assert "could not be looked up" in caplog.text and "SECRET" not in caplog.text
 
 
 def test_estimate_cost():

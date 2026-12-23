@@ -44,12 +44,16 @@ Findings marked **tested** were run in this project on 2026-12-23. No open quest
 
 ## Local masking
 
-- **Decision**: patterns for emails and phone numbers, spaCy for names, with the brand list as exceptions.
-- **Rationale**: tested on 15 sample messages in about 8 ms each. Capitalised and lowercase names were
-  masked, and brand names stayed.
-- **Limit**: tested with 22 invented names from different cultures in 5 sentences each. Capitalised names were
-  fully masked in 98 of 110 sentences, lowercase ones in 35 of 110. Lowercase non-English names are the main
-  gap. Pasted product titles are sometimes taken for names. Both are documented as known limits.
+- **Decision**: patterns for emails, phone numbers, addresses and coordinates. Names are found with word
+  lists (first names, surnames, places, brands, product words, everyday words) and the words around them.
+- **Rationale**: the first version used spaCy. On 80 combinations of new names and sentences it hid 69
+  capitalised and 13 lowercase names. The word lists hid 75 and 75, and all 80 after one rule was corrected for a name they
+  had missed. With 3,672 generated sentences with European full names, 12 names were missed. They also
+  gave fewer false alarms on product names and places, and load in about 0.03 s.
+- **Session repair**: a masked word that later appears in a query result cannot be a customer's name, because
+  those columns are removed. The output check then accepts it (`note_public`).
+- **Limit**: some names are still missed, such as a surname that is also a place or brand after an unusual
+  first name, and lowercase names made of everyday words ("rose garcia").
 
 ## Models
 

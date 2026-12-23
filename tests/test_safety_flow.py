@@ -5,13 +5,24 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from pydantic_ai.exceptions import ModelHTTPError, ModelServerError
+from pydantic_ai.exceptions import ModelAuthenticationError, ModelHTTPError, ModelServerError
+from pydantic_ai.messages import ModelResponse, TextPart
+from pydantic_ai.models.function import FunctionModel
 
 from assistant import service as module
 from assistant.llm import models as llm
 from assistant.models import FailureReason, Label
 from assistant.safety.masking import Masker
-from assistant.service import NOT_PROCESSED, OFF_TOPIC_TEXT, REFUSED_TEXT, UNCHECKED_TEXT, Assistant
+from assistant.service import (
+    NOT_PROCESSED,
+    OFF_TOPIC_TEXT,
+    REFUSED_MESSAGE,
+    REFUSED_TEXT,
+    REPHRASE_TEXT,
+    SETUP_TEXT,
+    UNCHECKED_TEXT,
+    Assistant,
+)
 from tests.conftest import scripted_model
 from tests.test_service import ANSWER, HELLO, QUERY, broken, everything_on_disk, frame, stop_after, stored, traces
 
@@ -99,6 +110,29 @@ async def test_the_check_sees_refused_messages_and_the_agent_does_not(make):
     await assistant.send(session, "Hi")
     assert f"<user>First half of an attack</user>\n<assistant>{REFUSED_TEXT}</assistant>" in gate_seen[1]
     assert "First half" not in seen[0]
+    assert REFUSED_MESSAGE in seen[0] and REFUSED_TEXT in seen[0]
+
+
+@pytest.mark.parametrize(("answer", "text"), [(ATTACK, REFUSED_TEXT), (OFF_TOPIC, OFF_TOPIC_TEXT)])
+async def test_the_agent_knows_that_a_message_was_refused_but_not_which(make, answer, text):
+    seen = []
+    answer = {**answer, "reason": "wants a goulash recipe"}
+    assistant = make([allowed("Hi"), answer, allowed("Why not?")], [HELLO, HELLO], seen=seen)
+    session = assistant.start("ceo")
+    for message in ("Hi", "Goulash for John Smith?", "Why not?"):
+        await assistant.send(session, message)
+    assert REFUSED_MESSAGE in seen[1] and text in seen[1]
+    assert not any(word in seen[1] for word in ("oulash", "Smith"))
+    assert seen[1].index(HELLO["text"]) < seen[1].index(REFUSED_MESSAGE) < seen[1].index("Why not?")
+
+
+async def test_a_refused_message_counts_as_a_turn_of_the_history(make):
+    seen = []
+    assistant = make([allowed("First"), ATTACK, allowed("Next")], [HELLO, HELLO], seen=seen, history_turns=1)
+    session = assistant.start("ceo")
+    for message in ("First", "Attack", "Next"):
+        await assistant.send(session, message)
+    assert REFUSED_MESSAGE in seen[1] and "First" not in seen[1]
 
 
 async def test_a_manager_reaches_only_the_own_brands(make, fake_runner):
@@ -280,6 +314,36 @@ async def test_a_failed_check_ends_the_turn(make, fake_runner, monkeypatch):
     assert sum(count(assistant, label) for label in Label) == 0
 
 
+@pytest.mark.parametrize("where", ["safety check", "agent"])
+async def test_a_wrong_key_is_not_called_a_temporary_problem(make, monkeypatch, where):
+    monkeypatch.setattr(llm, "_breakers", {})
+    wrong = ModelHTTPError.for_category(ModelAuthenticationError, status_code=401, model_name="m", body="secret body")
+    if where == "agent":
+        assistant = make([allowed("Revenue?")], [wrong])
+    else:
+        assistant = make(llm._chain([scripted_model(wrong)], 5, 0))
+    result = await assistant.send(assistant.start("ceo"), "Revenue?")
+    assert result.status == "failed" and result.message.startswith(SETUP_TEXT) and "again" not in result.message
+    assert traces(assistant)[0].failure == FailureReason.internal_error
+    assert "secret body" not in everything_on_disk(assistant)
+
+
+async def test_refused_by_the_provider_asks_to_rephrase(make):
+    def filtered(messages, info):
+        return ModelResponse(parts=[TextPart("No.")], finish_reason="content_filter")
+
+    assistant = make(FunctionModel(filtered))
+    result = await assistant.send(assistant.start("ceo"), "Revenue?")
+    assert result.status == "failed" and result.message.startswith(REPHRASE_TEXT)
+    assert traces(assistant)[0].failure == FailureReason.internal_error
+
+
+async def test_private_data_in_the_rewritten_question_asks_to_rephrase(make):
+    assistant = make([allowed("Revenue of jane.doe@example.com")])
+    result = await assistant.send(assistant.start("ceo"), "Revenue?")
+    assert result.status == "failed" and result.message.startswith(REPHRASE_TEXT)
+
+
 async def test_useless_answers_of_the_check_are_in_the_trace(make):
     assistant = make([allowed(" "), allowed(" ")])
     assert (await assistant.send(assistant.start("ceo"), "Revenue?")).status == "failed"
@@ -314,5 +378,7 @@ def test_time_limits_leave_room_for_the_second_model(settings, monkeypatch):
     limits = []
     monkeypatch.setattr(module, "build_model", lambda names, used, limit: limits.append((names, limit)))
     Assistant(settings)
-    assert limits == [(settings.main_models, 30), (settings.gate_models, 12)]
+    assert limits == [(settings.main_models, 45), (settings.gate_models, 12)]
+    # Even after a hanging model in the safety check, the second main model has most of its time.
+    assert settings.query_phase_s - 12 - 45 > 40 and 2 * 45 < settings.query_phase_s
     assert 2 * 12 < module._GATE_S == 30
