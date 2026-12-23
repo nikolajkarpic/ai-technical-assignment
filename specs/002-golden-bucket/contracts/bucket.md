@@ -26,8 +26,8 @@ class Search(BaseModel):
 |---|---|
 | `USE_GOLDEN_BUCKET` | `true` |
 | `MAX_EXAMPLES` | 3 |
-| `MIN_SIMILARITY` | 0.74 |
-| `MIN_WORD_SIMILARITY` | set in T007 |
+| `MIN_SIMILARITY` | 0.76 |
+| `MIN_WORD_SIMILARITY` | 0.55 |
 | `EMBEDDING_MODEL` | `gemini-embedding-2` |
 
 ## Commands

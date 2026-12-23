@@ -69,6 +69,15 @@ State the definition you used when it affects the answer.
 - Churned customer: has ordered before, but not in the last 12 months. Customers who never ordered
   are not counted, neither as churned nor in the total for a churn rate, although `users` can hold them.
 
+## Defaults for vague words
+
+- "Best", "top", "biggest" or "most valuable" customers: total spend, counted as revenue. Alternative: number of orders.
+- "Best" or "top" products, brands or categories: revenue. Alternative: items sold.
+- "Worst" is the lowest by the same measure, among those with sales in the period.
+- "Selling better" or "performing better": more revenue. Show margin next to it.
+- "Spending" when comparing groups of customers: average spend per customer. Show total revenue next to it.
+- "Sales" as an amount: revenue.
+
 ## Time
 
 All timestamps are UTC. State the exact dates of every period.

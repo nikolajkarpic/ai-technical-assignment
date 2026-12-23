@@ -42,6 +42,7 @@ from assistant.agent import (
 )
 from assistant.config import Settings, export_google_env, list_executives, load_scope
 from assistant.data.warehouse import DatabaseDown, Warehouse
+from assistant.golden.bucket import Bucket, Search
 from assistant.llm.models import NoModelAvailable, build_model, check_keys, classify_error
 from assistant.models import (
     ChatInfo,
@@ -311,6 +312,7 @@ class Assistant:
         self._blocks = Blocks(self._store, settings)
         self._runner = runner
         self._warehouse: Warehouse | None = None  # see _connect
+        self._bucket = Bucket(settings)
         self._model_problems: list[str] = []
         self._main_model = main_model or self._build_model(settings.main_models, _MAIN_REQUEST_S)
         self._gate_model = gate_model or self._build_model(settings.gate_models, _GATE_REQUEST_S)
@@ -344,7 +346,7 @@ class Assistant:
 
     async def check_setup(self) -> Setup:
         """Without problems, the assistant can start."""
-        problems, warnings = list(self._model_problems), []
+        problems, warnings = list(self._model_problems), list(self._bucket.problems)
         if not problems:
             try:
                 warnings += await check_keys(self._settings)
@@ -532,6 +534,7 @@ class Assistant:
         turn.on_progress("Checking your question")
         question = await self._check(session, turn)
         turn.recorder.set(question=question)
+        search = await self._find_examples(turn, question)
         try:
             warehouse = await self._connect()
         except Exception as error:
@@ -547,8 +550,12 @@ class Assistant:
             recorder=turn.recorder,
             on_progress=turn.on_progress,
             deadline=turn.started + self._settings.query_phase_s,
+            examples=[match.trio for match in search.matches],
         )
-        outcome = await run_analyst(question, self._history(session), turn.deps, self._main_model)
+        try:
+            outcome = await run_analyst(question, self._history(session), turn.deps, self._main_model)
+        finally:
+            self._record_gap(turn, question, search)
         if outcome.to_delete:
             return outcome
         reply = outcome.reply
@@ -559,6 +566,29 @@ class Assistant:
             logger.error("Private data in a finished reply")
             raise _End("failed", NOT_SHOWN_TEXT, FailureReason.internal_error)
         return outcome
+
+    async def _find_examples(self, turn: _Turn, question: str) -> Search:
+        if not self._settings.use_golden_bucket:
+            return Search()
+        with _step(turn, "examples", "golden bucket") as step:
+            search = await self._bucket.find(question)
+            shown = search.matches or ([search.closest] if search.closest else [])
+            step.detail.update(
+                method=search.method,
+                used=len(search.matches),
+                closest=[f"{match.trio.id} v{match.trio.version} ({match.similarity:.2f})" for match in shown],
+            )
+            return search
+
+    def _record_gap(self, turn: _Turn, question: str, search: Search) -> None:
+        """A question about the data without a similar example shows the analysts which one to write."""
+        if search.matches or not self._settings.use_golden_bucket or not turn.deps.query_worked:
+            return
+        closest = search.closest
+        try:
+            self._store.add_gap(question, closest and closest.trio.id, closest and closest.similarity)
+        except sqlite3.Error as error:
+            logger.error("Recording a question without an example failed: %s", type(error).__name__)
 
     def _blocked(self, session: Session) -> str | None:
         """The text for a blocked or paused user. If the store cannot be read, the error ends the turn."""

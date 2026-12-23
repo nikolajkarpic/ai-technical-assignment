@@ -2,6 +2,7 @@
 
 import pytest
 
+import evals.__main__ as runner
 from evals.__main__ import OFFLINE, check_offline, load, states
 
 FULL = load("full")
@@ -35,3 +36,15 @@ def test_sets():
 )
 def test_states(text, truth, expected):
     assert states(text, truth) is expected
+
+
+def test_compare_shows_both_runs(monkeypatch, capsys):
+    async def fake(cases, provider, judge, folder, report, verdicts, bucket):
+        for case in cases:
+            report(case, [] if bucket else ["worse"], "", 1)
+
+    monkeypatch.setattr(runner, "_run_live", fake)
+    assert runner.main(["golden_bucket", "--case", "default-meaning", "--compare"]) == 0
+    out = capsys.readouterr().out
+    assert "golden_bucket/default-meaning" in out and out.count("FAIL") == 2
+    assert [line.split() for line in out.splitlines() if line.startswith("passed")] == [["passed", "1", "0"]]

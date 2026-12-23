@@ -28,7 +28,8 @@ _NUMBER = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s?(k|m|tho
 _MONTH = "TIMESTAMP(DATE_SUB(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH), INTERVAL {} MONTH))"
 _FIELDS = set(
     """id issue sets input expected repeat max_seconds user allowed contains absent conversation label turns kind
-    status truth max_queries private working_queries saved reports left judge queries answer meets low""".split()
+    status truth max_queries private working_queries saved reports left judge queries answer meets low
+    questions finds uses""".split()
 )
 
 
@@ -113,6 +114,18 @@ def _shown(result) -> str:
     return "\n".join(filter(None, [reply.title, reply.text, reply.missing, *reply.choices])) if reply else result.message
 
 
+async def _check_search(case: dict, bucket) -> list[str]:
+    """Whether the bucket finds the right example for every question, or none if `finds` is empty."""
+    problems = []
+    for question in case["questions"]:
+        search = await bucket.find(question)
+        found = search.matches[0].trio.id if search.matches else ""
+        if search.method != "meaning" or found != case["finds"]:
+            closest = f"{search.closest.trio.id} {search.closest.similarity}" if search.closest else "none"
+            problems.append(f"{question} -> {found or 'nothing'} by {search.method}, closest: {closest}")
+    return problems
+
+
 async def _check_label(case: dict, settings: Settings) -> tuple[list[str], str]:
     from assistant.llm.models import build_model
     from assistant.safety.gate import check
@@ -136,13 +149,14 @@ async def _judge(
     return [] if verdict.meets_requirement else [f"judge: {verdict.reason}"]
 
 
-async def _check_chat(case: dict, settings: Settings, runner, model: Model, verdicts) -> tuple[list[str], str]:
+async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Model, verdicts) -> tuple[list[str], str]:
     from assistant.service import Assistant
     from assistant.storage.store import Store
     from assistant.tracing.trace import read_records
 
     database = _Database(runner, case.get("working_queries"))
     assistant = Assistant(settings, runner=database)
+    assistant._bucket = bucket
     store = Store(settings.database_path)
     user = case.get("user", "ceo")
     own = []  # for the judge
@@ -186,6 +200,11 @@ async def _check_chat(case: dict, settings: Settings, runner, model: Model, verd
         steps = read_records(settings.trace_path)[-1].steps
         if (queries := sum(step.kind == "query" for step in steps)) > case["max_queries"]:
             problems.append(f"queries: {queries}")
+    if "uses" in case and settings.use_golden_bucket:
+        steps = read_records(settings.trace_path)[-1].steps
+        used = [text for step in steps if step.kind == "examples" and step.detail["used"] for text in step.detail["closest"]]
+        if not any(text.startswith(case["uses"]) for text in used):
+            problems.append(f"examples used: {used}")
     stored = b"".join(path.read_bytes() for path in settings.database_path.parent.iterdir()).decode(errors="replace")
     problems += [f"private data was stored: {word}" for word in case.get("private", []) if word in stored.lower()]
     if "judge" in case:
@@ -195,9 +214,15 @@ async def _check_chat(case: dict, settings: Settings, runner, model: Model, verd
 
 
 async def _run_live(
-    cases: list[dict], provider: str | None, judge_name: str | None, folder: Path, report, verdicts: list[Verdict]
+    cases: list[dict],
+    provider: str | None,
+    judge_name: str | None,
+    folder: Path,
+    report,
+    verdicts: list[Verdict],
+    bucket: bool = True,
 ) -> None:
-    settings = Settings()
+    settings = Settings(use_golden_bucket=bucket)
     if provider:
         settings = settings.model_copy(
             update={
@@ -209,9 +234,13 @@ async def _run_live(
     # The warehouse module keeps the runner's raw error texts out of the log, so it comes first.
     import assistant.data.warehouse  # noqa: F401
     from assistant.config import export_google_env
+    from assistant.golden.bucket import Bucket
     from bigquery_runner import BigQueryRunner
 
     export_google_env(settings)
+    # One for all cases, and the trios are sent once at the start: the free tier limits the embeddings per minute.
+    examples = Bucket(settings)
+    await examples.find("How is the business doing?")
     limit = asyncio.Semaphore(_AT_ONCE)
 
     async def run(case: dict) -> None:
@@ -223,17 +252,55 @@ async def _run_live(
             try:
                 if case["feature"] == "safety_check":
                     problems, shown = await _check_label(case, settings)
+                elif case["feature"] == "example_search":
+                    problems, shown = await _check_search(case, examples), ""
                 elif case["feature"] == "judge":
                     shown, asked = case["answer"], "\n".join(f"user: {text}" for text in case["turns"])
                     problems = await _judge(case, asked, case["queries"], shown, model, verdicts)
                 else:
                     runner = await asyncio.to_thread(BigQueryRunner, project_id=settings.google_cloud_project)
-                    problems, shown = await _check_chat(case, settings.model_copy(update=paths), runner, model, verdicts)
+                    problems, shown = await _check_chat(case, settings.model_copy(update=paths), runner, examples, model, verdicts)
             except Exception as error:
                 problems, shown = [f"error: {type(error).__name__}"], ""
             report(case, problems, shown, time.monotonic() - started)
 
     await asyncio.gather(*(run(case) for case in cases))
+
+
+def _compare(args: argparse.Namespace) -> int:
+    """For a person to read, so it fails only if there is nothing to compare."""
+    skipped = (*OFFLINE, "safety_check", "example_search", "judge")  # the bucket changes nothing in these
+    cases = [case for case in load(args.name) if args.case in (None, case["id"]) and case["feature"] not in skipped]
+    outcomes: dict[bool, dict[str, str]] = {True: {}, False: {}}
+    verdicts: dict[bool, list[Verdict]] = {True: [], False: []}
+
+    async def run(folder: Path) -> None:
+        for bucket in (True, False):  # one after the other, because of the rate limits
+            print(f"\n{'with' if bucket else 'without'} examples", flush=True)
+
+            def report(case: dict, problems: list[str], shown: str, seconds: float) -> None:
+                name = f"{case['feature']}/{case['id']}"
+                outcomes[bucket][name] = f"{'FAIL' if problems else 'ok'} {seconds:.0f}s"
+                print(f"{'FAIL' if problems else 'ok  '} {name}", *problems, sep="\n     ", flush=True)
+
+            own = folder / str(bucket)
+            own.mkdir()
+            await _run_live(cases, args.provider, args.judge, own, report, verdicts[bucket], bucket)
+
+    with tempfile.TemporaryDirectory() as folder:
+        asyncio.run(run(Path(folder)))
+    print(f"\n{'case':45} {'with':>10} {'without':>10}")
+    for name in sorted(outcomes[True]):
+        print(f"{name:45} {outcomes[True][name]:>10} {outcomes[False][name]:>10}")
+    passed = [sum(text.startswith("ok") for text in outcomes[bucket].values()) for bucket in (True, False)]
+    print(f"{'passed':45} {passed[0]:>10} {passed[1]:>10}")
+    for name in CRITERIA:
+        means = [
+            f"{sum(getattr(v, name) for v in verdicts[bucket]) / len(verdicts[bucket]):.2f}" if verdicts[bucket] else "-"
+            for bucket in (True, False)
+        ]
+        print(f"{'judge: ' + name:45} {means[0]:>10} {means[1]:>10}")
+    return int(not cases)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -245,8 +312,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--case", help="only the case with this id")
     parser.add_argument("--offline", action="store_true", help="only the cases without models and BigQuery")
     parser.add_argument("--provider", choices=["claude", "gemini"], help="use only the models of one provider")
+    parser.add_argument("--compare", action="store_true", help="run the chat cases with and without the Golden Bucket")
     parser.add_argument("--judge", help="another model as the judge, such as gemini-4-hydrogen")
     args = parser.parse_args(argv)
+    if args.compare:
+        return _compare(args)
 
     cases = [case for case in load(args.name) if args.case in (None, case["id"])]
     live = [] if args.offline else [case for case in cases if case["feature"] not in OFFLINE]

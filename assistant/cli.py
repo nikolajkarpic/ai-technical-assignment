@@ -24,6 +24,7 @@ from rich.text import Text
 
 from assistant.config import Settings, list_executives, load_settings
 from assistant.models import ChatInfo, PendingDeletion, ReportInfo, Scope, TurnResult
+from assistant.storage.store import Store
 from assistant.tracing.report import clean_text, compute_stats, stats_view, trace_view
 from assistant.tracing.trace import find_record, read_records
 
@@ -502,6 +503,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     trace = commands.add_parser("trace", help="show the steps of one answer")
     trace.add_argument("code", help="the short code shown with the answer (ref or Code)")
     commands.add_parser("stats", help="show the main figures")
+    commands.add_parser("gaps", help="show the questions without a similar analyst example")
     return parser.parse_args(argv)
 
 
@@ -523,6 +525,14 @@ def main(argv: list[str] | None = None, *, exit_now: Callable[[int], None] | Non
 
         if args.command == "stats":
             console.print(stats_view(compute_stats(read_records(settings.trace_path))))
+            return 0
+        if args.command == "gaps":
+            gaps = Store(settings.database_path).list_gaps()
+            if not gaps:
+                console.print("No questions without an example yet.")
+            for gap in gaps:
+                closest = f" (closest: {gap.closest}, {gap.similarity:.2f})" if gap.closest else ""
+                console.print(Text(f"{gap.created_at:%Y-%m-%d}  {_line(gap.question)}{closest}"))
             return 0
         if args.command == "trace":
             record = find_record(settings.trace_path, args.code)

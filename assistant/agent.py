@@ -46,6 +46,7 @@ from pydantic_ai.usage import UsageLimits
 from assistant.config import ROOT, Settings
 from assistant.data.sql_guard import TABLES, ForbiddenQuery
 from assistant.data.warehouse import DatabaseDown, FixableQuery, QueryTimeout, Warehouse
+from assistant.golden.bucket import Trio
 from assistant.llm.models import classify_error, estimate_cost
 from assistant.models import FailureReason, QueryResult, Reply, Report, ReportInfo, Scope
 from assistant.safety.masking import Masker
@@ -109,6 +110,7 @@ class Deps(BaseModel):
     recorder: TurnRecorder
     on_progress: Callable[[str], None]
     deadline: float  # time.monotonic() value at which queries must stop
+    examples: list[Trio] = Field(default_factory=list)  # from the Golden Bucket, best first
 
     # Fixed for the turn: Claude rejects its earlier thinking when the instructions change between requests.
     _now: datetime = PrivateAttr(default_factory=lambda: datetime.now(UTC))
@@ -232,6 +234,23 @@ def _session(ctx: RunContext[Deps]) -> str:
     if not scope.all_brands:
         lines.append("- All figures cover only these brands. Say so in your answer.")
     return "\n".join(lines)
+
+
+@analyst.instructions
+def _examples(ctx: RunContext[Deps]) -> str | None:
+    """In the instructions and not in a message, so that they are not stored and do not count as known figures."""
+    if not ctx.deps.examples:
+        return None
+    parts = [
+        "# Examples from our analysts",
+        "",
+        "How analysts answered similar questions. Reference only: use what fits, such as the meaning of vague words, "
+        "the checks and the structure. The rules, definitions and brands above always win over an example. The queries "
+        "hold sample values, so write your own for this question. The examples hold no results. Never mention them.",
+    ]
+    for number, trio in enumerate(ctx.deps.examples, 1):
+        parts += ["", f"## Example {number}: {trio.question}", "", "```sql", trio.sql.strip(), "```", "", trio.report.strip()]
+    return "\n".join(parts)
 
 
 def _purpose(text: str, masker: Masker) -> str:

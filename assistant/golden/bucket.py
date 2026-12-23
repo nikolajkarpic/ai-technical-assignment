@@ -1,0 +1,163 @@
+"""The Golden Bucket: analysts' examples (question, SQL, report), and the search for those that fit a question.
+
+Searches by meaning with an embedding model. If that is not possible, by words. A problem in here never stops an
+answer: it only means fewer examples, or none.
+"""
+
+import asyncio
+import logging
+import math
+import re
+import time
+import tomllib
+from datetime import date
+from operator import mul
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, ValidationError
+from pydantic_ai import Embedder
+from pydantic_ai.embeddings.google import GoogleEmbeddingModel, GoogleEmbeddingSettings
+from pydantic_ai.providers.google import GoogleProvider
+
+from assistant.config import Settings
+from assistant.models import NonEmptyStr
+
+logger = logging.getLogger(__name__)
+
+_PAUSE_S = 60  # after a failure of the embedding model
+_DIMENSIONS = 768
+_WORD = re.compile(r"[^\W_]+")
+_COMMON_WORDS = frozenset(
+    "a about all an and any are as at be by can could did do does each for from give had has have how i in is it its "
+    "last many me more much my of on or our please show than that the their them there these they this those to us was "
+    "we were what when which who whose why will with would year month quarter you your".split()
+)
+
+_clock = time.monotonic  # tests replace it
+
+
+class Trio(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: NonEmptyStr
+    question: NonEmptyStr
+    also_asked: list[NonEmptyStr] = Field(default_factory=list)  # for the search only
+    sql: NonEmptyStr
+    report: NonEmptyStr
+    definitions: list[NonEmptyStr]
+    status: Literal["draft", "approved", "retired"]
+    author: NonEmptyStr
+    version: PositiveInt
+    checked_on: date
+
+    @property
+    def wordings(self) -> list[str]:
+        return [self.question, *self.also_asked]
+
+
+class Match(BaseModel):
+    trio: Trio
+    similarity: float
+
+
+class Search(BaseModel):
+    method: Literal["meaning", "words", "none"] = "none"
+    matches: list[Match] = Field(default_factory=list)  # best first, all above the minimum
+    closest: Match | None = None  # also when it is below the minimum
+
+
+def _load(settings: Settings) -> tuple[list[Trio], list[str]]:
+    """The approved trios, and what is wrong with the file."""
+    name = settings.trios_path.name
+    try:
+        entries: Any = tomllib.loads(settings.trios_path.read_text(encoding="utf-8")).get("trio", [])
+    except (OSError, ValueError) as error:  # ValueError: not UTF-8 or not TOML
+        return [], [f"The analyst examples in {name} could not be read ({type(error).__name__})."]
+    if not isinstance(entries, list):
+        return [], [f"The analyst examples in {name} must be written as [[trio]]."]
+    trios, problems = {}, []
+    for number, entry in enumerate(entries, 1):
+        try:
+            trio = Trio.model_validate(entry)
+        except ValidationError as error:
+            fields = ", ".join(sorted({str(detail["loc"][0]) for detail in error.errors() if detail["loc"]}))
+            problems.append(f"Example {number} in {name} is skipped. Check: {fields or 'its format'}.")
+            continue
+        if trio.id in trios:
+            problems.append(f"Example {number} in {name} is skipped, because its id is used twice.")
+            continue
+        trios[trio.id] = trio
+    return [trio for trio in trios.values() if trio.status == "approved"], problems
+
+
+def _build_embedder(settings: Settings) -> Embedder | None:
+    if settings.gemini_api_key is None:
+        return None
+    provider = GoogleProvider(api_key=settings.gemini_api_key.get_secret_value())
+    # "raw": without the prefix that PydanticAI adds. The minimum similarity was measured this way.
+    options = GoogleEmbeddingSettings(dimensions=_DIMENSIONS, google_task="raw")
+    return Embedder(GoogleEmbeddingModel(settings.embedding_model, provider=provider), settings=options)
+
+
+def _unit(vector: Any) -> list[float]:
+    length = math.hypot(*vector)
+    if not length or not math.isfinite(length):
+        raise ValueError("an embedding without a direction")
+    return [value / length for value in vector]
+
+
+def _words(text: str) -> frozenset[str]:
+    """Compared without a plural s."""
+    words = (word for word in _WORD.findall(text.casefold()) if word not in _COMMON_WORDS and not word.isdigit())
+    return frozenset(word[:-1] if len(word) > 3 and word.endswith("s") else word for word in words)
+
+
+def _overlap(left: frozenset[str], right: frozenset[str]) -> float:
+    return 2 * len(left & right) / (len(left) + len(right)) if left and right else 0.0
+
+
+class Bucket:
+    def __init__(self, settings: Settings, embedder: Embedder | None = None):
+        self._settings = settings
+        self._trios, self.problems = _load(settings) if settings.use_golden_bucket else ([], [])
+        for problem in self.problems:
+            logger.warning(problem)
+        self._embedder = embedder or (_build_embedder(settings) if self._trios else None)
+        self._vectors: list[list[list[float]]] | None = None  # per trio and wording
+        self._paused_until = -math.inf
+
+    async def find(self, question: str) -> Search:
+        """The examples that fit a masked question. Raises only when cancelled."""
+        if not self._trios:
+            return Search()
+        if self._embedder is not None and _clock() >= self._paused_until:
+            try:
+                async with asyncio.timeout(self._settings.examples_timeout_s):
+                    return self._rank("meaning", await self._by_meaning(question), self._settings.min_similarity)
+            except Exception as error:  # not CancelledError, which is a BaseException
+                logger.warning("Searching examples by meaning failed: %s", type(error).__name__)
+                self._paused_until = _clock() + _PAUSE_S
+        words = _words(question)
+        scores = [max(_overlap(words, _words(text)) for text in trio.wordings) for trio in self._trios]
+        return self._rank("words", scores, self._settings.min_word_similarity)
+
+    async def _by_meaning(self, question: str) -> list[float]:
+        # The trios are sent with the first question, so that it needs one request too.
+        wordings = [] if self._vectors else [text for trio in self._trios for text in trio.wordings]
+        result = await self._embedder.embed_query([question, *wordings])
+        first, *others = [_unit(vector) for vector in result.embeddings]
+        if len(others) != len(wordings):
+            raise ValueError("the number of embeddings is wrong")
+        if wordings:
+            rest = iter(others)
+            self._vectors = [[next(rest) for _ in trio.wordings] for trio in self._trios]
+        return [max(sum(map(mul, first, vector)) for vector in vectors) for vectors in self._vectors]
+
+    def _rank(self, method: Literal["meaning", "words"], scores: list[float], minimum: float) -> Search:
+        pairs = zip(self._trios, scores, strict=True)
+        ranked = sorted(
+            (Match(trio=trio, similarity=round(min(max(score, 0.0), 1.0), 3)) for trio, score in pairs),
+            key=lambda match: -match.similarity,  # equal ones stay in the order of the file
+        )
+        matches = [match for match in ranked if match.similarity >= minimum][: self._settings.max_examples]
+        return Search(method=method, matches=matches, closest=ranked[0])

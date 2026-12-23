@@ -67,6 +67,7 @@ def settings(tmp_path):
         _env_file=None,
         gemini_api_key="test-key",
         google_cloud_project="test-project",
+        use_golden_bucket=False,  # the tests of the bucket turn it on
         database_path=tmp_path / "test.db",
         trace_path=tmp_path / "traces.jsonl",
     )

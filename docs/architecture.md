@@ -20,11 +20,13 @@ flowchart LR
             AG["<b>Agent service</b><br/>FastAPI + PydanticAI<br/>masking, check, analyst agent<br/>— Local: the same code"]
             DS["<b>Data tool server</b> (MCP)<br/>SQL check, brand limits<br/>— Local: function in the agent"]
             RS["<b>Reports tool server</b> (MCP)<br/>save, find, open, delete<br/>— Local: functions in the agent"]
+            JOB["<b>Golden Bucket jobs</b><br/>check, publish, index trios<br/>— Local: approval by command"]
         end
 
         VX["<b>Vertex AI</b><br/>Claude, Gemini, embeddings<br/>— Local: provider APIs with keys"]
         BQ[("<b>BigQuery</b><br/>private columns blocked<br/>— Local: the public dataset")]
         PG[("<b>Cloud SQL</b><br/>PostgreSQL + pgvector<br/>— Local: one SQLite file")]
+        GCS[("<b>Cloud Storage</b><br/>Golden Bucket trios<br/>— Local: one file")]
         LF["<b>Langfuse on GKE</b><br/>traces, evaluation, tone<br/>— Local: Docker Compose"]
         MON["<b>Cloud Monitoring</b><br/>logs and alerts<br/>— Local: trace file, stats command"]
     end
@@ -35,14 +37,18 @@ flowchart LR
     AG -->|"chats, preferences,<br/>trio search"| PG
     DS -->|"limited, read-only query"| BQ
     RS --> PG
+    JOB -->|"search index"| PG
+    JOB -->|"test queries"| DS
+    JOB -->|"judge, embeddings"| VX
     AG -->|"masked traces"| LF
     AG --> MON
+    JOB -->|"trio versions"| GCS
 
     classDef svc fill:#e8f0fe,stroke:#3367d6,color:#111
     classDef store fill:#e6f4ea,stroke:#188038,color:#111
     classDef ops fill:#fef7e0,stroke:#b06000,color:#111
-    class AG,DS,RS,VX svc
-    class BQ,PG store
+    class AG,DS,RS,JOB,VX svc
+    class BQ,PG,GCS store
     class LF,MON ops
 ```
 
@@ -108,7 +114,7 @@ Agent API container. The CLI, web chat and API can also run without Docker.
 | Models | Vertex AI | Claude and Gemini APIs with keys | Google Cloud identity instead of keys |
 | Sales data | Company data in BigQuery | The public BigQuery dataset | Column security, because we do not own the dataset |
 | Chats, reports, preferences, ratings | Cloud SQL for PostgreSQL | One SQLite file | Many users at once, backups |
-| Golden Bucket | Cloud Storage, searched with pgvector | Six trios in a file, compared in memory | A large number of trios, review by analysts |
+| Golden Bucket | Cloud Storage, searched with pgvector | Six trios in a file, compared in memory | A large number of trios, automatic approval, review by analysts |
 | Traces and evaluation | Langfuse on GKE | Langfuse in Docker Compose, and a local file | High availability |
 | Alerts | Cloud Monitoring | `stats` and `trace` commands | Automatic alerts |
 | Secrets | Secret Manager | `.env` file, not in git | Rotation and access control |
@@ -207,8 +213,8 @@ The analyst agent would then call the new agent as a tool, so the rest of the sy
 - No tool accepts a user, brand or confirmation from the agent. Those come from the session.
 - Tables, columns, definitions, preferences and trios are given to the agent as context. They need no
   tool, so the agent cannot forget to look them up.
-- Reopening chats, rating answers and approving suggestions are done by the user in the interface or
-  by a command. The agent has no tools for them.
+- Reopening chats and rating answers are done by the user in the interface or by a command. Suggestions
+  are approved outside the chat (section 9). The agent has no tools for any of these.
 
 **Adding a capability** means adding one tool, for example `create_chart`, `send_email` or
 `search_web`. Tools that send something out would use the same confirmation as `delete_reports`.
@@ -283,6 +289,7 @@ The agent works out what the user means. Our code finds the reports, reads the a
 | BigQuery down | Short retry, then a clear message. Reports and earlier chats still work |
 | Adversarial check cannot run | The message does not go forward |
 | Limit reached | Partial answer that says what is missing |
+| Golden Bucket search fails | Search by words, then an answer without examples (section 9) |
 | Langfuse down | No effect on the chat. The local trace file is still written |
 
 ## 8. What the assistant remembers
@@ -291,52 +298,206 @@ The agent works out what the user means. Our code finds the reports, reads the a
 |---|---|
 | Earlier messages in a chat | PydanticAI message history, saved as JSON in the database |
 | User preferences | `set_preference`, with a fixed list of values |
-| Lessons from ratings | A rating creates a suggestion, and a person approves it |
-| Expert knowledge | Golden Bucket, maintained by analysts |
+| Lessons from ratings | A rating creates a suggestion. New trios follow the approval flow in section 9, and a person approves every test question |
+| Expert knowledge | Golden Bucket, see section 9 |
 
 **Considered and not used: the `Memory` feature of `pydantic-ai-harness`.** It is a notebook in which the
 agent writes free-text notes that are loaded into later chats. We judged it from its documentation and
 did not test it. We do not use it because:
 
 - Free text can be vague or contradictory, and is harder to test and reset than fixed values.
-- The agent would write its own lessons, without a person approving them.
+- The agent would write its own lessons, without the checks, evaluation and analysts of section 9.
 - A harmful instruction saved as a note would return in every later chat.
 
 It would make sense if executives want the assistant to remember open-ended things, such as an upcoming
 board meeting. It would then need separate notes per user, PII masking, and a way to view and delete
 the notes.
 
-## 9. How the system improves
+## 9. The Golden Bucket
+
+BigQuery gives the facts. The Golden Bucket gives the thinking: how analysts define things, what they
+check and how they present it. This section describes production. The table at its end shows what the
+prototype does instead.
+
+### What a trio is
+
+| Part | Content |
+|---|---|
+| Question | The analyst's question, with two or three other ways to ask it |
+| SQL | One query on the four plain tables, without any brand limit of its own |
+| Report | Method, checks, structure and wording, with placeholders such as `<revenue>` instead of figures |
+| Details | Shared definitions used, status (`draft`, `approved`, `retired`), author, version, date last checked |
+
+A trio holds the method and never the results. "Compare spend per customer, then check order size and
+return rate" is allowed. "Diesel fell by 12%" is not, and neither is "Diesel fell". This is why every
+manager may use every trio, whichever brand it was written for: there is nothing about another brand to
+learn from it. The figures come from a new query, which sees only the manager's own brands (section 5).
+
+### At query time: from a question to at most three examples
+
+Our code does this for every allowed message, before the agent starts, so the agent cannot forget it.
+
+| # | Step | How |
+|---|---|---|
+| 1 | Take the complete question | Masked and rewritten, so "and in Florida?" is searched with its full meaning |
+| 2 | Keep only approved trios | A filter in the database. Drafts and retired trios are never found |
+| 3 | Search in two ways | By meaning: embeddings in pgvector, with an index so that not every trio is compared. By words: PostgreSQL full-text search, which is better for exact terms such as "churn". Each returns its best 20 |
+| 4 | Combine both rankings | Reciprocal rank fusion: each list gives a trio 1 / (60 + its position), and the points are added. A trio that is high in both lists wins |
+| 5 | Apply the minimum similarity | Similarity by meaning must be at least 0.76, also for trios found by words. A wrong example is worse than none |
+| 6 | Avoid repeats | Go down the list and skip a trio that is almost the same (0.95 or more) as one already chosen. Stop at three |
+
+The agent receives the question, definitions, SQL and report of each chosen trio, marked as reference.
+The trace records their IDs, versions and similarity. The user is not told about them.
+
+**What wins over an example:** access, privacy and safety rules, which are enforced in code, then the
+shared definitions such as revenue, and what the user asks for, such as another period. An example wins
+only over the standard default for a vague word such as "best", and the answer states the meaning used.
+
+| Situation | What happens |
+|---|---|
+| No trio is similar enough | The agent uses the standard definitions and states its assumptions. If the question led to a data query, it is stored masked as a **gap** |
+| Embeddings are unavailable | Search by words only, with its own minimum |
+| The whole search fails or takes over 2 seconds | The agent answers without examples, and the trace records it |
+
+**In the prototype**, six trios in one file are all compared in memory with the same embedding model,
+and words are the backup instead of a second ranking. The limit of 0.76 was set with 44 questions
+and then checked with 24 new ones: 10 of 12 found the right trio, and 2 of 12 questions without a trio got
+a related one, which does no harm because trios are reference only. The set is small and our own, so the
+limit is a setting. It must be measured again as the bucket grows, and whenever the embedding model changes.
+
+### The life of a trio
+
+```mermaid
+flowchart TD
+    AN["Analysts write a trio"] --> CL
+    GOOD["Well-rated answers"] --> CL
+    GAP["Frequent gaps"] --> AN
+
+    CL["<b>1. Clean</b><br/>remove PII, figures, findings"] --> CH{"<b>2. Automatic checks</b><br/>pass?"}
+    CH -->|no| REJ["Rejected, with the reason"]
+    CH -->|duplicate| DUP["Wording added to<br/>the existing trio"]
+    CH -->|yes| JU{"<b>3. Judge and evaluation</b><br/>good enough, and answers<br/>not worse with it?"}
+    JU -->|no| REJ
+    JU -->|yes| RISK{"<b>4. Risk?</b>"}
+
+    RISK -->|"low"| PUB
+    RISK -->|"high"| REV{"<b>Analyst decides</b><br/>similar trios in one group<br/>— Local: a person decides on<br/>every suggestion, by command"}
+    REV -->|no| REJ
+    REV -->|yes| PUB["<b>5. Publish</b><br/>new version"]
+    PUB --> GCS[("<b>Cloud Storage</b><br/>source of truth<br/>— Local: one file")]
+    GCS --> IDX["<b>Indexing job</b>, Cloud Run"]
+    IDX --> LIVE[("<b>Live in PostgreSQL</b><br/>used for answers<br/>— Local: in memory")]
+
+    LIVE -->|"5% of those that went<br/>live automatically"| SAM{"<b>6. Analyst checks<br/>a sample</b>"}
+    SAM -->|correct| LIVE
+    SAM -->|wrong| OFF
+    SAM -.->|"too many wrong: the topic<br/>counts as high risk"| RISK
+    LIVE -->|"on a schedule, after a change,<br/>after bad ratings"| RE{"<b>7. Recheck</b><br/>still correct?"}
+    RE -->|yes| LIVE
+    RE -->|no| OFF["<b>Switched off</b><br/>back to draft"]
+    OFF -->|corrected| CL
+    OFF -->|not needed| RET["<b>8. Retired</b><br/>kept, never used"]
+
+    classDef person fill:#fce8e6,stroke:#c5221f,color:#111
+    classDef svc fill:#e8f0fe,stroke:#3367d6,color:#111
+    classDef store fill:#e6f4ea,stroke:#188038,color:#111
+    class AN,REV,SAM person
+    class CL,CH,JU,RISK,PUB,IDX,RE svc
+    class GCS,LIVE store
+```
+
+Red is work for people, blue is automatic. The automatic steps are Cloud Run jobs that run every night.
+Suggestions wait in PostgreSQL until they are decided. **Numbers marked \* are starting values, not
+measurements.** The lead analyst owns them and adjusts them with the results of the samples.
+
+| Step | Rule | Owner |
+|---|---|---|
+| **Sources** | Analysts write trios. An answer rated good becomes a suggestion, with its masked question and its SQL. Similar gaps are counted together, and one seen 5 times in 30 days\* goes on the analysts' list of trios to write | Analysts, users through ratings |
+| **1. Clean** | Code masks PII and replaces figures and brand names with placeholders. A model rewrites findings as method | Job |
+| **2. Automatic checks** | The SQL passes the SQL check and runs through the data tool server, once with all brands and once with one brand. No PII, figures or brand names are left. Its definitions match the shared list. If it is almost the same as a live trio (0.95\*) with the same definitions, it is a duplicate: only its wording is kept, and tested with the other new trios in step 3 | Job, code only |
+| **3. Judge** | A different model from the one that wrote the text scores it from 1 to 5: does the method answer the question, is it clear, is it free of findings in words? It needs at least 4\* on each | Job |
+| **3. Evaluation** | The test questions of the topic run with and without the new trios. They are rejected if a safety check fails, fewer figures are right, or the average judge score falls by more than 0.1\*. A night's trios are tested together. If the result is worse, the group is split to find the cause | Job |
+| **4. Low risk** | All of these: at least 0.85\* similar to an approved trio, only existing definitions, no contradiction with the five closest trios (the judge compares them), and automatic approval is on for the topic. It goes live without a person | Job |
+| **4. High risk** | Everything else: a new topic, a new definition or a contradiction. Similar trios are shown as one group with one decision, and an analyst can take single ones out. Nobody approves their own trio. For a new topic the analyst also adds test questions, and step 3 runs before it goes live | Analyst |
+| **5. Publish** | Every version is a file in Cloud Storage, and one list names the live versions. A new list starts the indexing job, which updates PostgreSQL in one transaction. To undo a release, the previous list is published again. The index can always be rebuilt from the files | Job |
+| **6. Sample** | Every week, analysts check a random 5%\* of what went live automatically, at most 20\* per topic and month. A wrong trio is switched off. If 2 of the last 20\* checked in a topic are wrong, automatic approval stops for that topic, and its unchecked trios go to an analyst as one group. The lead analyst turns it on again | Analyst |
+| **7. Recheck** | Every month\*, step 2 runs again for all live trios. Before a table or shared definition changes, the trios that use it are found by their SQL and their list of definitions, and pass steps 2 and 3 with the new version. Those that fail are switched off | Job, then analyst |
+| **7. Bad ratings** | The trace shows which trios an answer used. A trio is switched off until an analyst has checked it after 3 bad ratings from at least 2 users in 30 days\*. One user alone cannot remove a trio | Job, then analyst |
+| **8. Retire** | A trio is retired when a better one replaces it, its topic no longer exists, or nobody's question has matched it for 12 months\*. The file stays, so it can be restored | Analyst, job for unused ones |
+
+A corrected trio is a new version and goes through the same steps. An automatic mistake is limited in
+three ways: a trio cannot change access or the shared definitions, the sample and the ratings find it,
+and one step switches it off.
+
+### Why this scales
+
+Analysts' work follows the number of **topics**, not the number of suggestions. Repeated questions end as
+duplicates, high-risk trios are decided in groups, and the sample has a maximum per topic: judging whether
+a topic is reliable takes about the same number of checks for 500 trios as for 50,000.
+
+**Example with assumed numbers, not measured**, for one month and 20 topics:
+
+| | 1,000 suggestions | 100,000 suggestions |
+|---|---|---|
+| Duplicates, no work | 300 | 90,000 |
+| Rejected by checks, judge or evaluation | 200 | 3,000 |
+| Low risk, live automatically | 450 | 6,300 |
+| High risk | 50, in 10 groups | 700, in 40 groups |
+| Sample to check | 23 (5%) | 315 (5%, and never more than 20 × 20 = 400) |
+| **Decisions by analysts** | **33** | **355** |
+
+With a hundred times more suggestions, analysts have about eleven times more to do. If they approved every
+trio themselves, it would be a hundred times more.
+
+### Production and prototype
+
+| Part | Production (design only) | Prototype |
+|---|---|---|
+| Trios | Many thousands, in Cloud Storage with versions | Six samples written by us, in one file in Git |
+| Search | Meaning and words combined, in PostgreSQL with pgvector | All six compared in memory by meaning, words as backup |
+| Limits | At most three, minimum similarity, no near-repeats | At most three, minimum similarity |
+| Gaps | Counted together, sent to analysts | Stored in SQLite, listed with a command |
+| New trios | Suggested from ratings, analysts and gaps, steps 1 to 6 | A good rating creates a suggestion, and a person approves or rejects it with a command (spec 003) |
+| Evaluation with and without trios | For every group of new trios | For the whole bucket, with one command |
+| Recheck, switching off, retiring | Automatic, as above | By hand: change the status in the file |
+| Review screen for analysts | Yes | No |
+
+## 10. How the system improves
 
 ```mermaid
 flowchart TD
     ANS["Answer to an executive"] --> RATE{"Rating"}
-    RATE -->|good| T["Suggested trio<br/>figures and PII removed"]
+    RATE -->|good| T["Suggested trio"]
     RATE -->|bad| E["Suggested test question"]
 
-    AN["Analysts write<br/>new trios"] --> REV
-    T --> REV{"<b>Analyst approves?</b><br/>— Local: a command"}
+    AN["Analysts write<br/>new trios"] --> FLOW
+    T --> FLOW["<b>Approval flow of section 9</b><br/>checks, judge, evaluation<br/>— Local: evaluation by command"]
+    FLOW -->|low risk| GB[("<b>Golden Bucket</b><br/>Cloud Storage, indexed<br/>in PostgreSQL<br/>— Local: file")]
+    FLOW -->|high risk| REV{"<b>Analyst approves?</b><br/>— Local: a person approves every<br/>suggestion with a command"}
     E --> REV
     REV -->|no| X["Rejected"]
-    REV -->|trio| GB[("<b>Golden Bucket</b><br/>Cloud Storage<br/>— Local: file")]
+    REV -->|trio| GB
     REV -->|test question| SET[("<b>Evaluation set</b><br/>Langfuse<br/>— Local: files in evals/")]
+    GB --> LIVE["Live: used for<br/>the next answers"]
+    GB -.->|"5% sample of<br/>automatic approvals"| REV
 
-    GB --> IDX["<b>Indexing job</b>, Cloud Run<br/>embeddings into pgvector<br/>— Local: at startup"]
     TONE["CEO's team<br/>edits the tone"] --> VER["<b>New version</b><br/>Langfuse prompts<br/>— Local: if time allows"]
     CODE["Developers change<br/>code, prompt or model"] --> VER
-    IDX --> EV
     VER --> EV
     SET --> EV{"<b>Evaluation passes?</b><br/>code checks + LLM judge<br/>— Local: one command"}
-    EV -->|yes| LIVE["Live: used for<br/>the next answers"]
+    EV -->|yes| LIVE
     EV -->|no| BACK["Not released"]
 
     classDef person fill:#fce8e6,stroke:#c5221f,color:#111
     classDef svc fill:#e8f0fe,stroke:#3367d6,color:#111
     classDef store fill:#e6f4ea,stroke:#188038,color:#111
     class AN,TONE,CODE,REV person
-    class IDX,VER,EV svc
+    class FLOW,VER,EV svc
     class GB,SET store
 ```
 
-The system never changes itself. A person approves every lesson, and the evaluation must pass before a
-change goes live.
+The assistant never changes its own instructions. People make every change to code, prompts, models, tone
+and shared definitions, and a person approves every test question. Only new examples that are low risk go
+live without a person deciding first, and analysts check a sample of them afterwards (section 9). In every
+case, the evaluation must pass before a change goes live. In the prototype, a person approves every
+suggestion with a command (spec 003).
