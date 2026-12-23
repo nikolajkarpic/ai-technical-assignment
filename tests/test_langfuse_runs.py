@@ -35,11 +35,12 @@ class Client:
         if self.fails == "scores":
             raise ConnectionError
         self.scores += request
+        return SimpleNamespace(accepted=0, rejected=len(request)) if self.fails == "refused" else None
 
 
 class Sender:
     def __init__(self):
-        self.sent, self.closed = [], False
+        self.sent, self.closed, self.lost = [], False, 0
 
     def send(self, record, extra):
         self.sent.append((record, extra))
@@ -111,6 +112,16 @@ def test_an_outage_stops_the_sending_and_nothing_else(make, fails):
     run.finish("passed", [])
     assert run.problem == "ConnectionError" and run._sender.closed
     assert len(run._sender.sent) == (0 if fails == "dataset" else 1)
+
+
+def test_lost_traces_and_refused_scores_are_reported(make):
+    run = make()
+    run._sender.lost = 2
+    run.finish("passed", [])
+    assert run.problem == "2 traces did not arrive"
+    run = make("refused")
+    run.add(CASES[0], [record()], "Hi", 1, [{"name": "passed", "value": 1.0, "data_type": "BOOLEAN", "comment": ""}])
+    assert run.problem == "Langfuse refused some scores"
 
 
 def test_only_a_finished_run_has_a_result(make):

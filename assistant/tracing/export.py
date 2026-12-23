@@ -160,6 +160,7 @@ class Sender:
         self._queue: Queue = Queue(_MAX_WAITING)
         self._closing = threading.Event()
         self._failing = False
+        self.lost = 0  # traces that did not arrive
         self._thread = threading.Thread(target=self._work, name="langfuse", daemon=True)
         self._thread.start()
 
@@ -169,6 +170,7 @@ class Sender:
         try:
             self._queue.put_nowait((record, dict(extra or {})))
         except Full:
+            self.lost += 1
             logger.warning("A trace was not sent to Langfuse, because too many are waiting. The local file has it.")
 
     def close(self, timeout_s: float = CLOSE_S) -> bool:
@@ -194,6 +196,7 @@ class Sender:
             if not sent and not self._failing:  # once per outage
                 logger.warning("Langfuse cannot be reached, or its keys are wrong (%s). Local traces go on.", problem)
             self._failing = not sent
+            self.lost += not sent
 
 
 def build_sender(settings: Settings) -> Sender | None:

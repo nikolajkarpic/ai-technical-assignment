@@ -109,7 +109,9 @@ class Run:
             CreateScoreRequest(id=f"{last.turn_id}-{score['name']}", **target, **score | {"comment": masked(score["comment"])})
             for score in scores
         ]
-        self._client.api.scores.create(request=requests)
+        response = self._client.api.scores.create(request=requests)
+        if getattr(response, "rejected", 0):  # a partly refused batch is not an error for the library
+            self.problem = "Langfuse refused some scores"
 
     def finish(self, result: str, rules: list[str]) -> None:
         """Without this entry, a run was interrupted."""
@@ -125,6 +127,8 @@ class Run:
             self._sender.send(end, extra)
         if not self._sender.close(_CLOSE_S) and self.problem is None:
             self.problem = "not all traces were sent in time"
+        elif self._sender.lost and self.problem is None:
+            self.problem = f"{self._sender.lost} traces did not arrive"
 
 
 def _record(case: dict, shown: str, seconds: float) -> TurnRecord:

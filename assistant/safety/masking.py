@@ -51,6 +51,13 @@ class Masker:
         names = find_names(text, self._brands, _placeholder_spans(text))
         return _replace(text, names, lambda raw: self._placeholder("NAME", raw))
 
+    def mask_known(self, text: str) -> str:
+        """Only the values masked earlier in this session. Unlike `mask`, it learns no new ones, so it is safe for
+        texts that the user did not write, such as traces: a false alarm there would block later answers."""
+        text = _clean(text)
+        spans = [span for span, words in self._find_known(text) if words not in self._public]
+        return _replace(text, spans, lambda raw: self._placeholders[key(raw)])
+
     def keep_numbers(self, text: str) -> None:
         """Do not use the numbers of these placeholders for other values, as in a chat that is opened again."""
         for kind, number in _PLACEHOLDER.findall(text):

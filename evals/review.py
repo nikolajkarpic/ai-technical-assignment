@@ -155,16 +155,21 @@ def compare_judge(settings: Settings, name: str | None) -> int:
         async with limit:
             return item["id"], *await judge(item["requirement"], item["conversation"], item["queries"], item["answer"], model)
 
-    async def ask_all() -> list[tuple[str, Verdict, str]]:
-        return await asyncio.gather(*(ask(item) for item in answers))
+    async def ask_all(items: list[dict]) -> list[tuple[str, Verdict, str] | BaseException]:
+        return await asyncio.gather(*(ask(item) for item in items), return_exceptions=True)
 
     judged_by = model.models[0].model_name
     verdicts = _verdicts(judged_by)
     if not person.keys() <= verdicts.keys():
-        results = asyncio.run(ask_all())
-        judged_by = results[0][2]  # as it is named in the results of a run
-        verdicts = {key: verdict for key, verdict, _ in results}
-        stored = {"fingerprint": fingerprint(), "verdicts": {key: v.model_dump() for key, v in verdicts.items()}}
-        _write("judge.json", _read("judge.json", {}) | {judged_by: stored})
+        results = asyncio.run(ask_all([item for item in answers if item["id"] not in verdicts]))
+        if judged := [given for given in results if not isinstance(given, BaseException)]:
+            judged_by = judged[0][2]  # as it is named in the results of a run
+            verdicts = _verdicts(judged_by) | verdicts | {key: verdict for key, verdict, _ in judged}
+            stored = {"fingerprint": fingerprint(), "verdicts": {key: v.model_dump() for key, v in verdicts.items()}}
+            _write("judge.json", _read("judge.json", {}) | {judged_by: stored})
+        if errors := [given for given in results if isinstance(given, BaseException)]:
+            print(f"The judge did not answer for {len(errors)} of {len(answers)} answers ({type(errors[0]).__name__}).")
+            print("The others are saved. Run the same command again to go on.")
+            return 1
     _show(judged_by, person, verdicts)
     return 0

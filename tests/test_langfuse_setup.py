@@ -60,6 +60,14 @@ def test_the_file_has_all_that_compose_and_the_settings_need(docker):
     assert settings.langfuse_base_url and settings.langfuse_public_key and settings.langfuse_secret_key
 
 
+def test_with_sudo_the_file_belongs_to_the_user(docker, monkeypatch):
+    owners = []
+    monkeypatch.setenv("SUDO_UID", "1000")
+    monkeypatch.setenv("SUDO_GID", "1001")
+    monkeypatch.setattr(langfuse_setup.os, "fchown", lambda file, *owner: owners.append(owner))
+    assert cli.main(["langfuse"]) == 0 and owners == [(1000, 1001)]
+
+
 def test_no_docker(docker, capsys):
     docker.found = False
     assert cli.main(["langfuse"]) == 1

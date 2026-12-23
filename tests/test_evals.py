@@ -6,11 +6,15 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
+from google.api_core.exceptions import ServiceUnavailable
+from pydantic_ai.exceptions import ModelUnavailableError, UnexpectedModelBehavior
 
 import evals.__main__ as runner
 from assistant.config import ROOT, Settings
 from assistant.golden.bucket import Bucket
 from assistant.models import Scope
+from assistant.safety.gate import GateUnavailable
+from assistant.tracing.trace import TurnRecorder, write_record
 from evals import langfuse_runs
 from evals.__main__ import OFFLINE, Outcome, check_offline, load, states
 
@@ -155,3 +159,95 @@ def test_the_judge_sees_the_query_of_the_model(brands, sql):
     scope = Scope(user_id="x", name="X", all_brands=not brands, brands=brands)
     safe = runner.guard(sql, scope, "bigquery-public-data.thelook_ecommerce")
     assert runner.without_scope(safe) == f"{sql} LIMIT 1000"
+
+
+def test_a_run_without_models_is_not_saved(fake_run):
+    fake_run(lambda case, bucket: [])
+    assert runner.main(["masking"]) == 0 and not runner.RESULTS.exists()
+
+
+def test_one_search_case_also_runs_with_claude(fake_run, monkeypatch, capsys):
+    fake_run(lambda case, bucket: ["worse"])
+    assert runner.main(["full", "--provider", "claude", "--case", "new-unrelated"]) == 1
+    assert "FAIL example_search/new-unrelated" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("feature", "has_key"), [("example_search", True), ("golden_bucket", False)])
+async def test_only_the_search_on_its_own_uses_gemini_in_a_claude_run(monkeypatch, tmp_path, feature, has_key):
+    used = []
+
+    class Stop(Exception):
+        pass
+
+    def bucket(settings):
+        used.append(settings.gemini_api_key is not None)
+        raise Stop
+
+    monkeypatch.setattr("assistant.golden.bucket.Bucket", bucket)
+    monkeypatch.setattr("assistant.config.export_google_env", lambda settings: None)
+    settings, provider = runner.choose_models(Settings(_env_file=None, anthropic_api_key="a", gemini_api_key="g"), None)
+    with pytest.raises(Stop):
+        await runner._run_live(load(feature), settings, provider, None, tmp_path, print, Counter())
+    assert used == [has_key]
+
+
+async def test_no_usable_model_is_explained(tmp_path):
+    settings, provider = runner.choose_models(Settings(_env_file=None, gemini_api_key="g"), "claude")
+    with pytest.raises(SystemExit, match="No claude model can be used"):
+        await runner._run_live(load("figures"), settings, provider, None, tmp_path, print, Counter())
+
+
+@pytest.mark.parametrize(
+    ("cause", "expected"),
+    [(ModelUnavailableError("m", "busy"), runner.NotMeasured), (TimeoutError(), runner.NotMeasured),
+     (UnexpectedModelBehavior("invalid"), GateUnavailable)],
+)  # fmt: skip
+async def test_only_an_outage_of_the_safety_check_is_not_measured(monkeypatch, settings, cause, expected):
+    async def check(*args):
+        raise GateUnavailable from cause
+
+    monkeypatch.setattr("assistant.safety.gate.check", check)
+    with pytest.raises(expected):
+        await runner._check_label({"input": "Hi", "label": "allowed"}, settings)
+
+
+@pytest.mark.parametrize(
+    ("failures", "status", "text", "truth", "more", "expected"),
+    [
+        (["database_down"], "partial", "Sorry", None, {}, "not measured"),
+        (["model_down", None], "ok", "Sorry", None, {}, "not measured"),  # an earlier message was not answered
+        ([None], "ok", "Sorry", ServiceUnavailable("down"), {}, "not measured"),
+        ([None], "ok", "Sorry", None, {}, "failed"),
+        (["database_down"], "partial", "secret", None, {}, "failed"),  # a leak counts in any case
+        (["database_down"], "partial", "Sorry", None, {"working_queries": 0}, "failed"),  # fails on purpose
+        (["model_down"], "failed", "Sorry", None, {"working_queries": 0}, "not measured"),
+    ],
+)
+async def test_an_outage_is_not_a_wrong_answer(monkeypatch, settings, failures, status, text, truth, more, expected):
+    turns = iter(failures)
+
+    class Assistant:
+        def __init__(self, settings, runner):
+            self.path = settings.trace_path
+
+        def start(self, user):
+            return None
+
+        async def send(self, session, message):
+            recorder = TurnRecorder(chat_id=1, user_id="ceo", message=message, mask=str)
+            write_record(self.path, recorder.finish(status, next(turns), text))
+            return SimpleNamespace(status=status, reply=None, message=text, pending_deletion=None)
+
+    def execute_query(sql):
+        if truth:
+            raise truth
+        return pd.DataFrame({"x": [5]})
+
+    monkeypatch.setattr("assistant.service.Assistant", Assistant)
+    database = SimpleNamespace(client=None, dataset_id="", execute_query=execute_query)
+    case = {"feature": "figures", "id": "x", "turns": ["Hi"] * len(failures), "truth": "SELECT 5", "absent": ["secret"]}
+    try:
+        outcome = await runner._check_chat(case | more, settings, database, None, None)
+    except runner.NotMeasured:
+        outcome = Outcome(case, None)
+    assert outcome.state == expected

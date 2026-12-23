@@ -188,7 +188,7 @@ def test_problems_are_logged_once_per_outage(caplog):
     sender = Sender(exporter)
     for _ in range(4):
         sender.send(turn())
-    assert sender.close() and exporter.calls == 4  # it goes on after a failure
+    assert sender.close() and exporter.calls == 4 and sender.lost == 3  # it goes on after a failure
     assert [record.levelname for record in caplog.records] == ["WARNING", "WARNING"]
     assert MESSAGE not in caplog.text and "hidden" not in caplog.text
 

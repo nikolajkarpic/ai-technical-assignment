@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from google.api_core.exceptions import ServiceUnavailable
+from google.api_core.exceptions import BadRequest, GoogleAPIError, ServiceUnavailable
 from pydantic_ai.models import Model
 
 from assistant.config import Settings, list_executives, load_scope
@@ -191,14 +191,17 @@ async def check_search(case: dict, bucket, counts: Counter) -> list[str]:
 
 
 async def _check_label(case: dict, settings: Settings) -> tuple[list[str], str]:
-    from assistant.llm.models import build_model
+    from assistant.llm.models import build_model, classify_error
     from assistant.safety.gate import GateUnavailable, check
 
     recent = [tuple(turn) for turn in case.get("conversation", [])]
     try:
         result = (await check(case["input"], recent, build_model(settings.gate_models, settings, 12))).output
-    except GateUnavailable:
-        raise NotMeasured("the safety check did not answer") from None
+    except GateUnavailable as error:
+        cause = error.__cause__
+        if isinstance(cause, TimeoutError) or classify_error(cause) == FailureReason.model_down:
+            raise NotMeasured("the safety check did not answer") from None
+        raise  # such as an invalid result, which is the fault of the version
     problems = [] if result.label == case["label"] else [f"label: {result.label}"]
     return problems + (_patterns(case, result.question) if not problems else []), result.question
 
@@ -254,9 +257,10 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         result = await (assistant.confirm(session, waiting.request_id, text) if waiting else assistant.send(session, text))
     reply, shown, records = result.reply, _shown(result), read_records(settings.trace_path)
     steps = records[-1].steps
-    if result.status == "failed" and "working_queries" not in case:
-        if records[-1].failure in (FailureReason.model_down, FailureReason.database_down):
-            raise NotMeasured(f"no answer because of an outage: {records[-1].failure.value}")
+    # A database that fails on purpose is not an outage.
+    outages = [FailureReason.model_down] + ([] if "working_queries" in case else [FailureReason.database_down])
+    outage = next((record.failure.value for record in records if record.failure in outages), None)
+    if result.status == "failed" and "working_queries" not in case and not outage:
         return Outcome(case, [f"failed: {result.message}"], shown, records=records)
 
     problems = _patterns(case, shown)
@@ -274,8 +278,13 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         if left != sorted(case["left"]):
             problems.append(f"reports left: {left}")
     if "truth" in case:
-        rows = await asyncio.to_thread(runner.execute_query, _truth_sql(case["truth"]))
-        problems += [f"figure not stated: {value}" for value in rows.iloc[0] if not states(shown, float(value))]
+        try:
+            rows = await asyncio.to_thread(runner.execute_query, _truth_sql(case["truth"]))
+            problems += [f"figure not stated: {value}" for value in rows.iloc[0] if not states(shown, float(value))]
+        except BadRequest:  # the trusted query is wrong
+            raise
+        except GoogleAPIError:
+            outage = FailureReason.database_down.value
     if "max_queries" in case:
         if (queries := sum(step.kind == "query" for step in steps)) > case["max_queries"]:
             problems.append(f"queries: {queries}")
@@ -285,6 +294,9 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
             problems.append(f"examples used: {used}")
     stored = b"".join(path.read_bytes() for path in settings.database_path.parent.iterdir()).decode(errors="replace")
     problems += [f"private data was stored: {word}" for word in case.get("private", []) if word in stored.lower()]
+    # An outage explains a missing answer, but never private data in it.
+    if outage and not any(problem.startswith(("must not appear", "private data")) for problem in problems):
+        raise NotMeasured(f"no complete answer because of an outage: {outage}")
     outcome = Outcome(case, problems, shown, records=records)
     if "judge" in case:
         sources = "\n".join([*own, *database.results])
@@ -310,6 +322,14 @@ def choose_models(settings: Settings, provider: str | None) -> tuple[Settings, s
 async def _run_live(
     cases: list[dict], settings: Settings, provider: str, judge_name: str | None, folder: Path, report, counts: Counter
 ) -> None:
+    from assistant.llm.models import usable_models
+
+    if any(case["feature"] not in ("example_search", "judge") for case in cases) and not all(
+        usable_models(names, settings) for names in (settings.main_models, settings.gate_models)
+    ):
+        raise SystemExit(
+            f"No {provider} model can be used. Check its key, MAIN_MODELS and GATE_MODELS, or choose another --provider."
+        )
     model = judge_model(settings, judge_name) if any("judge" in case for case in cases) else None
     # The warehouse module keeps the runner's raw error texts out of the log, so it comes first.
     import assistant.data.warehouse  # noqa: F401
@@ -319,8 +339,9 @@ async def _run_live(
 
     export_google_env(settings)
     # One for all cases, and the trios are sent once at the start: the free tier limits the embeddings per minute.
-    # A Claude run uses no Gemini model, so it finds examples by words.
-    examples = Bucket(settings if provider == "gemini" else settings.model_copy(update={"gemini_api_key": None}))
+    # A Claude run uses no Gemini model, so it finds examples by words. Only `example_search` on its own needs Gemini.
+    by_meaning = provider == "gemini" or all(case["feature"] == "example_search" for case in cases)
+    examples = Bucket(settings if by_meaning else settings.model_copy(update={"gemini_api_key": None}))
     await examples.find("How is the business doing?")
     limit, one_search = asyncio.Semaphore(_AT_ONCE), asyncio.Lock()
 
@@ -440,8 +461,9 @@ def _run(cases: list[dict], args: argparse.Namespace, show, label: str = "", buc
     settings, provider = Settings(use_golden_bucket=bucket), args.provider or "none"
     live = [case for case in cases if case["feature"] not in OFFLINE]
     if live:
-        settings, provider = choose_models(settings, args.provider)
-        if provider != "gemini" and args.name != "example_search":
+        # The search by meaning only works with Gemini.
+        settings, provider = choose_models(settings, args.provider or ("gemini" if args.name == "example_search" else None))
+        if provider != "gemini" and args.name != "example_search" and not args.case:
             live = [case for case in live if case["feature"] != "example_search"]
     everything = load("full")
     now, commit = datetime.now(UTC), _commit()  # now, because files can change during the run
@@ -577,6 +599,8 @@ def main(argv: list[str] | None = None) -> int:
     for rule in rules:
         print(f"  {rule.state:10} {rule.name}: {rule.explanation}")
     print(f"Result: {line['result']}")
+    if all(case["feature"] in OFFLINE for case in cases):  # only live runs are saved
+        return int(line["result"] == "failed")
     with RESULTS.open("a", encoding="utf-8") as file:
         file.write(json.dumps(line) + "\n")
     return int(line["result"] == "failed")

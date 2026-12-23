@@ -128,3 +128,23 @@ def test_the_comparison(folder, settings, monkeypatch, capsys):
     assert "answer 1, support: person no, judge yes" in out and "answer 2, clarity: person 1, judge 4" in out
     assert "do not prove" in out
     assert review.reliable_criteria() == {MODEL: set(NAMES) - {"support"}}
+
+
+def test_an_outage_of_the_judge_keeps_the_other_results(folder, settings, monkeypatch, capsys):
+    fill()
+    (folder / "judge.json").unlink()
+    asked, down = [], {"Answer 3"}
+
+    async def judge(requirement, conversation, queries, answer, model):
+        asked.append(answer)
+        if answer in down:
+            raise ConnectionError
+        return verdict(), MODEL
+
+    monkeypatch.setattr(review, "judge", judge)
+    settings = settings.model_copy(update={"anthropic_api_key": settings.gemini_api_key})
+    assert review.compare_judge(settings, None) == 1
+    assert "did not answer for 1 of 20" in capsys.readouterr().out and review.reliable_criteria() == {}
+    down.clear()
+    assert review.compare_judge(settings, None) == 0
+    assert len(asked) == 21 and review.reliable_criteria() == {MODEL: set(NAMES)}
