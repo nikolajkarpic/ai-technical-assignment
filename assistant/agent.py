@@ -107,6 +107,7 @@ class Deps(BaseModel):
     # Fixed for the turn: Claude rejects its earlier thinking when the instructions change between requests.
     _now: datetime = PrivateAttr(default_factory=lambda: datetime.now(UTC))
     _queries: int = PrivateAttr(0)
+    _results: dict[str, QueryResult] = PrivateAttr(default_factory=dict)  # by the exact SQL
     _errors_in_a_row: int = PrivateAttr(0)
     _checked_empty: bool = PrivateAttr(False)
     _query_worked: bool = PrivateAttr(False)  # also with an empty result
@@ -265,7 +266,10 @@ async def run_query(ctx: RunContext[Deps], sql: str, purpose: str) -> QueryResul
     if deps._queries >= deps.settings.max_queries:
         deps._failure = FailureReason.limit_reached
         raise ToolFailed(f"The limit of {deps.settings.max_queries} queries is used up. {USE_WHAT_YOU_HAVE}")
-    deps._queries += 1
+    deps._queries += 1  # a repeated query counts too, so that a loop ends
+    if (earlier := deps._results.get(sql.strip())) is not None:
+        deps.recorder.add_step("check", "repeated query", rows=earlier.total_rows)
+        return earlier
 
     purpose = _purpose(purpose, deps.masker)
     try:
@@ -290,6 +294,7 @@ async def run_query(ctx: RunContext[Deps], sql: str, purpose: str) -> QueryResul
         deps._failure = error.reason
         raise ToolFailed(f"{error} Do not query again. {USE_WHAT_YOU_HAVE}") from None
 
+    deps._results[sql.strip()] = result
     deps.recorder.add_usage(bytes_scanned=result.bytes_scanned)
     for text in _texts(result.rows):
         deps.masker.note_public(text)

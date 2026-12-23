@@ -34,6 +34,13 @@ from tests.conftest import scripted_model
 
 SQL = "SELECT SUM(sale_price) AS revenue FROM order_items"
 QUERY = ("run_query", {"sql": SQL, "purpose": "Checking revenue"})
+
+
+def query(number):
+    """A query that differs from the others only in its limit."""
+    return ("run_query", {"sql": f"{SQL} LIMIT {number}", "purpose": "Checking revenue"})
+
+
 BROKEN = ("run_query", {"sql": "SELECT FROM WHERE", "purpose": "Checking revenue"})
 ANSWER = {"kind": "answer", "text": "Revenue was $1,234."}
 HELLO = {"kind": "answer", "text": "Hello, how can I help?"}
@@ -183,7 +190,7 @@ async def test_failed_query_is_corrected(deps, fake_runner):
 async def test_a_failure_after_a_good_query_makes_the_report_incomplete(deps, fake_runner):
     fake_runner.dry_runs = [1000, *[api.ServiceUnavailable("down")] * 3]
     fake_runner.results = [frame()]
-    outcome = await ask(deps, QUERY, QUERY, REPORT)
+    outcome = await ask(deps, QUERY, query(5), REPORT)
     assert (outcome.failure, outcome.reply.missing) == (FailureReason.database_down, MISSING_TEXT)
 
 
@@ -226,7 +233,7 @@ async def test_query_limit_also_counts_parallel_calls(make_deps, diesel, fake_ru
     deps, seen = make_deps(diesel, max_queries=3), []
     fake_runner.results = [frame() for _ in range(9)]
     partial = {**ANSWER, "missing": "The other months."}
-    outcome = await ask(deps, [QUERY, QUERY], [QUERY, QUERY, QUERY], partial, seen=seen)
+    outcome = await ask(deps, [query(1), query(2)], [query(3), query(4), query(5)], partial, seen=seen)
     assert len(fake_runner.executed) == 3
     assert seen[-1].count("limit of 3 queries is used up") == 2
     assert outcome.failure == FailureReason.limit_reached
@@ -554,6 +561,19 @@ async def test_request_limit(make_deps, diesel, fake_runner):
     outcome = await ask(deps, *[QUERY] * 8, ANSWER)
     assert len(fake_runner.executed) == 1
     assert (outcome.failure, outcome.reply.missing) == (FailureReason.limit_reached, MISSING_TEXT)
+
+
+async def test_a_repeated_query_is_not_run_again(deps, fake_runner):
+    fake_runner.results = [frame()]
+    outcome = await ask(deps, QUERY, QUERY, ANSWER)
+    assert len(fake_runner.executed) == 1 and outcome.reply.text == ANSWER["text"]
+    assert [step.name for step in record(deps).steps if step.kind == "check"] == ["repeated query"]
+
+
+async def test_a_loop_of_the_same_query_ends(deps, fake_runner):
+    fake_runner.results = [frame()]
+    await ask(deps, *[QUERY] * 30, ANSWER)
+    assert len(fake_runner.executed) == 1 and deps._queries == deps.settings.max_queries
 
 
 async def test_token_limit(make_deps, diesel, fake_runner):
