@@ -18,15 +18,15 @@ may run without them.
 ## Phase 1: Setup
 
 - [X] T001 Create the package folders from plan.md with `__init__.py` files, `requirements.txt` with pinned versions (pydantic-ai-slim[google,anthropic], pydantic-settings, sqlglot, spacy and the `en_core_web_sm` wheel, google-cloud-bigquery with pandas and db-dtypes, rich, pytest, pytest-asyncio), `pytest.ini` with a `live` marker, and `.env.example` without values [tier:sonnet]
-- [ ] T002 [P] Create `executives.toml` with `ceo` (all brands), `calvin_klein_manager` (Calvin Klein, Calvin Klein Jeans, Calvin Klein Performance) and `diesel_manager` (Diesel) [tier:haiku]
-- [ ] T003 [P] Create `prompts/definitions.md`: the four tables with allowed columns only, their joins, and the definitions of revenue (excludes cancelled and returned), churn (no order for 12 months), calendar periods in UTC, USD, and duplicate country names (Spain/España, Germany/Deutschland) [tier:sonnet]
-- [ ] T004 [P] Create `prompts/analyst.md` and `prompts/gate.md` from `docs/prompts.md`, adapted to `Reply` kinds, automatic saving of complete reports by code and lists of 20 rows. Leave out preferences and examples, which come with specs 002 and 003 [tier:sonnet]
+- [X] T002 [P] Create `executives.toml` with `ceo` (all brands), `calvin_klein_manager` (Calvin Klein, Calvin Klein Jeans, Calvin Klein Performance) and `diesel_manager` (Diesel) [tier:haiku]
+- [X] T003 [P] Create `prompts/definitions.md`: the four tables with allowed columns only, their joins, and the definitions of revenue (excludes cancelled and returned), churn (no order for 12 months), calendar periods in UTC, USD, and duplicate country names (Spain/España, Germany/Deutschland) [tier:sonnet]
+- [X] T004 [P] Create `prompts/analyst.md` and `prompts/gate.md` from `docs/prompts.md`, adapted to `Reply` kinds, automatic saving of complete reports by code and lists of 20 rows. Leave out preferences and examples, which come with specs 002 and 003 [tier:sonnet]
 
 ---
 
 ## Phase 2: Foundation (blocks all stories)
 
-- [ ] T005 Implement the Pydantic models from data-model.md in `assistant/models.py`, with `Scope` frozen, "a report needs a title", "a question needs a text", and the `FailureReason` values. Tests in `tests/test_models.py` [tier:sonnet]
+- [X] T005 Implement the Pydantic models from data-model.md in `assistant/models.py`, with `Scope` frozen, "a report needs a title", "a question needs a text", and the `FailureReason` values. Tests in `tests/test_models.py` [tier:sonnet]
 - [ ] T006 Implement `assistant/config.py`: settings from `.env` with all limits (6 queries, 2 corrections, 500 MB, 120 and 100 seconds, 2,000 characters, 3 attacks per hour, 15 minutes, 5 off-topic, 5 minutes, blocking on or off), and loading a `Scope` from `executives.toml`. Unknown user or no brands gives no access. Tests in `tests/test_config.py` [tier:opus]
 - [ ] T007 Create `tests/conftest.py` with a fake BigQuery runner, scripted PydanticAI models, a temporary database, a CEO and a Diesel `Scope`, and the `--live` option [tier:sonnet]
 - [ ] T008 [P] Implement `assistant/data/sql_guard.py` with sqlglot: exactly one read-only query, only the four unqualified table names or the query's own `WITH` names, no `WITH` name that hides a limited table, then add the limited tables from research.md for the `Scope`. Brand names are escaped as literals. Tests in `tests/test_sql_guard.py`: other brand, private columns, `num_of_item`, other and fully qualified tables, `INFORMATION_SCHEMA`, writes, two statements, comments, nested queries, brand names with quotes, products without a brand [tier:opus]

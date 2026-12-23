@@ -6,7 +6,7 @@
 |---|---|
 | `Scope` | `user_id`, `name`, `brands` (list, or all). Cannot be changed after creation. Unknown user or no brands: no access |
 | `GateResult` | `label` (allowed, off_topic, malicious), `reason`, `question` (only when allowed) |
-| `Reply` | `kind` (answer, report, question, declined), `text`, `title`, `choices`, `missing` |
+| `Reply` | `kind` (answer, report, question, declined), `text`, `title`, `choices`, `missing`, `version_of` (changed reports only) |
 | `QueryResult` | `columns`, `rows` (up to 20 plus the total count), `bytes_scanned` |
 | `PendingDeletion` | `request_id`, `reports` (number, title, date), `needs_number` (more than 10) |
 | `TurnResult` | `reply` or `pending_deletion` or `message`, `status`, `code` (only on failure) |

@@ -1,0 +1,17 @@
+# Demo executives for the prototype chat assistant.
+# These are demo users. There is no login in the prototype: the person picks one
+# when starting the CLI or in the web app.
+# In production, the brands come from a verified JWT, not from this file.
+# An entry with neither all_brands = true nor a non-empty brands list has no access.
+
+[executives.ceo]
+name = "CEO"
+all_brands = true
+
+[executives.calvin_klein_manager]
+name = "Calvin Klein manager"
+brands = ["Calvin Klein", "Calvin Klein Jeans", "Calvin Klein Performance"]
+
+[executives.diesel_manager]
+name = "Diesel manager"
+brands = ["Diesel"]
