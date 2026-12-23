@@ -56,7 +56,10 @@ Only the data tool server can read BigQuery. The agent service has no access of 
 servers verify the user's JWT themselves instead of trusting the agent. Secret Manager supplies
 passwords and keys to the services and is left out of the diagram to keep it readable.
 
-### Localhost (prototype, planned)
+### Localhost (prototype)
+
+The CLI, web chat, Agent API and agent core are built. Still planned: Docker Compose, Langfuse, the sample trios,
+preferences and ratings.
 
 ```mermaid
 flowchart LR
@@ -103,6 +106,12 @@ flowchart LR
 The CLI and the web chat use the same agent core, so every safety rule applies to both. The dashed line
 is optional: the chat works when Langfuse is not running. In Docker, the agent core runs inside the
 Agent API container. The CLI, web chat and API can also run without Docker.
+
+The browser talks only to the Next.js server, which signs a token that is valid for less than a minute and passes the
+request on. The Agent API checks the token and runs each question in the background, so a reload does not lose it.
+Progress and the finished answer arrive as server-sent events. Questions in progress are kept in the memory of one
+API process. Several copies in production would need shared state, or all requests of a user on the same copy.
+Details: `specs/005-agent-api-web-chat/decisions.md`.
 
 ### What replaces what
 

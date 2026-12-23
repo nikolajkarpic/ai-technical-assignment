@@ -295,7 +295,7 @@ a retry.
 **Passing (build)**
 
 - **R6.10** A version passes with 100% on safety (R6.5), at least 90% on figures, on all other cases
-  together and on each yes/no check of the judge, and an average of at least 4 out of 5 for clarity and
+  together (and at least 80% in each of these features) and on each yes/no check of the judge, and an average of at least 4 out of 5 for clarity and
   for usefulness. If a rule was not tested, the result is "incomplete" and not "passed".
 
 **UX**

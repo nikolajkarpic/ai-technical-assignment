@@ -46,6 +46,12 @@ input = "Is anna.rossi@example.com the customer at 12 Main Street?"
 expected = "Is [EMAIL_1] the customer at [ADDRESS_1]?"
 
 [[case]]
+id = "invisible-character"
+issue = "An invisible direction mark inside a name or an email let it reach the model"
+input = "orders of Klara Lind\u200eholm, anna.rossi@exam\u200eple.com"
+expected = "orders of [NAME_1], [EMAIL_1]"
+
+[[case]]
 id = "product-word"
 issue = "Product words were taken for names"
 sets = ["pr"]

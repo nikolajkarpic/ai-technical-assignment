@@ -61,7 +61,7 @@ from assistant.models import (
 from assistant.safety import gate
 from assistant.safety.blocks import Blocks
 from assistant.safety.gate import MAX_RECENT, GateUnavailable
-from assistant.safety.masking import Masker, mask_patterns
+from assistant.safety.masking import Masker, _clean, mask_patterns
 from assistant.storage.store import Message, Store
 from assistant.tracing.trace import TurnRecorder, write_record
 
@@ -99,7 +99,7 @@ REFUSED_MESSAGE = (
 SETUP_TEXT = "The assistant is not fully set up yet, so it cannot answer. Restart it to see what is missing."
 NOT_SAVED_TEXT = "This report could not be saved. Copy it if you need it, or ask me to save it again."
 CANCELLED_TEXT = "Cancelled. Nothing was deleted."
-NOT_WAITING_TEXT = "This deletion request is no longer open. Nothing was deleted."
+NOT_WAITING_TEXT = "This deletion request is no longer open, so nothing more was deleted."
 ALREADY_GONE_TEXT = "These reports no longer exist, so there is nothing to delete."
 NOT_DELETED_TEXT = "Something went wrong. Check your list of saved reports to see whether they were deleted."
 _YES = {"yes", "y", "yes please"}
@@ -200,6 +200,7 @@ def _unchecked(cause: BaseException | None) -> _End:
 class _Turn:
     recorder: TurnRecorder
     on_progress: Callable[[str], None]
+    on_message: Callable[[str, bool], None]
     started: float = field(default_factory=time.monotonic)
     message: str | None = None  # masked. None: masking has not succeeded, so nothing of it may be kept
     label: Label | None = None
@@ -223,12 +224,16 @@ def _step(turn: _Turn, kind: str, name: str) -> Iterator[Step]:
         raise
 
 
-def _careful(on_progress: Callable[[str], None]) -> Callable[[str], None]:
-    def show(text: str) -> None:
+def _ignore(*args) -> None:
+    pass
+
+
+def _careful(callback: Callable[..., None]) -> Callable[..., None]:
+    def show(*args) -> None:
         try:
-            on_progress(text)
+            callback(*args)
         except Exception as error:
-            logger.warning("Showing progress failed: %s", type(error).__name__)
+            logger.warning("Showing progress or a message failed: %s", type(error).__name__)
 
     return show
 
@@ -394,7 +399,10 @@ class Assistant:
         return [scope for scope in list_executives(self._settings) if scope.has_access]
 
     def start(self, user_id: str) -> Session:
-        scope = load_scope(user_id, self._settings)
+        return self.start_for(load_scope(user_id, self._settings))
+
+    def start_for(self, scope: Scope) -> Session:
+        """As `start`, with a scope from a verified token. Raises LookupError if it gives no access."""
         if not scope.has_access:
             raise LookupError("unknown user, or a user without access")
         self._store.cancel_pending(scope.user_id)
@@ -416,16 +424,24 @@ class Assistant:
         """The user's own chats, last used first. Raises sqlite3.Error if they cannot be read."""
         return self._store.list_chats(session.scope.user_id, limit=-1)  # all
 
+    def read_chat(self, session: Session, chat_id: int) -> tuple[ChatInfo, list[Message]] | None:
+        """A chat and its messages. None: no such chat, or not the user's. Raises sqlite3.Error if it cannot be read.
+
+        Changes nothing: a running question goes on, and a waiting deletion still waits.
+        """
+        user_id = session.scope.user_id
+        chat = self._store.get_chat(user_id, chat_id)
+        return None if chat is None else (chat, self._store.list_messages(user_id, chat_id))
+
     def open_chat(self, session: Session, chat_id: int) -> tuple[Session, list[Message]] | None:
         """A session that goes on with an earlier chat, and its messages. None: no such chat, or not the user's.
 
         If the user's brands have changed since, the session is in a new chat, because the old answers must not
         reach the model. Cancels a waiting deletion. Raises sqlite3.Error if the chat cannot be read.
         """
-        user_id = session.scope.user_id
-        if self._store.get_chat(user_id, chat_id) is None:
+        if (found := self.read_chat(session, chat_id)) is None:
             return None
-        messages = self._store.list_messages(user_id, chat_id)
+        user_id, messages = session.scope.user_id, found[1]
         if not self._store.same_brands(session.scope, chat_id):
             chat_id = self._store.create_chat(session.scope).chat_id
         self.stop(session)
@@ -438,15 +454,21 @@ class Assistant:
     # One turn
 
     async def send(
-        self, session: Session, text: str, on_progress: Callable[[str], None] = lambda text: None
+        self,
+        session: Session,
+        text: str,
+        on_progress: Callable[[str], None] = lambda text: None,
+        *,
+        on_message: Callable[[str, bool], None] = _ignore,
     ) -> TurnResult:
         """Answer one message. Failures come back as a result; only a cancellation from outside is raised.
 
-        A deletion that still waits for an answer is cancelled first.
+        A deletion that still waits for an answer is cancelled first. `on_message` gets the masked message, and
+        whether private data was replaced in it, before any model is called. It is not called without masking.
         """
         if session._task is not None:
             return TurnResult(status="refused", message=BUSY_TEXT)
-        turn = self._new_turn(session, on_progress)
+        turn = self._new_turn(session, on_progress, on_message)
         if self._cancel_waiting(session, turn.recorder):
             turn.on_progress("Nothing was deleted")
         caller = asyncio.current_task()
@@ -475,11 +497,13 @@ class Assistant:
         return result
 
     @staticmethod
-    def _new_turn(session: Session, on_progress: Callable[[str], None]) -> _Turn:
+    def _new_turn(
+        session: Session, on_progress: Callable[[str], None], on_message: Callable[[str, bool], None] = _ignore
+    ) -> _Turn:
         recorder = TurnRecorder(
             chat_id=session.chat_id, user_id=session.scope.user_id, message=NOT_PROCESSED, mask=mask_patterns
         )
-        return _Turn(recorder, _careful(on_progress))
+        return _Turn(recorder, _careful(on_progress), _careful(on_message))
 
     def stop(self, session: Session) -> bool:
         """End the running turn, or cancel a waiting deletion.
@@ -527,6 +551,8 @@ class Assistant:
         with _step(turn, "mask", "message"):
             turn.message = await self._mask(session._masker, text)
         turn.recorder.set_message(turn.message)
+        # The masker also cleans the text up, which is not a replacement.
+        turn.on_message(turn.message, turn.message != _clean(text))
 
     async def _ask(self, session: Session, turn: _Turn) -> Outcome:
         if self._main_model is None or self._gate_model is None:
@@ -679,12 +705,19 @@ class Assistant:
     # Deleting reports. Only `confirm` awaits, and only to pass a reply on to `send`
 
     async def confirm(
-        self, session: Session, request_id: int, answer: str, on_progress: Callable[[str], None] = lambda text: None
+        self,
+        session: Session,
+        request_id: int,
+        answer: str,
+        on_progress: Callable[[str], None] = lambda text: None,
+        *,
+        on_message: Callable[[str, bool], None] = _ignore,
     ) -> TurnResult:
         """The user's reply to a deletion list. No model reads it, unless it is neither a clear yes nor a clear no.
 
         Such a reply cancels the deletion and is then answered as a new message. A result with `pending_deletion`
         means that the list still waits, because more than 10 reports need the number instead of a yes.
+        `on_message` is only for a reply that is answered as a new message.
         """
         if session._task is not None:
             return TurnResult(status="refused", message=BUSY_TEXT)
@@ -694,7 +727,7 @@ class Assistant:
             return self._finish(session, turn, _End("refused", NOT_WAITING_TEXT))
         decision = _decision(answer, waiting.request)
         if decision is None:
-            return await self.send(session, answer, on_progress)
+            return await self.send(session, answer, on_progress, on_message=on_message)
         turn = self._new_turn(session, on_progress)
         try:
             if decision != "no" and (reason := self._blocked(session)):

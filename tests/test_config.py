@@ -31,6 +31,7 @@ def test_defaults():
     s = make()
     assert s.google_cloud_project == ""
     assert s.gemini_api_key is s.anthropic_api_key is s.google_application_credentials is None
+    assert s.web_jwt_secret is None
     assert s.main_models == [
         "claude-sonnet-5-6",
         "gemini-helium",
@@ -98,7 +99,7 @@ def test_bad_lists_rejected(monkeypatch, value):
 
 @pytest.mark.parametrize("value", ["", "  "])
 @pytest.mark.parametrize(
-    "name", ["gemini_api_key", "anthropic_api_key", "google_application_credentials"]
+    "name", ["gemini_api_key", "anthropic_api_key", "web_jwt_secret", "google_application_credentials"]
 )
 def test_empty_counts_as_missing(monkeypatch, name, value):
     assert getattr(make(**{name: value}), name) is None
@@ -109,8 +110,9 @@ def test_empty_counts_as_missing(monkeypatch, name, value):
 def test_keys_are_not_visible(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", SECRET)
     monkeypatch.setenv("ANTHROPIC_API_KEY", SECRET)
+    monkeypatch.setenv("WEB_JWT_SECRET", SECRET)
     s = make()
-    assert s.gemini_api_key.get_secret_value() == SECRET
+    assert s.gemini_api_key.get_secret_value() == s.web_jwt_secret.get_secret_value() == SECRET
     assert SECRET not in repr(s) + str(s) + s.model_dump_json()
 
     monkeypatch.setenv("QUERY_PHASE_S", "500")
