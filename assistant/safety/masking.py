@@ -15,6 +15,7 @@ from assistant.safety.phrases import Key, Phrases, Span, brand_phrases, default_
 
 BRANDS_PATH = Path(__file__).with_name("brands.txt")
 
+_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")  # a backslash before punctuation is not shown
 _PLACEHOLDER = re.compile(r"\[(NAME|EMAIL|PHONE|ADDRESS|LOCATION)(?:_(\d{1,6}))?\]")
 _INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u00ad"))
 
@@ -58,6 +59,7 @@ class Masker:
     def find_private(self, text: str) -> list[str]:
         """The kinds of private data in an answer, such as "email", never the values."""
         text = _clean(text)
+        text += "\n\n" + _ESCAPE.sub(r"\1", text) if "\\" in text else ""  # also as Markdown shows it: a\@b.com
         kinds = {kind for kind, find in FINDERS if any(True for _ in find(text))}
         for _, words in self._find_known(text):
             if words not in self._public:

@@ -25,6 +25,14 @@ test("approximate figures are not crossed out", async ({ page }) => {
   await expect(answers(page).locator("del")).toHaveCount(0);
 });
 
+test("no line of an answer vanishes and no character code is decoded", async ({ page }) => {
+  await choose(page);
+  await ask(page, "List them\n\n[Total]: $500\n\n[^1]: a note\n\nx&#64;y"); // the scripted answer repeats it
+  await expect(answers(page)).toContainText("[Total]: $500");
+  await expect(answers(page)).toContainText("[^1]: a note");
+  await expect(answers(page)).toContainText("x&#64;y");
+});
+
 test("an unsafe answer runs nothing, loads nothing and shows no image", async ({ page }) => {
   const hosts = new Set<string>();
   page.on("request", (request) => hosts.add(new URL(request.url()).hostname));

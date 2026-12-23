@@ -52,11 +52,20 @@ const components: Components = {
   ),
 };
 
+/** As in `_Markdown` of assistant/cli.py: a `[NAME_1]: $500` line must not vanish as a link definition, and `&#64;` must
+ * not turn into a character that the check for private data did not see. */
+function keepAsWritten(this: any) {
+  const data = this.data();
+  (data.micromarkExtensions ??= []).push({
+    disable: { null: ["definition", "gfmFootnoteDefinition", "characterReference"] },
+  });
+}
+
 export function Markdown({ text }: { text: string }) {
   return (
     <div className="min-w-0 space-y-3 leading-relaxed [overflow-wrap:anywhere]">
       {/* singleTilde: otherwise "~5% (~$300)", two approximate figures, is shown crossed out. */}
-      <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }]]} components={components}>
+      <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], keepAsWritten]} components={components}>
         {text}
       </ReactMarkdown>
     </div>

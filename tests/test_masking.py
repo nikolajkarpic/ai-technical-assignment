@@ -196,6 +196,12 @@ def test_placeholders_from_an_earlier_session_are_not_reused():
     assert Masker().mask("[NAME_1] and John Smith") == "[NAME_1] and [NAME_2]"
 
 
+def test_find_private_sees_the_text_as_markdown_shows_it():
+    assert Masker().find_private(r"Write to jane.doe\@example.com") == ["email"]
+    assert Masker().find_private(r"Write to jane.doe@example\.com") == ["email"]
+    assert Masker().find_private(r"Sales \~5% \(\$300\) in C:\May") == []
+
+
 def test_find_private_returns_only_kinds():
     text = "jane@example.com, +381 64 123 4567, 12 Main Street, 44.7866, 20.4489"
     assert Masker().find_private(text) == ["address", "email", "location", "phone"]

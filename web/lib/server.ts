@@ -23,7 +23,11 @@ const inRoot = (file: string) => path.resolve(/* turbopackIgnore: true */ proces
 function setting(name: "EXECUTIVES_PATH" | "WEB_JWT_SECRET"): string | undefined {
   if (process.env[name]) return process.env[name];
   try {
-    return parseEnv(readFileSync(inRoot(".env"), "utf8"))[name];
+    const text = readFileSync(inRoot(".env"), "utf8");
+    const line = new RegExp(`^[ \\t]*(?:export[ \\t]+)?${name}[ \\t]*=[ \\t]*(.*)$`, "gm");
+    const raw = [...text.matchAll(line)].at(-1)?.[1];
+    // parseEnv ends a value without quotes at any "#". The API's parser needs a space before it.
+    return raw && !/^['"]/.test(raw) ? raw.replace(/\s+#.*$/, "").trim() : parseEnv(text)[name];
   } catch {
     return undefined; // no .env file is the same as no value
   }
