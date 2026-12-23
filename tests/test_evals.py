@@ -10,6 +10,7 @@ import pytest
 import evals.__main__ as runner
 from assistant.config import ROOT, Settings
 from assistant.golden.bucket import Bucket
+from assistant.models import Scope
 from evals import langfuse_runs
 from evals.__main__ import OFFLINE, Outcome, check_offline, load, states
 
@@ -146,3 +147,11 @@ async def test_an_unavailable_search_is_not_a_wrong_one(settings):
     with pytest.raises(runner.NotMeasured):
         await runner.check_search(case, bucket, counts := Counter())
     assert not counts
+
+
+@pytest.mark.parametrize("brands", [(), ("Diesel",)])
+@pytest.mark.parametrize("sql", ["SELECT COUNT(*) AS n FROM users", "WITH b AS (SELECT id FROM users) SELECT id FROM b"])
+def test_the_judge_sees_the_query_of_the_model(brands, sql):
+    scope = Scope(user_id="x", name="X", all_brands=not brands, brands=brands)
+    safe = runner.guard(sql, scope, "bigquery-public-data.thelook_ecommerce")
+    assert runner.without_scope(safe) == f"{sql} LIMIT 1000"

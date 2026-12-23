@@ -33,6 +33,7 @@ CASES = Path(__file__).with_name("cases")
 RESULTS = Path(__file__).with_name("results.jsonl")  # one line per live run of a whole set
 OFFLINE = ("masking", "sql", "word_search")
 DATASET = "bigquery-public-data.thelook_ecommerce"
+_SCOPE = re.compile(r"^WITH products AS .*?`users`(?: WHERE id IN \(SELECT user_id FROM order_items\) LIMIT \d+)?\)")
 _AT_ONCE = 4  # live cases, because of the rate limits
 _JUDGE_ROWS = 100  # as many as the assistant sees
 _NUMBER = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s?(k|m|thousand|million)?\b", re.I)
@@ -126,6 +127,12 @@ def _truth_sql(sql: str) -> str:
     return re.sub(r"\{(last_month|month_before):([\w.]+)\}", period, sql).replace("{d}", f"`{DATASET}`")
 
 
+def without_scope(sql: str) -> str:
+    """The query as the model wrote it, without the limited tables that the SQL guard puts in front."""
+    own = _SCOPE.sub("", sql)
+    return f"WITH {own[2:]}" if own.startswith(", ") else own.removeprefix(" ")
+
+
 class _Database:
     """The real one. Keeps the results for the judge, and can fail after some queries."""
 
@@ -142,7 +149,7 @@ class _Database:
         # Without the limited tables that our code puts in front, which hold no private columns.
         rows = frame.head(_JUDGE_ROWS).to_csv(index=False)
         cut = f"Only the first {_JUDGE_ROWS} of {len(frame)} rows are shown.\n" if len(frame) > _JUDGE_ROWS else ""
-        self.results.append(f"{sql.rpartition('9223372036854775807) ')[2]}\n{rows}{cut}")
+        self.results.append(f"{without_scope(sql)}\n{rows}{cut}")
         return frame
 
 

@@ -28,7 +28,7 @@ Every problem found gets a test, or a case in `evals/cases/` where a model must 
 ## Phase 5: User story 5 - Compare the judge with a person (P2)
 
 - [X] T009 [US5] `evals/review.py`: `review` and `agreement`. Tests in `tests/test_review.py`: interrupted and continued, missing judgments, judge misses an invented figure, changed instructions [tier:opus]
-- [ ] T010 [US5] Prepare the 20 answers in `evals/review/`: 10 from real runs, 10 with a planted fault, at least 2 for each check [tier:opus]
+- [X] T010 [US5] Prepare the 20 answers in `evals/review/`: 10 from real runs, 10 with a planted fault, at least 2 for each check [tier:opus]
 
 ## Phase 6: Documents and validation
 
