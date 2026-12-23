@@ -58,6 +58,7 @@ who starts it can choose any executive. In production, the brands come from a si
 | Command | Effect |
 |---|---|
 | `/reports`, `/report 3` | List your saved reports, read one |
+| `/chats`, `/open 3` | List your earlier chats, go on with one |
 | `/switch` | Choose another executive |
 | `/help`, `/quit` | Help, close |
 | Ctrl+C | Stop the running question, or cancel a waiting deletion |

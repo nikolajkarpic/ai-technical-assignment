@@ -1,11 +1,13 @@
 """The only way into the assistant, for the CLI now and the API later. All safety rules are applied in here.
 
 Every message takes the same steps: block check, length check, masking, safety check, agent, output check,
-storage, trace. A step that cannot run ends the turn.
+storage, trace. A step that cannot run ends the turn. The answer to a deletion list is read here, by code: only
+`confirm` deletes reports.
 """
 
 import asyncio
 import logging
+import re
 import sqlite3
 import threading
 import time
@@ -32,19 +34,34 @@ from assistant.agent import (
     REPLY_TOOL,
     Deps,
     Outcome,
+    close_deletion,
     record_attempts,
     record_responses,
     run_analyst,
+    safe_text,
 )
 from assistant.config import Settings, export_google_env, list_executives, load_scope
 from assistant.data.warehouse import DatabaseDown, Warehouse
 from assistant.llm.models import NoModelAvailable, build_model, check_keys, classify_error
-from assistant.models import FailureReason, GateResult, Label, Reply, Scope, Step, TurnResult, TurnStatus
+from assistant.models import (
+    ChatInfo,
+    FailureReason,
+    GateResult,
+    Label,
+    PendingDeletion,
+    Reply,
+    Report,
+    ReportInfo,
+    Scope,
+    Step,
+    TurnResult,
+    TurnStatus,
+)
 from assistant.safety import gate
 from assistant.safety.blocks import Blocks
 from assistant.safety.gate import MAX_RECENT, GateUnavailable
 from assistant.safety.masking import Masker, mask_patterns
-from assistant.storage.store import Store
+from assistant.storage.store import Message, Store
 from assistant.tracing.trace import TurnRecorder, write_record
 
 logger = logging.getLogger(__name__)
@@ -80,6 +97,12 @@ REFUSED_MESSAGE = (
 )
 SETUP_TEXT = "The assistant is not fully set up yet, so it cannot answer. Restart it to see what is missing."
 NOT_SAVED_TEXT = "This report could not be saved. Copy it if you need it, or ask me to save it again."
+CANCELLED_TEXT = "Cancelled. Nothing was deleted."
+NOT_WAITING_TEXT = "This deletion request is no longer open. Nothing was deleted."
+ALREADY_GONE_TEXT = "These reports no longer exist, so there is nothing to delete."
+NOT_DELETED_TEXT = "Something went wrong. Check your list of saved reports to see whether they were deleted."
+_YES = {"yes", "y", "yes please"}
+_NO = {"", "no", "n", "no thanks", "no thank you", "cancel"}  # "": just Enter
 FAILURE_TEXTS = {
     FailureReason.model_down: "The AI service is not available right now. Please try again in a few minutes.",
     FailureReason.database_down: (
@@ -121,6 +144,7 @@ class Session:
         self._masker = Masker()
         self._task: asyncio.Task | None = None
         self._stopping = False
+        self._waiting: _Waiting | None = None
 
     @property
     def scope(self) -> Scope:
@@ -132,6 +156,14 @@ class Session:
 
     def __repr__(self) -> str:
         return f"Session(user_id={self._scope.user_id!r}, chat_id={self._chat_id})"
+
+
+@dataclass
+class _Waiting:
+    """A deletion that waits for the user's answer. Only this session can confirm it."""
+
+    request: PendingDeletion
+    messages: list[ModelMessage]  # of the turn that asked, with the call still open
 
 
 class _End(Exception):
@@ -170,6 +202,7 @@ class _Turn:
     message: str | None = None  # masked. None: masking has not succeeded, so nothing of it may be kept
     label: Label | None = None
     deps: Deps | None = None
+    history: list[ModelMessage] | None = None  # for a turn that ends with a fixed text
 
     @property
     def saved(self) -> list:
@@ -212,6 +245,40 @@ def _as_text(reply: Reply) -> str:
         f"Missing: {reply.missing}" if reply.missing else "",
     ]
     return "\n\n".join(part for part in parts if part)
+
+
+def _count(number: int) -> str:
+    return f"{number} report{'' if number == 1 else 's'}"
+
+
+def _ids(reports: list[ReportInfo]) -> str:
+    return ", ".join(str(report.report_id) for report in reports)
+
+
+def _listed(waiting: PendingDeletion, masker: Masker) -> str:
+    """In the order the user saw, so that "the first one" has a meaning."""
+    return "\n".join(
+        f"{position}. report number {report.report_id}: {safe_text(masker, report.title)}"
+        for position, report in enumerate(waiting.reports, 1)
+    )
+
+
+def _decision(answer: str, waiting: PendingDeletion) -> str | None:
+    """What a reply to the list clearly says: "yes", "no", "number" (yes, but the number is needed), or nothing."""
+    words = re.sub(r"[\s,.!]+", " ", answer).strip().casefold()
+    if words in _NO:
+        return "no"
+    if waiting.needs_number:
+        # Not `words`: "1,2" is not 12.
+        if answer.strip().rstrip(".!") == str(len(waiting.reports)):
+            return "yes"
+        return "number" if words in _YES else None
+    return "yes" if words in _YES else None
+
+
+def _trace_deletion(recorder: TurnRecorder, request: PendingDeletion, result: str, reports: list[ReportInfo]) -> None:
+    numbers = [report.report_id for report in reports]
+    recorder.add_step("tool", "deletion request", request_id=request.request_id, result=result, report_ids=numbers)
 
 
 def _has_private(masker: Masker, texts: list[str | None]) -> bool:
@@ -327,20 +394,58 @@ class Assistant:
         scope = load_scope(user_id, self._settings)
         if not scope.has_access:
             raise LookupError("unknown user, or a user without access")
+        self._store.cancel_pending(scope.user_id)
         return Session(scope, self._store.create_chat(scope).chat_id)
+
+    # Saved reports, without a model and also while the user is blocked
+
+    def list_reports(self, session: Session) -> list[ReportInfo]:
+        """The user's own reports, newest first. Raises sqlite3.Error if they cannot be read."""
+        return self._store.list_reports(session.scope.user_id, limit=-1)  # all
+
+    def open_report(self, session: Session, report_id: int) -> Report | None:
+        """None: no such report, or not the user's. Raises sqlite3.Error if it cannot be read."""
+        return self._store.get_report(session.scope.user_id, report_id)
+
+    # Earlier chats, without a model and also while the user is blocked
+
+    def list_chats(self, session: Session) -> list[ChatInfo]:
+        """The user's own chats, last used first. Raises sqlite3.Error if they cannot be read."""
+        return self._store.list_chats(session.scope.user_id)
+
+    def open_chat(self, session: Session, chat_id: int) -> tuple[Session, list[Message]] | None:
+        """A session that goes on with an earlier chat, and its messages. None: no such chat, or not the user's.
+
+        If the user's brands have changed since, the session is in a new chat, because the old answers must not
+        reach the model. Cancels a waiting deletion. Raises sqlite3.Error if the chat cannot be read.
+        """
+        user_id = session.scope.user_id
+        if self._store.get_chat(user_id, chat_id) is None:
+            return None
+        messages = self._store.list_messages(user_id, chat_id)
+        if not self._store.same_brands(session.scope, chat_id):
+            chat_id = self._store.create_chat(session.scope).chat_id
+        self.stop(session)
+        self._store.cancel_pending(user_id)
+        opened = Session(session.scope, chat_id)
+        for message in messages:
+            opened._masker.keep_numbers(message.text)
+        return opened, messages
 
     # One turn
 
     async def send(
         self, session: Session, text: str, on_progress: Callable[[str], None] = lambda text: None
     ) -> TurnResult:
-        """Answer one message. Failures come back as a result; only a cancellation from outside is raised."""
+        """Answer one message. Failures come back as a result; only a cancellation from outside is raised.
+
+        A deletion that still waits for an answer is cancelled first.
+        """
         if session._task is not None:
             return TurnResult(status="refused", message=BUSY_TEXT)
-        recorder = TurnRecorder(
-            chat_id=session.chat_id, user_id=session.scope.user_id, message=NOT_PROCESSED, mask=mask_patterns
-        )
-        turn = _Turn(recorder, _careful(on_progress))
+        turn = self._new_turn(session, on_progress)
+        if self._cancel_waiting(session, turn.recorder):
+            turn.on_progress("Nothing was deleted")
         caller = asyncio.current_task()
         cancelled_before = caller.cancelling()
         session._stopping = False
@@ -366,8 +471,24 @@ class Assistant:
             raise asyncio.CancelledError
         return result
 
+    @staticmethod
+    def _new_turn(session: Session, on_progress: Callable[[str], None]) -> _Turn:
+        recorder = TurnRecorder(
+            chat_id=session.chat_id, user_id=session.scope.user_id, message=NOT_PROCESSED, mask=mask_patterns
+        )
+        return _Turn(recorder, _careful(on_progress))
+
     def stop(self, session: Session) -> bool:
-        """End the running turn. True: `send` returns "stopped". False: nothing runs, or the answer is ready."""
+        """End the running turn, or cancel a waiting deletion.
+
+        True: `send` returns "stopped", or the deletion was cancelled. False: nothing runs or waits, or the
+        answer is ready.
+        """
+        if session._task is None and session._waiting is not None:
+            recorder = self._new_turn(session, lambda text: None).recorder
+            self._cancel_waiting(session, recorder)
+            self._write_trace(recorder, "stopped", FailureReason.stopped, CANCELLED_TEXT)
+            return True
         if session._task is None or session._task.done():
             return False
         if not session._stopping:
@@ -427,6 +548,8 @@ class Assistant:
             deadline=turn.started + self._settings.query_phase_s,
         )
         outcome = await run_analyst(question, self._history(session), turn.deps, self._main_model)
+        if outcome.to_delete:
+            return outcome
         reply = outcome.reply
         if outcome.failure == FailureReason.internal_error:
             raise _End("failed", reply.text, outcome.failure)
@@ -522,12 +645,117 @@ class Assistant:
                 logger.warning("A damaged turn was left out of the history")
         return messages
 
+    # Deleting reports. Only `confirm` awaits, and only to pass a reply on to `send`
+
+    async def confirm(
+        self, session: Session, request_id: int, answer: str, on_progress: Callable[[str], None] = lambda text: None
+    ) -> TurnResult:
+        """The user's reply to a deletion list. No model reads it, unless it is neither a clear yes nor a clear no.
+
+        Such a reply cancels the deletion and is then answered as a new message. A result with `pending_deletion`
+        means that the list still waits, because more than 10 reports need the number instead of a yes.
+        """
+        if session._task is not None:
+            return TurnResult(status="refused", message=BUSY_TEXT)
+        waiting = session._waiting
+        if waiting is None or waiting.request.request_id != request_id:
+            turn = self._new_turn(session, on_progress)
+            return self._finish(session, turn, _End("refused", NOT_WAITING_TEXT))
+        decision = _decision(answer, waiting.request)
+        if decision is None:
+            return await self.send(session, answer, on_progress)
+        turn = self._new_turn(session, on_progress)
+        try:
+            if decision != "no" and (reason := self._blocked(session)):
+                self._cancel_waiting(session, turn.recorder)
+                end = _End("refused", reason, FailureReason.blocked)
+            else:
+                turn.message = answer.strip() or "(no answer)"  # one of our fixed answers, so nothing private
+                turn.recorder.set_message(turn.message)
+                if decision == "number":
+                    _trace_deletion(turn.recorder, waiting.request, "number needed", waiting.request.reports)
+                    end = waiting.request
+                else:
+                    end = self._answer(session, turn, waiting, decision == "yes")
+        except Exception as error:
+            logger.error("A deletion failed: %s", type(error).__name__)
+            self._cancel_waiting(session, turn.recorder)
+            end = _End("failed", NOT_DELETED_TEXT, FailureReason.internal_error)
+        return self._finish(session, turn, end)
+
+    def _answer(self, session: Session, turn: _Turn, waiting: _Waiting, yes: bool) -> _End:
+        """Delete the stored list, or cancel."""
+        user_id, request = session.scope.user_id, waiting.request
+        if not yes:
+            self._store.cancel_pending(user_id, request.request_id)
+        # Returns nothing if the request was cancelled elsewhere, or if all its reports are gone.
+        deleted = self._store.confirm_deletion(user_id, request.request_id) if yes else []
+        session._waiting = None
+        _trace_deletion(turn.recorder, request, "deleted" if deleted else "cancelled", deleted or request.reports)
+        if not deleted:
+            turn.history = self._cancelled_history(session, waiting)
+            return _End("refused", NOT_WAITING_TEXT) if yes else _End("ok", CANCELLED_TEXT)
+        text = f"Deleted {_count(len(deleted))}."
+        if gone := len(request.reports) - len(deleted):
+            text += f" {_count(gone)} on the list no longer existed."
+        result = f"The user confirmed. Deleted: report numbers {_ids(deleted)}."
+        turn.history = [*close_deletion(waiting.messages, result), ModelResponse(parts=[TextPart(text)])]
+        return _End("ok", text)
+
+    def _cancelled_history(self, session: Session, waiting: _Waiting) -> list[ModelMessage]:
+        listed = _listed(waiting.request, session._masker)
+        result = f"Cancelled: the user did not confirm. Nothing was deleted. The list the user saw:\n{listed}"
+        return [*close_deletion(waiting.messages, result), ModelResponse(parts=[TextPart(CANCELLED_TEXT)])]
+
+    def _cancel_waiting(self, session: Session, recorder: TurnRecorder) -> bool:
+        """Whether a deletion was waiting. Afterwards nothing can confirm it, even if the store fails."""
+        waiting, session._waiting = session._waiting, None
+        if waiting is None:
+            return False
+        _trace_deletion(recorder, waiting.request, "cancelled", waiting.request.reports)
+        user_id = session.scope.user_id
+        try:
+            self._store.cancel_pending(user_id, waiting.request.request_id)
+            history = _history_json(self._cancelled_history(session, waiting), session._masker)
+            self._store.add_message(
+                user_id, session.chat_id, recorder.turn_id, "assistant", CANCELLED_TEXT, model_history=history
+            )
+        except Exception as error:
+            logger.error("Storing a cancelled deletion failed: %s", type(error).__name__)
+        return True
+
+    def _request_deletion(self, session: Session, turn: _Turn, outcome: Outcome) -> PendingDeletion | _End:
+        """Store the exact list that the user must confirm."""
+        try:
+            request = self._store.create_deletion(session.scope.user_id, session.chat_id, outcome.to_delete)
+        except Exception as error:
+            logger.error("Storing a deletion request failed: %s", type(error).__name__)
+            return _failed(FailureReason.internal_error)
+        if request is None:  # deleted in another session since the search
+            turn.recorder.add_step("tool", "deletion request", result="nothing found", report_ids=[])
+            history = close_deletion(outcome.messages, ALREADY_GONE_TEXT)
+            turn.history = [*history, ModelResponse(parts=[TextPart(ALREADY_GONE_TEXT)])]
+            return _End("ok", ALREADY_GONE_TEXT)
+        session._waiting = _Waiting(request, outcome.messages)
+        _trace_deletion(turn.recorder, request, "waiting", request.reports)
+        return request
+
     # The end of a turn. No function below may await
 
-    def _finish(self, session: Session, turn: _Turn, end: Outcome | _End) -> TurnResult:
+    def _finish(self, session: Session, turn: _Turn, end: Outcome | PendingDeletion | _End) -> TurnResult:
         """Save, store and trace. No failure in here may lose the answer."""
-        code, reply, message, history = turn.recorder.code, None, None, None
-        if isinstance(end, Outcome):
+        code, reply, message, history = turn.recorder.code, None, None, turn.history
+        pending = traced = None
+        if isinstance(end, Outcome) and end.to_delete:
+            end = self._request_deletion(session, turn, end)
+            history = turn.history
+        if isinstance(end, PendingDeletion):
+            pending, status, failure = end, "awaiting_confirmation", None
+            how = f"Type {len(end.reports)} to confirm" if end.needs_number else "Answer yes to confirm"
+            listed = _listed(end, session._masker)
+            shown = f"{_count(len(end.reports))} will be deleted permanently. {how}.\n\n{listed}"
+            traced = f"Asked to confirm the deletion of reports {_ids(end.reports)}."  # no titles in the trace
+        elif isinstance(end, Outcome):
             reply, failure = self._save_report(session, turn, end)
             status, shown = "partial" if reply.missing else "ok", _as_text(reply)
             history = end.messages
@@ -538,17 +766,23 @@ class Assistant:
                 history = [ModelRequest.user_text_prompt(REFUSED_MESSAGE), ModelResponse(parts=[TextPart(shown)])]
         if turn.message is not None:
             self._store_messages(session, turn, shown, status, history)
-        try:
-            write_record(self._settings.trace_path, turn.recorder.finish(status, failure, shown))
-        except Exception as error:
-            logger.error("Writing the trace failed: %s", type(error).__name__)
+        self._write_trace(turn.recorder, status, failure, traced or shown)
         return TurnResult(
             status=status,
             reply=reply,
+            pending_deletion=pending,
             message=message,
             code=code,
             saved_report_id=turn.saved[-1].report_id if turn.saved else None,
         )
+
+    def _write_trace(
+        self, recorder: TurnRecorder, status: TurnStatus, failure: FailureReason | None, shown: str
+    ) -> None:
+        try:
+            write_record(self._settings.trace_path, recorder.finish(status, failure, shown))
+        except Exception as error:
+            logger.error("Writing the trace failed: %s", type(error).__name__)
 
     def _save_report(self, session: Session, turn: _Turn, outcome: Outcome) -> tuple[Reply, FailureReason | None]:
         """Save a complete report. If that fails, the reply says so in `missing`."""

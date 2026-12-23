@@ -138,7 +138,7 @@ def test_commands(run):
     assert fake.started == ["ceo", "diesel_manager"]
     assert "Unknown command" in out and "from 1 to 3" in out and "Started a new chat" in out
     assert "You are: Diesel manager (Diesel)" in out
-    assert "/reports" not in out and "/chats" not in out
+    assert "/reports" in out and "/report <number>" in out and "/chats" in out
 
 
 def test_choose_at_start(run):

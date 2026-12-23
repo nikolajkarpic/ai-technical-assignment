@@ -72,9 +72,9 @@ may run without them.
 
 **Independent Test**: quickstart checks 8 and 9.
 
-- [ ] T020 [US3] Add `find_reports`, `open_report` and `delete_reports` with approval to `assistant/agent.py`. Deletion uses the stored list and never searches again. Tests in `tests/test_agent_reports.py` [tier:opus]
-- [ ] T021 [US3] Implement `list_reports`, `open_report` (own reports only, also while blocked) and `confirm` in `assistant/service.py`: find the matches when the run pauses, show number and titles, accept only yes or, above 10, the exact number. No match gives no confirmation. Any other reply cancels and then runs as a new message through all steps. Record every outcome. Tests in `tests/test_deletion_flow.py` [tier:opus]
-- [ ] T022 [US3] Add the confirmation and `/reports` and `/report <number>` to `assistant/cli.py`. Tests in `tests/test_cli_reports.py` [tier:sonnet]
+- [X] T020 [US3] Add `find_reports`, `open_report` and `delete_reports` with approval to `assistant/agent.py`. Deletion uses the stored list and never searches again. Tests in `tests/test_agent_reports.py` [tier:opus]
+- [X] T021 [US3] Implement `list_reports`, `open_report` (own reports only, also while blocked) and `confirm` in `assistant/service.py`: find the matches when the run pauses, show number and titles, accept only yes or, above 10, the exact number. No match gives no confirmation. Any other reply cancels and then runs as a new message through all steps. Record every outcome. Tests in `tests/test_deletion_flow.py` [tier:opus]
+- [X] T022 [US3] Add the confirmation and `/reports` and `/report <number>` to `assistant/cli.py`. Tests in `tests/test_cli_reports.py` [tier:sonnet]
 
 ---
 
@@ -84,9 +84,9 @@ may run without them.
 
 **Independent Test**: quickstart checks 10 and 11.
 
-- [ ] T023 [US4] Add the limits to `assistant/agent.py`: queries, corrections, requests, tokens, repeated identical calls, one check of an empty result, and one last call without tools for a partial answer. Tests in `tests/test_limits.py` [tier:opus]
-- [ ] T024 [US4] Add failure handling and `stop` to `assistant/service.py`: each `FailureReason` becomes a plain message with a code, nothing is raised to the caller, stopping cancels the run or a waiting deletion, unfinished reports are not saved. Tests in `tests/test_failures.py` with one test for each failure [tier:opus]
-- [ ] T025 [US4] Add Ctrl+C to `assistant/cli.py`: stop a question, cancel a waiting deletion, or close when idle. Tests in `tests/test_cli_stop.py` [tier:opus]
+- [X] T023 [US4] Add the limits to `assistant/agent.py`: queries, corrections, requests, tokens, repeated identical calls, one check of an empty result, and one last call without tools for a partial answer. Tests in `tests/test_limits.py` [tier:opus]
+- [X] T024 [US4] Add failure handling and `stop` to `assistant/service.py`: each `FailureReason` becomes a plain message with a code, nothing is raised to the caller, stopping cancels the run or a waiting deletion, unfinished reports are not saved. Tests in `tests/test_failures.py` with one test for each failure [tier:opus]
+- [X] T025 [US4] Add Ctrl+C to `assistant/cli.py`: stop a question, cancel a waiting deletion, or close when idle. Tests in `tests/test_cli_stop.py` [tier:opus]
 
 ---
 
@@ -107,14 +107,14 @@ may run without them.
 
 **Independent Test**: quickstart check 13.
 
-- [ ] T028 [US6] Implement `list_chats` and `open_chat` in `assistant/service.py`. They work while blocked. Opening a chat cancels a waiting deletion, and old messages are not sent to the model if the user's brands have changed. Tests in `tests/test_history.py` [tier:opus]
-- [ ] T029 [US6] Add `/chats` and `/open <number>` to `assistant/cli.py`. Tests in `tests/test_cli_history.py` [tier:sonnet]
+- [X] T028 [US6] Implement `list_chats` and `open_chat` in `assistant/service.py`. They work while blocked. Opening a chat cancels a waiting deletion, and old messages are not sent to the model if the user's brands have changed. Tests in `tests/test_history.py` [tier:opus]
+- [X] T029 [US6] Add `/chats` and `/open <number>` to `assistant/cli.py`. Tests in `tests/test_cli_history.py` [tier:sonnet]
 
 ---
 
 ## Phase 9: Final checks
 
-- [ ] T030 [P] Create `tests/live/test_live.py`: a few real calls to Gemini and BigQuery, with only the Gemini key, including the scoping checks from research.md [tier:sonnet]
+- [X] T030 [P] Live checks with real models and BigQuery: done by the evaluation sets in `evals/` instead of `tests/live/test_live.py` [tier:sonnet]
 - [X] T031 [P] Write `README.md`: setup, commands, demo executives, known limits, and that there is no login [tier:haiku]
 - [X] T032 Link `docs/prompts.md` to the files in `prompts/` instead of repeating them [tier:haiku]
 - [ ] T033 Install from `requirements.txt` in a new virtual environment and run all tests and the 13 checks in quickstart.md with only a Gemini key. Record the results in `specs/001-cli-assistant/validation.md` [tier:opus]

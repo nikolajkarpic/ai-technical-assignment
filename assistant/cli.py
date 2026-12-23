@@ -13,6 +13,7 @@ import sqlite3
 import sys
 import time
 from collections.abc import Callable
+from datetime import datetime
 
 from markdown_it import MarkdownIt
 from rich.console import Console
@@ -22,7 +23,7 @@ from rich.table import Table
 from rich.text import Text
 
 from assistant.config import Settings, list_executives, load_settings
-from assistant.models import Scope, TurnResult
+from assistant.models import ChatInfo, PendingDeletion, ReportInfo, Scope, TurnResult
 from assistant.tracing.report import clean_text, compute_stats, stats_view, trace_view
 from assistant.tracing.trace import find_record, read_records
 
@@ -31,17 +32,23 @@ logger = logging.getLogger(__name__)
 PROMPT = "> "
 GOODBYE = "Goodbye."
 WRONG_TEXT = "Something went wrong on our side. Please try again."
+CANCELLED_TEXT = "The deletion was cancelled. Nothing was deleted."
 STORAGE_TEXT = (
     "The chat could not be opened, because its files cannot be read or written. Check that the data "
     "folder of the project (DATABASE_PATH) is writable."
 )
 HELP_TEXT = """Type your question in plain words and press Enter.
 
-  /help     show this help
-  /switch   choose another executive (starts a new chat)
-  /quit     close (also /exit or Ctrl+D)
+  /help             show this help
+  /reports          list your saved reports
+  /report <number>  read one saved report
+  /chats            list your earlier chats
+  /open <number>    go on with an earlier chat
+  /switch           choose another executive (starts a new chat)
+  /quit             close (also /exit or Ctrl+D)
 
-Ctrl+C stops the question that is running. When nothing is running, it closes."""
+Ctrl+C stops the question that is running, or cancels a waiting deletion.
+Otherwise it closes."""
 
 
 class _Markdown(Markdown):
@@ -63,13 +70,95 @@ def _line(text: str) -> str:
 # Showing a result
 
 
+def _date(moment: datetime) -> str:
+    return f"{moment.day} {moment:%b %Y}"
+
+
+def _show_report(console: Console, title: str, text: str) -> None:
+    heading = Text(_line(title), "bold")
+    console.print(Panel(_Markdown(text), title=heading, title_align="left", padding=(1, 2)))
+
+
+def _show_deletion(console: Console, pending: PendingDeletion) -> None:
+    count = len(pending.reports)
+    console.print(Text(f"Reports to delete: {count}", "bold"))
+    for report in pending.reports:
+        console.print(Text(f"  {report.report_id}. {_line(report.title)} ({_date(report.created_at)})"))
+    console.print()
+    console.print("Deletion is permanent.", style="bold yellow")
+    if pending.needs_number:
+        console.print(f"Type the number of reports ({count}) to delete them. Anything else cancels.")
+    else:
+        console.print("Type yes to delete. Anything else cancels.")
+
+
+def _list_reports(console: Console, reports: list[ReportInfo]) -> None:
+    if not reports:
+        console.print("You have no saved reports yet. Ask for a report and it will be kept here.")
+        return
+    for report in reports:
+        note = ", not complete" if report.incomplete else ""
+        console.print(Text(f"  {report.report_id}. {_line(report.title)} ({_date(report.created_at)}{note})"))
+    console.print("Type /report and a number to read one.", style="dim")
+
+
+def _number(words: list[str]) -> int | None:
+    # The length limit keeps the number within what the database can hold.
+    return int(words[0]) if len(words) == 1 and words[0].isdecimal() and len(words[0]) <= 12 else None
+
+
+def _open_report(console: Console, assistant, session, words: list[str]) -> None:
+    if (number := _number(words)) is None:
+        console.print("Please type /report and a report number, for example: /report 3")
+        return
+    report = assistant.open_report(session, number)
+    if report is None:
+        console.print("You have no report with that number. Type /reports to see your reports.")
+        return
+    _show_report(console, report.title, report.text)
+    console.print(Text(f"Report {report.report_id}, made on {_date(report.created_at)}", "dim"))
+    if report.incomplete:
+        console.print("This report is not complete.", style="bold yellow")
+
+
+def _list_chats(console: Console, chats: list[ChatInfo]) -> None:
+    if not chats:
+        console.print("You have no earlier chats yet.")
+        return
+    for chat in chats:
+        console.print(Text(f"  {chat.chat_id}. {_line(chat.title)} ({_date(chat.updated_at)})"))
+    console.print("Type /open and a number to go on with one.", style="dim")
+
+
+def _open_chat(console: Console, assistant, session, words: list[str]):
+    """The session of the opened chat, or the current one if it could not be opened."""
+    if (number := _number(words)) is None:
+        console.print("Please type /open and a chat number, for example: /open 3")
+        return session
+    opened = assistant.open_chat(session, number)
+    if opened is None:
+        console.print("You have no chat with that number. Type /chats to see your chats.")
+        return session
+    session, messages = opened
+    for message in messages:
+        console.print()
+        if message.role == "user":
+            console.print(Text(f"{PROMPT}{_line(message.text)}", "dim"))
+        else:
+            console.print(_Markdown(message.text))
+    if session.chat_id == number:
+        console.print(f"\nYou are back in chat {number}. Ask your next question.\n", style="dim")
+    else:
+        console.print("\nYour brands have changed since this chat, so your next question starts a new one.\n", style="dim")
+    return session
+
+
 def _show(console: Console, result: TurnResult) -> None:
     console.print()
     reply = result.reply
     if reply is not None:
         if reply.kind == "report":
-            title = Text(_line(reply.title), "bold")
-            console.print(Panel(_Markdown(reply.text), title=title, title_align="left", padding=(1, 2)))
+            _show_report(console, reply.title, reply.text)
         elif reply.kind == "declined":
             console.print(Text(clean_text(reply.text)))
         else:
@@ -85,10 +174,7 @@ def _show(console: Console, result: TurnResult) -> None:
     elif result.message is not None:
         console.print(Text(clean_text(result.message), "red" if result.status == "failed" else ""))
     else:
-        # Confirming a deletion is a later task. Until then nothing can be deleted from here.
-        for report in result.pending_deletion.reports:
-            console.print(Text(f"  {report.report_id}. {_line(report.title)}"))
-        console.print("Deleting reports cannot be confirmed here yet. Nothing was deleted.")
+        _show_deletion(console, result.pending_deletion)
     if result.saved_report_id is not None:
         console.print(Text(f"Saved as report {result.saved_report_id}", "green"))
     if result.code and result.status != "failed":  # a failed message already has the code
@@ -110,8 +196,8 @@ class _Waiting:
         return Text(f"{self.text} ({time.monotonic() - self.started:.0f} s)", "dim")
 
 
-async def _turn(console: Console, assistant, session, text: str) -> TurnResult:
-    """Send one message. Ctrl+C meanwhile stops the turn; pressing it again changes nothing."""
+async def _turn(console: Console, assistant, session, call, *args) -> TurnResult:
+    """Run `send` or `confirm`. Ctrl+C meanwhile stops the turn; pressing it again changes nothing."""
     loop = asyncio.get_running_loop()
     waiting = _Waiting()
 
@@ -128,9 +214,9 @@ async def _turn(console: Console, assistant, session, text: str) -> TurnResult:
     previous = signal.signal(signal.SIGINT, interrupt)
     try:
         if not console.is_terminal:
-            return await assistant.send(session, text, progress)
+            return await call(session, *args, progress)
         with console.status(waiting):
-            return await assistant.send(session, text, progress)
+            return await call(session, *args, progress)
     finally:
         signal.signal(signal.SIGINT, previous)
 
@@ -162,6 +248,22 @@ def _more_is_waiting() -> bool:
     import select
 
     return bool(select.select([sys.stdin], [], [], 0.05)[0])
+
+
+def _read(console: Console) -> str:
+    """One message: a line, or all the lines of a paste."""
+    lines = [_ask(console)]
+    while _more_is_waiting():  # a paste. An unfinished last line waits for Enter
+        lines.append(_ask(console, ""))
+    return "\n".join(lines).strip()
+
+
+def _discard_typed_ahead() -> None:
+    """What was typed before the list appeared must not answer it."""
+    if os.name == "posix" and sys.stdin.isatty():
+        import termios
+
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)
 
 
 def _enable_line_editing() -> None:
@@ -256,20 +358,50 @@ async def _chat(console: Console, settings: Settings, executives: list[Scope], u
     _intro(console, session.scope)
 
     choices: list[str] = []  # of the question just asked
+    pending: PendingDeletion | None = None  # a deletion waiting for the user's answer
     while True:
-        lines = [_ask(console)]
-        while _more_is_waiting():  # a paste. An unfinished last line waits for Enter
-            lines.append(_ask(console, ""))
-        text = "\n".join(lines).strip()
+        try:
+            text = _read(console)
+        except (EOFError, KeyboardInterrupt):
+            if pending is None:
+                raise
+            assistant.stop(session)
+            pending = None
+            console.print()
+            console.print(CANCELLED_TEXT)
+            continue
         if not text:
             continue
         if text.startswith("/"):
-            command = text.split()[0].lower()
+            command, *words = text.split()
+            command = command.lower()
+            if pending is not None:
+                assistant.stop(session)
+                pending = None
+                console.print(CANCELLED_TEXT)
             if command in ("/quit", "/exit"):
                 console.print(GOODBYE)
                 return 0
             if command == "/help":
                 console.print(Text(HELP_TEXT))
+            elif command in ("/reports", "/report"):
+                try:
+                    if command == "/reports":
+                        _list_reports(console, assistant.list_reports(session))
+                    else:
+                        _open_report(console, assistant, session, words)
+                except Exception as error:
+                    logger.error("Showing reports failed: %s", type(error).__name__)
+                    console.print(WRONG_TEXT)
+            elif command in ("/chats", "/open"):
+                try:
+                    if command == "/chats":
+                        _list_chats(console, assistant.list_chats(session))
+                    elif (opened := _open_chat(console, assistant, session, words)) is not session:
+                        session, choices = opened, []
+                except Exception as error:
+                    logger.error("Showing chats failed: %s", type(error).__name__)
+                    console.print(WRONG_TEXT)
             elif command == "/switch":
                 scope = _choose(console, assistant.executives())
                 if scope is None:
@@ -281,19 +413,27 @@ async def _chat(console: Console, settings: Settings, executives: list[Scope], u
             else:
                 console.print("Unknown command. Type /help to see what you can do. Nothing was sent.")
             continue
-        if text.isdecimal() and 1 <= int(text) <= len(choices):
+        if pending is not None:
+            call, args = assistant.confirm, (pending.request_id, text)  # the assistant judges the answer
+        elif text.isdecimal() and 1 <= int(text) <= len(choices):
             text = choices[int(text) - 1]
             console.print(Text(f"{PROMPT}{_line(text)}", "dim"))
         elif "\n" in text:
             console.print("Your pasted lines are sent as one message.", style="dim")
-        choices = []
+        if pending is None:
+            call, args = assistant.send, (text,)
+        choices, pending = [], None
         try:
-            result = await _turn(console, assistant, session, text)
+            result = await _turn(console, assistant, session, call, *args)
             _show(console, result)
         except Exception as error:
             logger.error("Showing a turn failed: %s", type(error).__name__)
+            assistant.stop(session)  # a list that was not shown must not stay waiting
             console.print(WRONG_TEXT)
             continue
+        pending = result.pending_deletion
+        if pending is not None:
+            _discard_typed_ahead()
         if result.reply is not None and result.reply.kind == "question":
             choices = result.reply.choices
 

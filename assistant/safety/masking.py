@@ -43,13 +43,17 @@ class Masker:
     def mask(self, text: str) -> str:
         """Replace private values with numbered placeholders, the same value always with the same one."""
         text = _clean(text)
-        for kind, number in _PLACEHOLDER.findall(text):
-            self._counts[kind] = max(self._counts.get(kind, 0), int(number or 0))
+        self.keep_numbers(text)
         for kind, find in FINDERS:
             text = _replace(text, find(text), lambda raw, kind=kind: self._placeholder(kind, raw))
         text = _replace(text, [span for span, _ in self._find_known(text)], lambda raw: self._placeholders[key(raw)])
         names = find_names(text, self._brands, _placeholder_spans(text))
         return _replace(text, names, lambda raw: self._placeholder("NAME", raw))
+
+    def keep_numbers(self, text: str) -> None:
+        """Do not use the numbers of these placeholders for other values, as in a chat that is opened again."""
+        for kind, number in _PLACEHOLDER.findall(text):
+            self._counts[kind] = max(self._counts.get(kind, 0), int(number or 0))
 
     def find_private(self, text: str) -> list[str]:
         """The kinds of private data in an answer, such as "email", never the values."""

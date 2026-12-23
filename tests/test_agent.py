@@ -362,7 +362,8 @@ async def test_no_tool_accepts_an_identity(deps):
         return ModelResponse(parts=[ToolCallPart("reply", HELLO)])
 
     await run_analyst("Hi", [], deps, FunctionModel(model))
-    assert names == {"sql", "purpose", "title", "text", "version_of"}
+    reports = {"this_conversation", "report_id", "report_ids"}
+    assert names == {"sql", "purpose", "title", "text", "version_of"} | reports
 
 
 # Output check
@@ -552,6 +553,13 @@ async def test_request_limit(make_deps, diesel, fake_runner):
     fake_runner.results = [frame()]
     outcome = await ask(deps, *[QUERY] * 8, ANSWER)
     assert len(fake_runner.executed) == 1
+    assert (outcome.failure, outcome.reply.missing) == (FailureReason.limit_reached, MISSING_TEXT)
+
+
+async def test_token_limit(make_deps, diesel, fake_runner):
+    deps = make_deps(diesel, max_tokens_per_question=10)
+    fake_runner.results = [frame()]
+    outcome = await ask(deps, QUERY, ANSWER)
     assert (outcome.failure, outcome.reply.missing) == (FailureReason.limit_reached, MISSING_TEXT)
 
 

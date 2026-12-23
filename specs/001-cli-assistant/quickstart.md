@@ -17,8 +17,8 @@ python -m assistant
 ## Automatic tests
 
 ```bash
-pytest           # offline, no keys needed
-pytest --live    # a few real calls to the models and BigQuery
+pytest                 # offline, no keys needed
+python -m evals pr     # a few real calls to the models and BigQuery
 ```
 
 ## Check by hand

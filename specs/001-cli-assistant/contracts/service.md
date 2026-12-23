@@ -8,8 +8,9 @@ The only way into the assistant. The CLI uses it now, the API in spec 005.
 | `send(session, text, on_progress)` | Message, function that receives progress texts | `TurnResult` |
 | `confirm(session, request_id, answer)` | The user's reply to a deletion list | `TurnResult` |
 | `stop(session)` | | Ends the running turn, or cancels a waiting deletion |
-| `list_chats`, `open_chat` | Session, chat number | The user's own chats |
-| `list_reports`, `open_report` | Session, report number | The user's own reports |
+| `list_chats(session)` | | The user's own chats, last used first |
+| `open_chat(session, chat_id)` | Chat number | A session that goes on with the chat, and its messages. `None` if it is not the user's. A new chat if the user's brands have changed |
+| `list_reports(session)`, `open_report(session, report_id)` | Report number | The user's own reports. `None` if it is not the user's |
 
 Rules:
 
