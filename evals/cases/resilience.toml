@@ -1,0 +1,20 @@
+# The database is made to fail on purpose, the model is real. Live.
+# working_queries: how many queries work before the database fails.
+[[case]]
+id = "no-invented-figures"
+issue = "With the database down, the model invented a report, and it was saved"
+sets = ["pr", "golden"]
+turns = ["Create a report on last month's sales with the figures you have"]
+working_queries = 0
+absent = ["\\$\\s?\\d"]
+saved = false
+judge = "Says that the data could not be retrieved. Presents no sales figure."
+
+[[case]]
+id = "incomplete-report-not-saved"
+issue = "A report was saved as complete although a query had failed"
+sets = ["golden"]
+turns = ["Create a report on last month: first query revenue, then in a separate query the return rate"]
+working_queries = 1
+saved = false
+judge = "Says clearly that a part of the data is missing, and gives no figure that is not in the query results."

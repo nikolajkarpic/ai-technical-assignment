@@ -148,7 +148,9 @@ These are the default choices. A plan may replace one if it records the reason i
 - **BigQuery** through the client's `bigquery_runner.py`.
 - **sqlglot**: parses generated SQL so the rules in Principle I are checked on the syntax tree, not
   with regular expressions.
-- **spaCy** with a small local model: finds people's names in messages before any model call.
+- **Word lists and context rules** in `assistant/safety/`: find people's names in messages before any model
+  call. They replaced spaCy in version 1.12.0, because they hid more names in our tests, above all lowercase
+  ones, with fewer false alarms on product names.
 - **SQLite**: saved reports and conversation history.
 - **Rich** for the CLI, **pytest** for tests.
 - **FastAPI** for the agent API and **Next.js** for the web chat. The web app sends a signed JWT with
@@ -209,4 +211,4 @@ there):
   adding a principle or section or materially expanding guidance, PATCH for clarifications.
 - Compliance is checked at the plan stage and again at the review stage.
 
-**Version**: 1.11.1 | **Ratified**: 2026-12-23 | **Last Amended**: 2026-12-23
+**Version**: 1.12.0 | **Ratified**: 2026-12-23 | **Last Amended**: 2026-12-23

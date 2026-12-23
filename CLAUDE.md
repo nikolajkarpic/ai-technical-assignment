@@ -5,8 +5,9 @@ Chat agent with a CLI and a simple web app that lets non-technical retail execut
 
 - Requirements: `REQUIREMENTS.md` (checkable list), `ASSIGNMENT.md` (original client text)
 - Architecture, model calls, tools and diagrams: `docs/architecture.md` (draft)
-- Prompts and what each model call receives: `docs/prompts.md` (draft)
+- Prompts and what each model call receives: `docs/prompts.md`
 - Build order, specs and what runs in parallel: `docs/build-plan.md` (keep its status column current)
+- Evaluation sets: `evals/README.md`. Every problem found gets a case there that names the issue
 - Rules (read before planning or coding, they win over this file): `.specify/memory/constitution.md`
 
 ## Stack
@@ -103,3 +104,4 @@ Demo executives (made up, approach confirmed by the client), defined by brand in
 
 Spec Kit: `/speckit-specify` → `/speckit-plan` → `/speckit-tasks` → `/speckit-implement`.
 The grill, triage, dispatch and review hooks run automatically.
+Pull requests follow `.github/pull_request_template.md` and are merged into `main` with a merge commit after CI passes.

@@ -1,0 +1,110 @@
+# Retail data analysis assistant
+
+A chat assistant for retail executives who are not technical. They ask questions about sales, customers and
+products in plain language, get answers and reports based on live BigQuery data, and see only the brands
+they are responsible for. Data: `bigquery-public-data.thelook_ecommerce`.
+
+```text
+> What was our revenue last month?
+> and the month before?
+> Create a report on returns in Q3
+> Delete all reports mentioning Client X
+```
+
+## Set up
+
+You need Python 3.11 or newer, a Google Cloud project with BigQuery, and a Gemini API key.
+
+1. Install the packages:
+
+   ```bash
+   python3 -m venv .venv && source .venv/bin/activate
+   pip install -r requirements.txt
+   ```
+
+2. Log in to Google Cloud, so that the assistant can query BigQuery:
+
+   ```bash
+   gcloud auth application-default login
+   ```
+
+3. Copy `.env.example` to `.env` and fill in `GOOGLE_CLOUD_PROJECT` and `GEMINI_API_KEY`
+   ([create a key](https://aistudio.google.com/apikey)). `ANTHROPIC_API_KEY` is optional: with it, Claude
+   answers first and Gemini is the backup.
+
+4. Start the chat and choose an executive:
+
+   ```bash
+   python -m assistant
+   ```
+
+If something is missing, the assistant says what it is and how to fix it.
+
+**Free Gemini keys have daily limits.** In our tests, `gemini-helium` allowed 20 requests a day, and one
+question needs several. The assistant then continues with the next Gemini model, which can make answers slower
+or simpler.
+
+## Use
+
+| Executive | Sees |
+|---|---|
+| `ceo` | All brands |
+| `calvin_klein_manager` | Calvin Klein, Calvin Klein Jeans, Calvin Klein Performance |
+| `diesel_manager` | Diesel |
+
+The executives are made up and defined in `executives.toml`. **There is no login in this prototype**: anyone
+who starts it can choose any executive. In production, the brands come from a signed token.
+
+| Command | Effect |
+|---|---|
+| `/reports`, `/report 3` | List your saved reports, read one |
+| `/chats`, `/open 3` | List your earlier chats, go on with one |
+| `/switch` | Choose another executive |
+| `/help`, `/quit` | Help, close |
+| Ctrl+C | Stop the running question, or cancel a waiting deletion |
+| `python -m assistant trace <code>` | Show every step behind one answer. The code is below each answer |
+| `python -m assistant stats` | Success rate, failures, time, tokens and cost |
+
+## How it works
+
+```mermaid
+flowchart LR
+    M([Message]) --> K[Hide private data] --> G[Safety check<br/>and rewrite] --> A[Analyst agent]
+    A <--> Q[(BigQuery,<br/>own brands only)]
+    A <--> R[(Saved reports)]
+    A --> O[Check the answer] --> S([Answer])
+```
+
+- **Private data** is hidden before a model sees it, and the final answer is checked again.
+- **Brand access** is enforced in code: every query runs on tables that hold only the user's brands.
+- **Deleting reports** always shows the list first. Code reads the confirmation, not the model.
+- **Figures** must come from a query that worked. An answer with other figures is rejected.
+- **Failures** are retried, then the next model takes over. If nothing works, the user gets a plain message.
+
+## Tests
+
+```bash
+pytest                          # no keys or network needed
+python -m evals full --offline  # evaluation cases that need no model
+python -m evals pr              # a small set with real models and BigQuery
+```
+
+The evaluation sets are described in [evals/README.md](evals/README.md). GitHub Actions runs the first two on every
+pull request (`.github/workflows/ci.yml`). Cases that need real models are run by hand.
+
+## Known limits
+
+- Names are found with word lists, so very unusual names in a message can be missed. The database's own
+  names and contact details can never be queried.
+- A confirmed deletion is permanent. The production design adds a recovery period of 30 days.
+- A query that has already started in BigQuery may finish in the background after Ctrl+C.
+
+## Read more
+
+| Document | Content |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | Production design, diagrams and reasons |
+| [docs/framework-choice.md](docs/framework-choice.md) | Why PydanticAI |
+| [docs/prompts.md](docs/prompts.md) | What each model call receives |
+| [docs/build-plan.md](docs/build-plan.md) | What is built and what comes next |
+| [REQUIREMENTS.md](REQUIREMENTS.md) | Requirements, with what is built and what is design only |

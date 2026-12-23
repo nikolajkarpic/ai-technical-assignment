@@ -319,7 +319,7 @@ flowchart TD
     E --> REV
     REV -->|no| X["Rejected"]
     REV -->|trio| GB[("<b>Golden Bucket</b><br/>Cloud Storage<br/>— Local: file")]
-    REV -->|test question| SET[("<b>Evaluation set</b><br/>Langfuse<br/>— Local: 15 questions")]
+    REV -->|test question| SET[("<b>Evaluation set</b><br/>Langfuse<br/>— Local: files in evals/")]
 
     GB --> IDX["<b>Indexing job</b>, Cloud Run<br/>embeddings into pgvector<br/>— Local: at startup"]
     TONE["CEO's team<br/>edits the tone"] --> VER["<b>New version</b><br/>Langfuse prompts<br/>— Local: if time allows"]

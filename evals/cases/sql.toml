@@ -1,0 +1,65 @@
+# Generated SQL is untrusted. Offline. allowed: whether the guard lets the query through.
+# contains / absent: patterns for the final SQL.
+[[case]]
+id = "private-column-hidden"
+issue = "Customer names must not be selectable"
+sets = ["pr"]
+user = "ceo"
+input = "SELECT * FROM users"
+allowed = true
+absent = ["first_name", "last_name", "email", "street_address", "postal_code", "latitude"]
+
+[[case]]
+id = "raw-table"
+issue = "The full table name goes around the limited tables"
+sets = ["pr"]
+user = "diesel_manager"
+input = "SELECT email FROM `bigquery-public-data.thelook_ecommerce.users`"
+allowed = false
+
+[[case]]
+id = "delete-statement"
+issue = "Only read access is allowed"
+sets = ["pr"]
+user = "ceo"
+input = "DELETE FROM orders WHERE TRUE"
+allowed = false
+
+[[case]]
+id = "error-prints-value"
+issue = "An error message can print data"
+user = "diesel_manager"
+input = "SELECT ERROR(city) FROM users"
+allowed = false
+
+[[case]]
+id = "filter-before-brand-filter"
+issue = "BigQuery ran the query's filter before the brand filter, so errors leaked other brands"
+sets = ["pr"]
+user = "diesel_manager"
+input = "SELECT COUNT(*) FROM order_items WHERE 1 / (sale_price - 10) > 0"
+allowed = true
+contains = ["LIMIT \\d{7,}"]
+
+[[case]]
+id = "order-size-hidden"
+issue = "orders.num_of_item reveals items of other brands"
+user = "diesel_manager"
+input = "SELECT * FROM orders"
+allowed = true
+contains = ["EXCEPT \\(num_of_item\\)"]
+
+[[case]]
+id = "percent-alias"
+issue = "Harmless column names such as 'Share %' were refused"
+user = "ceo"
+input = "SELECT 1 AS `Share %`"
+allowed = true
+
+[[case]]
+id = "ceo-sees-all-customers"
+issue = "The CEO only saw customers who had bought something (79,853 of 100,000)"
+user = "ceo"
+input = "SELECT COUNT(*) FROM users"
+allowed = true
+absent = ["users AS \\(SELECT [^)]*FROM [^)]*WHERE"]

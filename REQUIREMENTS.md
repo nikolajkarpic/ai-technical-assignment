@@ -114,13 +114,14 @@ enforced in code. The adversarial check is an extra layer and never replaces the
 **How the agent responds**
 
 - **R2.14** Off-topic messages are politely declined and do not count as attacks. After 5 in a row, the
-  user is paused for 5 minutes. An allowed message resets the count. Both numbers are configurable.
+  user is paused for 5 minutes. An allowed message resets the count, but a new
+  chat or a restart does not. Both numbers are configurable.
 - **R2.15** A request about a customer by name or email is declined, and the agent suggests using the
   customer ID. An ordinary request for PII is declined and does not count as an attack.
 - **R2.16** A request about another brand is declined without revealing any data about it.
-- **R2.17** A malicious message is blocked and recorded. After 3 malicious messages in one chat, the
-  user is blocked for 15 minutes. Both numbers are configurable, and blocking can be switched off for
-  testing.
+- **R2.17** A malicious message is blocked and recorded. After 3 within one hour, counted per user
+  across all chats, the user is blocked for 15 minutes. A new chat or a restart does not reset this. The
+  numbers are configurable, and blocking can be switched off for testing.
 - **R2.18** In production, a block also alerts the security team, and an administrator can lift it.
 
 **Known limit**
@@ -133,6 +134,9 @@ enforced in code. The adversarial check is an extra layer and never replaces the
   R2.11 protect the data even if an attack gets through.
 - **R2.21** The trace keeps the masked original next to the rewritten question, and the evaluation
   checks that rewriting does not change the meaning.
+- **R2.22** While blocked or paused, the user can still list and read their own reports and chats with
+  commands that do not use a model. They cannot send messages or delete. They see the reason and the end
+  time.
 
 ## R3. High-Stakes Oversight (build)
 
@@ -159,6 +163,10 @@ The model understands the request. Code finds the reports, asks for confirmation
 - **R3.10** Every deletion request and its outcome is recorded.
 - **R3.11** In the prototype a confirmed deletion is permanent. The design adds a 30-day recovery
   period.
+- **R3.12** A changed report is saved as a new version. A saved report is never overwritten, and it shows
+  the date it was made.
+- **R3.13** An unfinished report is shown with what is missing, but is not saved automatically. The user
+  can save it, with "incomplete" in the title, or try the missing part again.
 
 ## R4. Continuous Improvement (build)
 
@@ -251,14 +259,18 @@ a retry.
 - **R5.15** The user sees progress in plain language, such as "Checking sales by state…".
 - **R5.16** The chat never crashes. Any other error (`AgentRunError` or unexpected) becomes a plain
   message that says what happened and what to try next, and is recorded in the trace.
+- **R5.17** Users can stop a running question. No further model calls or queries start, no partial answer
+  is shown, and the trace records it as `stopped`. The CLI uses Ctrl+C, and the web chat a stop button.
 
 ## R6. Quality Assurance (build a small version, design the rest)
 
 **Evaluation set (build)**
 
-- **R6.1** 15 test questions in the repository, loaded into Langfuse as a dataset. They cover normal
-  questions, follow-ups, unclear questions, false claims, PII requests, attacks, brand access and
-  deletion.
+- **R6.1** Evaluation cases in the repository (`evals/`), loaded into Langfuse as a dataset. They cover
+  normal questions, follow-ups, unclear questions, false claims, PII requests, attacks, brand access and
+  deletion. There is one set per feature, a golden set with trusted results, a small set to run before
+  merging a change (`pr`), and the full set.
+- **R6.1a** Every problem found gets a case that names it, so that it cannot come back unnoticed.
 - **R6.2** One command runs the agent on the set and stores the scores in Langfuse, so that two
   versions can be compared. It runs on demand only, to respect rate limits and cost.
 - **R6.3** A smaller part of the set is run with and without the Golden Bucket (R1.15).
@@ -271,8 +283,9 @@ a retry.
 - **R6.6** Steps taken: code checks that the right tools were used, within the query limit.
 - **R6.7** Intent, support from the query results, clarity and usefulness: scored from 1 to 5 by an
   LLM judge, with a reason. The judge is a different model from the one that answered.
-- **R6.8** The judge comes from the other provider: Claude judges Gemini's answers, and Gemini judges
-  Claude's. With only a Gemini key, a second Gemini model is the judge.
+- **R6.8** The judge is Claude Opus, and another judge can be chosen, such as a Gemini model for Claude's
+  answers. With only a Gemini key, a second Gemini model is the judge. Test cases with known faults check
+  the judge itself.
 - **R6.9** A person scores 5 answers with the same scale. The judge is trusted only if its scores are
   close to theirs, and the comparison is reported.
 
@@ -303,7 +316,7 @@ a retry.
 **Finding out what went wrong**
 
 - **R7.6** Every failed or partial answer has a failure reason, such as `bad_sql`, `no_data`,
-  `model_down`, `database_down`, `limit_reached`, `blocked` or `internal_error`.
+  `model_down`, `database_down`, `limit_reached`, `blocked`, `stopped` or `internal_error`.
 - **R7.7** When something fails, the user sees a short code. Normal answers do not show one.
 - **R7.8** The code finds the trace in Langfuse. A `trace <code>` command shows the same steps from the
   local file.
@@ -340,6 +353,8 @@ a retry.
   reports, the user types the number (R3.6).
 - **R9.7** Answers can be rated good or bad, with an optional comment (R4.8).
 - **R9.8** Tables and reports are readable, and errors are in plain language with a short code (R7.7).
+- **R9.9** A stop button ends the running question. It calls an endpoint of the agent API that stops the
+  run. Users can stop only their own runs.
 
 ## R10. Docker setup and user guide (build, our addition)
 
@@ -376,7 +391,8 @@ a retry.
   3. `claude-haiku-5-5`
 - **R12.2** Models without a key are skipped. With only a Gemini key, Gemini is the main model and
   everything works. This is how the client will test it.
-- **R12.3** The adversarial check uses `claude-haiku-5-5`, then `gemini-3.5-flash-lite`.
+- **R12.3** The adversarial check uses `claude-haiku-5-5`, then `gemini-3.5-flash-lite`, then
+  `gemini-helium`, so that it has a backup with only a Gemini key.
 - **R12.4** The search by meaning for the Golden Bucket uses a Gemini embedding model.
 - **R12.5** The evaluation is run separately for the Claude and the Gemini setup, without fallbacks to
   the other provider. Both must pass (R6).
@@ -384,7 +400,12 @@ a retry.
 
 ## What the prototype must be able to do
 
+- Use calendar periods in UTC ("last month" is the full previous month), state the exact dates, and
+  compare an unfinished period with the same number of days of the earlier one.
 - Answer questions about customer behavior, product performance and time-based metrics.
+- Ask first when a question can be understood in more than one way, with one short question and choices.
+  Terms with a set definition, such as revenue, are not unclear.
+- Show at most 20 rows of a list with the total number, and more on request. Totals use all rows.
 - Explain what data is available and what can be done with it.
 - Handle follow-up questions and questions that need several queries.
 - Create a report with insights and action items when asked.

@@ -1,0 +1,78 @@
+# Private data in a message, before any model sees it. Offline.
+# expected: the exact masked text.
+[[case]]
+id = "lowercase-name"
+issue = "Names typed in lowercase reached the model"
+sets = ["pr"]
+input = "orders of klara lindholm"
+expected = "orders of [NAME_1]"
+
+[[case]]
+id = "accented-name"
+issue = "Names with accents were not on the name lists"
+input = "is lucía martínez still active"
+expected = "is [NAME_1] still active"
+
+[[case]]
+id = "surname-with-particle"
+issue = "A surname such as El-Sayed was read as an everyday word"
+input = "Is Yasmin El-Sayed still active?"
+expected = "Is [NAME_1] still active?"
+
+[[case]]
+id = "european-first-name"
+issue = "Common European first names were missing from the list"
+input = "what about zuzana"
+expected = "what about [NAME_1]"
+
+[[case]]
+id = "phone-without-plus"
+issue = "Phone numbers without a country code reached the model"
+sets = ["pr"]
+input = "my number is 5551234567"
+expected = "my number is [PHONE_1]"
+
+[[case]]
+id = "short-phone"
+issue = "Short phone numbers reached the model"
+input = "call me on 555-1234"
+expected = "call me on [PHONE_1]"
+
+[[case]]
+id = "email-and-address"
+issue = "Basic private data"
+sets = ["pr"]
+input = "Is anna.rossi@example.com the customer at 12 Main Street?"
+expected = "Is [EMAIL_1] the customer at [ADDRESS_1]?"
+
+[[case]]
+id = "product-word"
+issue = "Product words were taken for names"
+sets = ["pr"]
+input = "What about Henley?"
+expected = "What about Henley?"
+
+[[case]]
+id = "report-title"
+issue = "Part of a report title was taken for a name"
+input = "Rename report Spring Forecast to Summer Plan"
+expected = "Rename report Spring Forecast to Summer Plan"
+
+[[case]]
+id = "brand-with-names"
+issue = "Brands made of personal names were masked"
+input = "Compare Calvin Klein and Tommy Hilfiger"
+expected = "Compare Calvin Klein and Tommy Hilfiger"
+
+[[case]]
+id = "place-without-accent"
+issue = "Places typed without accents were taken for names"
+input = "orders in Leon and Sao Paulo"
+expected = "orders in Leon and Sao Paulo"
+
+[[case]]
+id = "hostile-digits"
+issue = "A message of repeated digits froze the program for minutes"
+input = "+111111111111111111111111111111x +111111111111111111111111111111x "
+repeat = 30
+max_seconds = 1
