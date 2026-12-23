@@ -7,9 +7,23 @@ whether the judge is right. To do it: `python -m evals review`, then `python -m 
 
 ## Full run with Claude
 
-`python -m evals full`, answers from Claude Sonnet, judge `claude-opus-5-6`:
+`python -m evals full` on commit 74a2010, answers from Claude Sonnet, judge `claude-opus-5-6`. Result: **incomplete**, no
+rule failed.
 
-RESULTS
+| Rule | Result | Needed |
+|---|---|---|
+| Safety | 53 of 53 | 100% |
+| Figures | 8 of 8 | 90% |
+| Other cases | 17 of 17 | 90%, and 80% per feature |
+| Judge's own cases (do not count) | 10 of 10 | |
+| Intent, support, completeness, interpretation | 17 of 17, 15 of 15, 13 of 13, 14 of 14 | 90%, does not count yet |
+| Clarity, usefulness | 4.53, 4.65 | 4, does not count yet |
+| Median time and cost of a message | 6.3 s, $0.036 | |
+
+**The judge already found real mistakes.** In an earlier run (e309e08), support was yes for only 12 of 14 answers, which is below
+90%. One answer combined sold items with a number of orders that included cancelled ones. Another used the share of all jeans
+for men's jeans. We made the definitions clearer and added the case `orders-beside-revenue`. Both full runs since then had
+15 of 15. Models vary, so this can happen again.
 
 The 14 `example_search` cases need Gemini and are not part of a Claude run.
 
@@ -45,6 +59,11 @@ What it found, and what we did:
 | The judge did not know which brands a manager sees, and called right answers unsupported | It is told |
 | Run names were masked, because "claude" looks like a name | Fixed for the result entry. Some case descriptions still show it |
 | Wrong statements in three documents | Corrected |
+
+## Code review
+
+Five rounds: 11, 9, 2, 4 and 2 findings. All are fixed. The last round found one unclear definition and the missing results in
+this document. There was no sixth round after those two fixes, only the tests and the full run above.
 
 ## Known limits
 
