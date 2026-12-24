@@ -41,3 +41,8 @@ SC-001 to SC-003 are met.
 - The full evaluation set, to save cost. The model gets the same text as before.
 - A live run with only a Gemini key. Gemini ignores the two settings.
 - The share of cached tokens that Gemini may report on its own.
+
+## Code review
+
+One round by a separate agent (Claude Sonnet), no bugs found. One known small cost: the closing answer after a limit is reached is
+asked without tools, so it cannot use the cache.
