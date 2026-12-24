@@ -86,7 +86,7 @@ def trace_view(record: TurnRecord) -> RenderableType:
         ("label", record.label or "none"),
         ("model", record.model or "none"),
         ("total time", _time(record.duration_ms)),
-        ("tokens", f"{record.input_tokens} in, {record.output_tokens} out"),
+        ("tokens", f"{record.input_tokens} in ({record.cached_tokens} from the cache), {record.output_tokens} out"),
         ("estimated cost", _cost(record.cost_usd)),
         ("data scanned", _size(record.bytes_scanned)),
     ]
@@ -128,6 +128,7 @@ class Stats(BaseModel):
     sql_corrections: int = 0
     queries_per_answered_turn: float | None = None
     input_tokens: int = 0
+    cached_tokens: int = 0
     output_tokens: int = 0
     cost_usd: float | None = None  # sum of the known costs; None when none is known
     unknown_cost_turns: int = 0
@@ -183,6 +184,7 @@ def compute_stats(records: list[TurnRecord]) -> Stats:
             else None
         ),
         input_tokens=sum(r.input_tokens for r in records),
+        cached_tokens=sum(r.cached_tokens for r in records),
         output_tokens=sum(r.output_tokens for r in records),
         cost_usd=sum(costs) if costs else None,
         unknown_cost_turns=len(records) - len(costs),
@@ -213,7 +215,7 @@ def stats_view(stats: Stats) -> RenderableType:
         ("queries", stats.queries),
         ("SQL corrections", stats.sql_corrections),
         ("queries per answered turn", "n/a" if per_turn is None else f"{per_turn:.1f}"),
-        ("tokens", f"{stats.input_tokens} in, {stats.output_tokens} out"),
+        ("tokens", f"{stats.input_tokens} in ({stats.cached_tokens} from the cache), {stats.output_tokens} out"),
         ("estimated cost", _cost(stats.cost_usd)),
         ("turns with unknown cost", stats.unknown_cost_turns),
         ("data scanned", _size(stats.bytes_scanned)),

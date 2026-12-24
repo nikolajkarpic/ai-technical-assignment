@@ -78,7 +78,7 @@ class TurnRecorder:
         self._start = time.monotonic()
         self._steps: list[Step] = []
         self._fields: dict[str, Any] = {}
-        self._usage = {"input_tokens": 0, "output_tokens": 0, "bytes_scanned": 0}
+        self._usage = {"input_tokens": 0, "output_tokens": 0, "bytes_scanned": 0, "cached_tokens": 0}
         self._record: TurnRecord | None = None
 
     def set_message(self, text: str) -> None:
@@ -136,9 +136,9 @@ class TurnRecorder:
                 log.warning("Bad value ignored for trace field %s", name)
 
     def add_usage(
-        self, input_tokens: int = 0, output_tokens: int = 0, bytes_scanned: int = 0
+        self, input_tokens: int = 0, output_tokens: int = 0, bytes_scanned: int = 0, cached_tokens: int = 0
     ) -> None:
-        for name, value in zip(self._usage, (input_tokens, output_tokens, bytes_scanned)):
+        for name, value in zip(self._usage, (input_tokens, output_tokens, bytes_scanned, cached_tokens)):
             self._usage[name] += _count(value)
 
     def finish(

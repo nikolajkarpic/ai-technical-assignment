@@ -57,7 +57,8 @@ def turn(**changes):
         Step(kind="mask", name="message"),
         Step(kind="gate", name="safety check", duration_ms=300),
         Step(kind="model", name="claude", start_ms=400, duration_ms=1000,
-             detail={"input_tokens": 50, "output_tokens": 7, "cost_usd": 0.25}),
+             detail={"input_tokens": 50, "cached_tokens": 30, "cache_write_tokens": 15, "output_tokens": 7,
+                     "cost_usd": 0.25}),
         Step(kind="query", name="Checking revenue", start_ms=1500, duration_ms=200, error="FixableQuery: no",
              detail={"sql": "SELECT 1", "rows": 3}),
     ]
@@ -141,7 +142,9 @@ def test_the_spans_match_the_record(langfuse, posted):
     assert details == {"cost_usd": 0.25, "bytes_scanned": 900, "seconds": 2.0}
     values = spans["model: claude"][1]
     assert (values["observation.type"], values["observation.model.name"]) == ("generation", "claude")
-    assert json.loads(values["observation.usage_details"]) == {"input": 50, "output": 7}
+    assert json.loads(values["observation.usage_details"]) == {
+        "input": 5, "cache_read_input_tokens": 30, "cache_creation_input_tokens": 15, "output": 7
+    }  # fmt: skip
     assert json.loads(values["observation.cost_details"]) == {"total": 0.25}
     values = spans["query: Checking revenue"][1]
     assert (values["observation.type"], values["observation.input"]) == ("tool", "SELECT 1")

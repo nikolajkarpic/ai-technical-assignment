@@ -371,3 +371,9 @@ def test_a_run_names_its_models_and_judge(fake_run, monkeypatch):
     monkeypatch.setattr(runner, "Settings", lambda **more: Settings(_env_file=None, anthropic_api_key="a", **more))
     runner.main(["access"])
     assert given[0]["judge"] == "claude-opus-5-6" and given[0]["models"].startswith("claude-")
+
+
+def test_the_share_from_the_cache():
+    turns = [SimpleNamespace(cost_usd=0.01, model="m", duration_ms=1000, input_tokens=n, cached_tokens=c) for n, c in ((100, 0), (300, 100))]
+    assert runner._usage([SimpleNamespace(records=turns)])["cached_share"] == 0.25
+    assert runner._usage([])["cached_share"] is None

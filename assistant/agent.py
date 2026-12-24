@@ -41,6 +41,7 @@ from pydantic_ai.messages import (
     repair_messages,
 )
 from pydantic_ai.models import Model
+from pydantic_ai.models.anthropic import AnthropicModelSettings
 from pydantic_ai.usage import UsageLimits
 
 from assistant.config import ROOT, Settings
@@ -179,10 +180,14 @@ def record_responses(recorder: TurnRecorder, messages: list[ModelMessage], kind:
             name,
             int(response.duration.total_seconds() * 1000) if response.duration else 0,
             input_tokens=usage.input_tokens,
+            cached_tokens=usage.cache_read_tokens,
+            cache_write_tokens=usage.cache_write_tokens,
             output_tokens=usage.output_tokens,
-            cost_usd=estimate_cost(name, usage.input_tokens, usage.output_tokens),
+            cost_usd=estimate_cost(name, usage),
         )
-        recorder.add_usage(input_tokens=usage.input_tokens, output_tokens=usage.output_tokens)
+        recorder.add_usage(
+            input_tokens=usage.input_tokens, output_tokens=usage.output_tokens, cached_tokens=usage.cache_read_tokens
+        )
         if kind == "model":
             recorder.set(model=name)
     recorder.set(cost_usd=recorder.cost_usd)  # the whole turn, including a safety check recorded earlier
@@ -224,7 +229,13 @@ analyst = Agent(
     ],
     instructions=[(ROOT / "prompts" / name).read_text(encoding="utf-8") for name in ("analyst.md", "definitions.md")],
     retries={"tools": 2, "output": 2},  # "tools" also counts calls of a tool that does not exist
-    model_settings={"max_tokens": 16_384},  # includes thinking tokens
+    model_settings=AnthropicModelSettings(  # Gemini ignores the cache settings
+        max_tokens=16_384,  # includes thinking tokens
+        # Two caches of five minutes. One for the tools and the files above, shared by all users: everything about the
+        # user is in the functions below, and comes after it. One for the earlier steps of the turn.
+        anthropic_cache_instructions=True,
+        anthropic_cache=True,
+    ),
     capabilities=[Hooks(after_model_request=_record_response)],  # at once, so that the trace is in order
 )
 

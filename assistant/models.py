@@ -161,6 +161,7 @@ class TurnRecord(BaseModel):
     steps: list[Step] = Field(default_factory=list)
     model: str | None = None
     input_tokens: int = 0
+    cached_tokens: int = 0  # part of input_tokens, read from the provider's cache
     output_tokens: int = 0
     cost_usd: float | None = None
     bytes_scanned: int = 0

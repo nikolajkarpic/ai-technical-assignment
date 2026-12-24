@@ -76,13 +76,16 @@ def test_credentials_removed():
         output_tokens=20,
     )
     turn.add_usage(3, 4, 5)
-    turn.add_usage(input_tokens=1)
+    turn.add_usage(input_tokens=1, cached_tokens=1)
     record = turn.finish("ok")
     text = record.model_dump_json()
     assert not any(secret in text for secret in [*keys, "v1", "v2", "v3", "v4", "v5", "v6"])
     detail = record.steps[0].detail
     assert detail["input_tokens"] == 10 and detail["output_tokens"] == 20
     assert (record.input_tokens, record.output_tokens, record.bytes_scanned) == (4, 4, 5)
+    assert record.cached_tokens == 1
+    old = record.model_dump(exclude={"cached_tokens"})
+    assert type(record).model_validate(old).cached_tokens == 0  # a trace from before
 
 
 def test_cancelled_step():
