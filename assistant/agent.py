@@ -267,6 +267,10 @@ def _session(ctx: RunContext[Deps]) -> str:
         f"- The current year is {now.year} and not finished. {now.year - 1} and all years before it are finished.",
         f"- User: {scope.name}",
         f"- Brands: {brands}",
+        # Otherwise a detailed report runs into the limit, and is then incomplete and not saved.
+        f"- At most {ctx.deps.settings.max_queries} queries can run for one message, corrections not counted. Plan for "
+        "that, also for a detailed report: choose the most useful ones, stop in time and write the reply. What you did "
+        "not look into and nobody asked for is a next step, not missing data.",
     ]
     if not scope.all_brands:
         lines.append("- All figures cover only these brands. Say so in your answer.")

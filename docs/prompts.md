@@ -41,6 +41,8 @@ Part 4 is added only if an example is similar enough. It holds the question, SQL
 that the rules, definitions and brands above always win. It is not stored with the conversation, so old examples do
 not pile up.
 
+Part 3 also states how many queries one message may use, so that a detailed report stops in time and is complete.
+
 The saved answer style in part 3 is `format` and `depth`, each a value from a fixed list or `not saved (standard)`. The same
 lines say that it is current and earlier turns about it are ignored, and give the order: what the current message asks for,
 then the saved style, then the style of an analyst example, then the standard. It is about style only: the period, the

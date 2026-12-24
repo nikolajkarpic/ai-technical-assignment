@@ -142,6 +142,7 @@ async def test_exact_instructions(make_deps, diesel, ceo):
     manager, chief = (text.split("# This session\n\n")[1].splitlines() for text in sent)
     assert time.strftime("- Now: %A %Y-%m-%d", time.gmtime()) in manager[0]
     assert f"current year is {time.gmtime().tm_year} and not finished" in manager[1]
+    assert manager.pop(4).startswith("- At most 6 queries") and chief.pop(4).startswith("- At most 6 queries")
     assert manager[2:-2] == [
         "- User: Diesel manager",
         "- Brands: Diesel",
