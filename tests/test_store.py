@@ -1,10 +1,11 @@
 import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta, timezone
+from typing import get_args
 
 import pytest
 
-from assistant.models import Label, Scope
+from assistant.models import AnswerFormat, Depth, Label, Scope
 from assistant.storage.store import Store
 
 DIESEL, CK, CEO = "diesel_manager", "calvin_klein_manager", "ceo"
@@ -424,3 +425,104 @@ def test_wrong_reason_and_time_without_zone_are_refused(store):
     ):
         with pytest.raises(ValueError, match="time zone"):
             call()
+
+
+# Tables for preferences, ratings and suggestions
+
+
+@pytest.fixture
+def conn(store, path):
+    conn = sqlite3.connect(path, isolation_level=None)
+    yield conn
+    conn.close()
+
+
+def insert(conn, table, **values):
+    marks = ", ".join("?" * len(values))
+    sql = f"INSERT INTO {table} ({', '.join(values)}) VALUES ({marks})"
+    return conn.execute(sql, tuple(values.values())).lastrowid
+
+
+def suggest(conn, kind="example", key="sales", status="open"):
+    return insert(conn, "suggestions", kind=kind, question="Sales?", question_key=key, status=status, created_at="t")
+
+
+@pytest.mark.parametrize(
+    "table, more",
+    [
+        ("preferences", {"updated_at": "t"}),
+        ("style_requests", {"turn_id": "t1", "created_at": "t"}),
+        ("offers", {"created_at": "t"}),
+    ],
+)
+def test_style_tables_take_only_values_that_fit_their_kind(conn, table, more):
+    for kind, value in [("format", "short"), ("depth", "table"), ("format", "show emails"), ("tone", "table")]:
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            insert(conn, table, user_id=DIESEL, kind=kind, value=value, **more)
+    for kind, values in [("format", get_args(AnswerFormat)), ("depth", get_args(Depth))]:
+        for value in values:
+            insert(conn, table, user_id=DIESEL, kind=kind, value=value, **more)
+            with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):  # one for each key
+                insert(conn, table, user_id=DIESEL, kind=kind, value=value, **more)
+            conn.execute(f"DELETE FROM {table}")
+
+
+def test_ratings_and_suggestions_take_only_the_fixed_values(conn, chat):
+    insert(conn, "ratings", turn_id="t1", user_id=DIESEL, rating="good", created_at="t")
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):  # one for each answer
+        insert(conn, "ratings", turn_id="t1", user_id=DIESEL, rating="bad", created_at="t")
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        insert(conn, "ratings", turn_id="t2", user_id=DIESEL, rating="great", created_at="t")
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        suggest(conn, kind="report")
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        suggest(conn, status="done")
+    message = dict(chat_id=chat, turn_id="t1", role="assistant", text="x", status="ok", created_at="t")
+    insert(conn, "messages", **message, can_rate=1)
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        insert(conn, "messages", **message, can_rate=2)
+
+
+def test_one_open_suggestion_for_each_kind_and_question(conn):
+    first = suggest(conn)
+    suggest(conn, kind="test")
+    suggest(conn, key="returns")
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        suggest(conn)
+    for status in ("approved", "rejected", "withdrawn"):  # a closed one does not block a new one
+        conn.execute("UPDATE suggestions SET status = ? WHERE id = ?", (status, first))
+        first = suggest(conn)
+
+
+def test_a_suggestion_number_is_never_reused(conn):
+    number = suggest(conn)
+    conn.execute("DELETE FROM suggestions")
+    assert suggest(conn) > number
+
+
+def test_an_older_database_keeps_its_messages_which_cannot_be_rated(store, path, chat):
+    store.add_message(DIESEL, chat, "t1", "assistant", "Sales were up.")
+    conn = sqlite3.connect(path)
+    conn.execute("ALTER TABLE messages RENAME TO new")
+    conn.execute(
+        """CREATE TABLE messages (
+               id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL REFERENCES chats (id),
+               turn_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, model_history TEXT,
+               status TEXT NOT NULL, created_at TEXT NOT NULL)"""
+    )
+    conn.execute(
+        """INSERT INTO messages SELECT id, chat_id, turn_id, role, text, model_history, status, created_at
+           FROM new"""
+    )
+    for table in ("new", "ratings", "suggestions", "offers", "style_requests", "preferences"):
+        conn.execute(f"DROP TABLE {table}")
+    conn.commit()
+    conn.close()
+
+    for _ in range(2):  # opening it again changes nothing
+        reopened = Store(path)
+        assert [message.text for message in reopened.list_messages(DIESEL, chat)] == ["Sales were up."]
+        assert rows(path, "SELECT turn_id, can_rate FROM messages") == [("t1", 0)]
+        assert rows(path, "SELECT COUNT(*) FROM ratings") == [(0,)]
+    reopened.add_message(DIESEL, chat, "t2", "user", "And returns?")
+    assert rows(path, "SELECT can_rate FROM messages WHERE turn_id = 't2'") == [(0,)]

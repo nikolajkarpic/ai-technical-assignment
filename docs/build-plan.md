@@ -29,9 +29,9 @@ flowchart LR
 |---|---|---|---|
 | 001 CLI assistant | R2, R3, R5, R7 (local traces), R11, R12 | Nothing | Done, merged |
 | 002 Golden Bucket | R1 | 001 | Built and checked, see `specs/002-golden-bucket/validation.md` |
-| 003 Preferences and ratings | R4 | 002, because good ratings suggest new trios | Not started |
+| 003 Preferences and ratings | R4 | 002, because good ratings suggest new trios | Built, see `specs/003-preferences-ratings/validation.md` |
 | 004 Langfuse and evaluation | R6, R7 (Langfuse) | 001. The comparison with and without trios needs 002 | Built, see `specs/004-langfuse-evaluation/validation.md`. Missing: a usable judgment of the 20 answers by a person |
-| 005 Agent API and web chat | R9 | 001. Rating buttons need 003 | In progress: 22 of 23 tasks. Rating buttons wait for 003 |
+| 005 Agent API and web chat | R9 | 001. Rating buttons need 003 | Built: all 23 tasks, see `specs/005-agent-api-web-chat/validation.md` |
 | 006 Docker and user guide | R10 | 003, 004, 005 | Not started |
 | 007 Tone changes | R8 | 006, and only if time allows | Not started |
 | 008 Prompt caching | R7 (cost) | 004 | Built and measured, see `specs/008-prompt-caching/validation.md` |

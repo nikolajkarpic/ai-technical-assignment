@@ -3,6 +3,11 @@
 # These six trios are SAMPLES WRITTEN BY US for the prototype. They are not the work of real analysts.
 # A report shows the method, the checks and the wording. It never holds results: <placeholders> stand for
 # them. States, years and product numbers are examples to replace. Fields: specs/002-golden-bucket/data-model.md
+#
+# Only approved trios are used. Drafts and retired ones are ignored without a message. An approved trio that names a
+# brand is not used, unless not_brands lists the word as a normal word there.
+# To complete a draft from a rating: follow the comment above it, set its status to "approved" on your computer, run
+# `python -m evals golden`, and commit only if nothing got worse. A draft is not used, so the evaluation cannot test it.
 
 [[trio]]
 id = "compare-two-states"
@@ -142,6 +147,7 @@ status = "approved"
 author = "sample"
 version = 1
 checked_on = 2026-12-23
+not_brands = ["fashion"]
 sql = '''
 -- Example values to replace: the quarter and the breakdown (category)
 WITH items AS (
@@ -203,6 +209,7 @@ status = "approved"
 author = "sample"
 version = 2
 checked_on = 2026-12-23
+not_brands = ["changes"]
 sql = '''
 -- Example values to replace: the period, and the number of customers (20) in all three places
 WITH spend AS (
@@ -321,6 +328,7 @@ status = "approved"
 author = "sample"
 version = 1
 checked_on = 2026-12-23
+not_brands = ["fashion", "wanted"]
 sql = '''
 -- Example values to replace: the number of months (24 = 12 to show and 12 to compare with)
 SELECT month,

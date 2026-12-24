@@ -189,15 +189,17 @@ The model understands the request. Code finds the reports, asks for confirmation
 **User level: noticing patterns**
 
 - **R4.7** Single-answer style requests are counted. After 3 of the same kind (configurable), the
-  agent offers to make it the default, and saves it only if the user agrees. If the user declines, it
-  does not ask again for that preference.
+  agent offers to make it the default, and saves it only if the user agrees. It offers
+  this once per preference: if the user declines or ignores the offer, it does not ask again.
 
 **System level: ratings**
 
 - **R4.8** Users can rate an answer as good or bad, with an optional comment, in the CLI and the web
   chat. The rating is linked to the trace of the answer.
-- **R4.9** A good rating creates a suggested Golden Bucket trio, with figures and PII removed. It is
-  not used until it is approved (R1.11). In the prototype, a person approves it.
+- **R4.9** A good rating creates a suggested Golden Bucket trio with only the masked question and its SQL,
+  never the answer. It is not used until it is approved (R1.11). In the prototype, a person approves it
+  as a draft, writes the report part, marks it as approved on their own computer, runs the evaluation, and commits it only if
+  nothing got worse.
 - **R4.10** A bad rating creates a suggested evaluation case, which a person completes with the
   expected behavior.
 - **R4.11** One command lists the suggestions and approves or rejects them. It is separate from the
@@ -286,7 +288,8 @@ a retry.
 - **R6.7** An LLM judge decides yes or no, with a reason, on intent, support from the query results,
   completeness and interpretation. It scores clarity and usefulness from 1 to 5. The judge is a
   different model from the one that answered. Reasons: `specs/004-langfuse-evaluation/judge-metrics.md`.
-- **R6.8** The judge is Claude Opus, and another judge can be chosen, such as a Gemini model for Claude's
+- **R6.8** The judge is Claude Haiku when Claude Sonnet answers, and Claude Sonnet when another model does. Claude Opus is
+  not used, because of its price. Another judge can be chosen, such as a Gemini model for Claude's
   answers. If Claude cannot answer, a Gemini model takes over, and the
   result names it. With only a Gemini key, a second Gemini model is the judge. Test cases with known faults check
   the judge itself.
@@ -312,6 +315,8 @@ a retry.
 
 - **R7.1** Every turn is recorded so that it can be reconstructed: message, adversarial check, trios
   used, model calls, tool calls, SQL, retries, errors, the model that answered, and the answer.
+  Each tool call the model asks for is included, also one that is refused or has invalid arguments. The
+  trace starts with an overview: model calls and failures, tools called and how often, and the flow.
 - **R7.2** Traces go to a locally hosted Langfuse, grouped by chat and demo executive.
 - **R7.3** Each trace shows tokens and estimated model cost, and the data scanned in BigQuery.
 - **R7.4** PII is masked in our code before a trace leaves the application.
@@ -331,6 +336,8 @@ a retry.
 - **R7.9** Tracked at agent level: success rate, failure reasons, SQL corrections, retries, fallbacks,
   blocked messages, time to answer, tokens, cost, data scanned and ratings.
 - **R7.10** A `stats` command shows the main metrics from the local file, without Langfuse.
+  It includes cost per turn, per user and per model, and the time spent on the safety check, the models
+  and the queries. Time to first token is not measured: answers are never streamed.
 - **R7.11** Design only: dashboards and alerts, for example when more than 10% of answers fail within
   an hour.
 

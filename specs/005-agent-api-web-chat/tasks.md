@@ -88,9 +88,9 @@ Its fixes are merged into this branch when they arrive.
 
 ## Phase 7: User Story 5 - Rate answers (P3)
 
-**Waits for spec 003.** Until then, no rating buttons are shown.
+Built together with spec 003.
 
-- [ ] T020 [US5] Add the rating endpoint to `assistant/api.py` and the buttons with a comment to `web/components/message.tsx`, as defined by spec 003. Tests in `tests/test_api_ratings.py` (needs spec 003) [tier:sonnet]
+- [X] T020 [US5] Add the rating endpoint to `assistant/api.py` and the buttons with a comment to `web/components/message.tsx`, as defined by spec 003. Tests in `tests/test_api_ratings.py` (needs spec 003) [tier:sonnet]
 
 ---
 

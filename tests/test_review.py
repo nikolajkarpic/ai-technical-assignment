@@ -8,7 +8,7 @@ from evals import review
 from evals.judge import CHECKS, SCORES, Verdict
 
 NAMES = (*CHECKS, *SCORES)
-MODEL = "claude-opus-5-6"
+MODEL = "claude-haiku-5-5"
 BAD = dict.fromkeys(CHECKS, "no") | dict.fromkeys(SCORES, 1)
 
 
