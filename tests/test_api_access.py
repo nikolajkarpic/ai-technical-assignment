@@ -24,7 +24,7 @@ from tests.test_safety_flow import ATTACK
 from tests.test_safety_flow import make as make_checked  # noqa: F401  (a fixture)
 from tests.test_service import HELLO, QUERY, make, open_gate  # noqa: F401  (`make` is a fixture)
 
-BODY = {"text": "Hi", "answer": "yes"}  # valid for every route that takes a body
+BODY = {"text": "Hi", "answer": "yes", "rating": "good"}  # valid for every route that takes a body
 CLAIM = {"user_id": "ceo", "sub": "ceo", "all_brands": True, "brands": ["Lee"], "scope": {"user_id": "ceo"}}
 CLAIM_HEADERS = {
     **dict.fromkeys(("X-User", "X-User-Id", "X-Forwarded-User", "Remote-User"), "ceo"),
@@ -68,7 +68,8 @@ def answer_of(response):
 
 @pytest.mark.parametrize("state", ["running", "list waits"])
 async def test_foreign_items_look_like_unknown_ones(make, signed, ceo, diesel, state):
-    assistant, me, attacker = make(DELETE), signed(ceo), signed(diesel)
+    assistant, me, attacker = make(HELLO, DELETE), signed(ceo), signed(diesel)
+    answer_id = (await assistant.send(assistant.start("ceo"), "Hi")).answer_id
     report = add(assistant, "Client X")
     hold = Hold(assistant)
     async with serve(assistant) as (app, client):
@@ -83,7 +84,8 @@ async def test_foreign_items_look_like_unknown_ones(make, signed, ceo, diesel, s
             page.request = (await page.result())["pending_deletion"]
             request_id = page.request["request_id"]
         theirs = {"chat_id": page.chat_id, "run_id": page.run_id, "report_id": report, "request_id": request_id}
-        unknown = {"chat_id": 999, "run_id": "0" * 32, "report_id": 999, "request_id": 999}
+        theirs["answer_id"] = answer_id
+        unknown = {"chat_id": 999, "run_id": "0" * 32, "report_id": 999, "request_id": 999, "answer_id": "0" * 32}
 
         nothing = {"checked": True, "problems": [], "warnings": [], "run": None}
         assert (await client.get("/status", headers=attacker)).json() == nothing
@@ -101,7 +103,7 @@ async def test_foreign_items_look_like_unknown_ones(make, signed, ceo, diesel, s
             claimed = CLAIMED | {"headers": CLAIM_HEADERS | attacker}
             assert answer_of(await client.request(method, url, **claimed)) == expected, path
             assert snapshot(app) == before, path
-        assert len(tried) >= 6
+        assert len(tried) >= 7
 
         # The owner notices nothing.
         if state == "running":
@@ -280,13 +282,15 @@ def bad_requests(signed, ceo, diesel):
 
 
 async def test_bad_tokens_change_nothing(make, signed, ceo, diesel):
-    assistant, me = make(HELLO), signed(ceo)
+    assistant, me = make(HELLO, HELLO), signed(ceo)
+    answer_id = (await assistant.send(assistant.start("ceo"), "Hi")).answer_id
     report = add(assistant, "Returns")
     hold = Hold(assistant)
     async with serve(assistant) as (app, client):
 
         async def attack(chat_id, run_id):
             ids = {"chat_id": chat_id, "run_id": run_id, "report_id": report, "request_id": 1}
+            ids["answer_id"] = answer_id
             before = snapshot(app)
             for method, path in routes(app):
                 for name, request in bad_requests(signed, ceo, diesel).items():

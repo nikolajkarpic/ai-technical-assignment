@@ -142,12 +142,15 @@ async def test_exact_instructions(make_deps, diesel, ceo):
     manager, chief = (text.split("# This session\n\n")[1].splitlines() for text in sent)
     assert time.strftime("- Now: %A %Y-%m-%d", time.gmtime()) in manager[0]
     assert f"current year is {time.gmtime().tm_year} and not finished" in manager[1]
-    assert manager[2:] == [
+    assert manager.pop(4).startswith("- At most 6 queries") and chief.pop(4).startswith("- At most 6 queries")
+    assert manager[2:-2] == [
         "- User: Diesel manager",
         "- Brands: Diesel",
         "- All figures cover only these brands. Say so in your answer.",
     ]
-    assert chief[2:] == ["- User: CEO", "- Brands: all brands"]
+    assert chief[2:-2] == ["- User: CEO", "- Brands: all brands"]
+    assert "saved answer style: format not saved (standard), depth not saved (standard)" in chief[-2]
+    assert "wins over the saved style" in chief[-1]
 
 
 @pytest.mark.parametrize(
@@ -371,7 +374,7 @@ async def test_no_tool_accepts_an_identity(deps):
 
     await run_analyst("Hi", [], deps, FunctionModel(model))
     reports = {"this_conversation", "report_id", "report_ids"}
-    assert names == {"sql", "purpose", "title", "text", "version_of"} | reports
+    assert names == {"sql", "purpose", "title", "text", "version_of"} | reports | {"preference", "value", "lasting"}
 
 
 # Output check
@@ -807,3 +810,21 @@ async def test_a_wrong_year_is_not_saved(deps, fake_runner):
     save = ("save_report", {"title": "Revenue", "text": "Revenue grew in December 2005."})
     outcome = await run_analyst("Save that", [], deps, scripted_model(QUERY, save, HELLO))
     assert outcome.saved == [] and deps.store.list_reports(deps.scope.user_id) == []
+
+
+async def test_every_tool_call_is_in_the_trace(make_deps, diesel, fake_runner):
+    """Also the calls that never reach a tool, or that it refuses."""
+    fake_runner.results = [frame()]
+    deps = make_deps(diesel, max_queries=1)
+    bad_arguments = ("open_report", {"report_id": f"mail {EMAIL}"})
+    await ask(deps, ("drop_table", {}), bad_arguments, query(1), query(2), ANSWER)
+    turn = record(deps)
+    asked = [name for step in turn.steps if step.kind == "model" for name in step.detail["tools"]]
+    assert asked[:4] == ["drop_table", "open_report", "run_query", "run_query"] and len(asked) == 5
+    errors = [(step.name, step.error) for step in turn.steps if step.kind == "tool"]
+    assert errors == [
+        ("drop_table", "unknown tool"),
+        ("open_report", "invalid arguments: ValidationError"),
+        ("run_query", "query limit reached"),
+    ]
+    assert EMAIL not in turn.model_dump_json()

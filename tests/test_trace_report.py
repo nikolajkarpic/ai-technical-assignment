@@ -106,3 +106,46 @@ def test_sql_corrections_need_a_following_query():
     failed, good = step("query", error="FixableQuery: Unrecognized name"), step("query")
     stats = compute_stats([record(steps=[failed, good]), record(steps=[good, failed])])
     assert stats.sql_corrections == 1
+
+
+def test_cost_and_time_per_user_model_and_kind():
+    def call(kind, name, ms, cost):
+        return step(kind, name, duration_ms=ms, detail={"input_tokens": 10, "output_tokens": 2, "cost_usd": cost})
+
+    stats = compute_stats([
+        record(duration_ms=100, cost_usd=0.04, input_tokens=30, output_tokens=6, steps=[
+            call("safety check", "haiku", 10, 0.01), call("model", "sonnet", 20, 0.01), call("model", "sonnet", 40, 0.02),
+        ]),
+        record(duration_ms=300, cost_usd=0.02, steps=[call("model", "sonnet", 20, 0.02)]),
+        record(user_id="diesel_manager", duration_ms=50, steps=[call("model", "new", 5, None), step("retry", "new")]),
+    ])
+    ceo, diesel = stats.by_user["ceo"], stats.by_user["diesel_manager"]
+    assert (ceo.count, round(ceo.cost_usd, 6), ceo.input_tokens, ceo.median_ms) == (2, 0.06, 30, 200)
+    assert (diesel.count, diesel.cost_usd, diesel.unknown_costs) == (1, None, 1)
+    assert (round(stats.mean_cost_usd, 6), stats.p95_cost_usd) == (0.03, 0.04)
+    sonnet = stats.by_model["sonnet"]
+    assert (sonnet.count, round(sonnet.cost_usd, 6), sonnet.output_tokens) == (3, 0.05, 6)
+    assert stats.by_model["new"].count == 1  # the failed attempt is a retry, not a call
+    assert stats.mean_ms_by_kind == {"safety check": 10, "model": 85 / 3}
+    text = " ".join(render(stats_view(stats)).split())
+    assert "user ceo: $0.0600, $0.0300 per turn, 2 turns" in text
+    assert "user diesel_manager: unknown, unknown per turn" in text and "1 without a cost" in text
+
+
+def test_trace_overview_shows_calls_failures_and_flow():
+    def model(*tools):
+        return step("model", "sonnet", detail={"cost_usd": None, "tools": list(tools)})
+
+    text = " ".join(render(trace_view(record(steps=[
+        step("safety check", "haiku", detail={"cost_usd": 0.1, "tools": ["verdict"]}),
+        step("retry", "sonnet", error="ModelHTTPError"),
+        model("run_query"), step("query", "revenue", error="FixableQuery"),
+        model("run_query"), step("query", "revenue"),
+        model("reply"),
+    ]))).split())
+    for expected in (
+        "model calls: haiku x1, sonnet x3", "model failures: sonnet ModelHTTPError x1",
+        "tools called: run_query x2, reply x1", "failed tool calls: run_query x1",
+        "flow: safety check > retry (failed) > model > run_query (failed) > model > run_query > model",
+    ):
+        assert expected in text

@@ -45,6 +45,7 @@ def test_defaults():
     assert (s.max_message_chars, s.history_turns) == (2000, 10)
     assert (s.attacks_before_block, s.attack_window_minutes, s.block_minutes) == (3, 60, 15)
     assert (s.off_topic_before_pause, s.pause_minutes, s.blocking_enabled) == (5, 5, True)
+    assert s.requests_before_offer == 3
     assert s.database_path == ROOT / "data/assistant.db"
     assert s.trace_path == ROOT / "logs/traces.jsonl"
     assert s.executives_path == ROOT / "executives.toml"
@@ -132,6 +133,7 @@ def test_keys_are_not_visible(monkeypatch):
         "max_message_chars",
         "history_turns",
         "attacks_before_block",
+        "requests_before_offer",
         "attack_window_minutes",
         "block_minutes",
         "off_topic_before_pause",

@@ -11,6 +11,7 @@ import os
 import signal
 import sqlite3
 import sys
+import textwrap
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -34,6 +35,7 @@ PROMPT = "> "
 GOODBYE = "Goodbye."
 WRONG_TEXT = "Something went wrong on our side. Please try again."
 CANCELLED_TEXT = "The deletion was cancelled. Nothing was deleted."
+NOTHING_TO_RATE_TEXT = "There is no answer to rate."
 STORAGE_TEXT = (
     "The chat could not be opened, because its files cannot be read or written. Check that the data "
     "folder of the project (DATABASE_PATH) is writable."
@@ -43,6 +45,8 @@ HELP_TEXT = """Type your question in plain words and press Enter.
   /help             show this help
   /reports          list your saved reports
   /report <number>  read one saved report
+  /good [comment]   say that the last answer was good
+  /bad [comment]    say that the last answer was bad
   /chats            list your earlier chats
   /open <number>    go on with an earlier chat
   /switch           choose another executive (starts a new chat)
@@ -154,6 +158,22 @@ def _open_chat(console: Console, assistant, session, words: list[str]):
     return session
 
 
+async def _rate(console: Console, assistant, session, answer_id: str | None, rating: str, comment: str) -> None:
+    try:
+        if answer_id is None or not await assistant.rate(session, answer_id, rating, comment):
+            console.print(NOTHING_TO_RATE_TEXT)
+            return
+    except ValueError:
+        console.print("Your comment is too long. It can have at most 1,000 characters.")
+    except Exception as error:
+        logger.error("Storing a rating failed: %s", type(error).__name__)
+        console.print("Your rating could not be saved. Please try again.")
+    else:
+        console.print("Thank you for your rating.")
+        if rating == "bad" and not comment:
+            console.print("A comment helps, for example: /bad the period is wrong", style="dim")
+
+
 def _show(console: Console, result: TurnResult) -> None:
     console.print()
     reply = result.reply
@@ -178,6 +198,9 @@ def _show(console: Console, result: TurnResult) -> None:
         _show_deletion(console, result.pending_deletion)
     if result.saved_report_id is not None:
         console.print(Text(f"Saved as report {result.saved_report_id}", "green"))
+    if result.offer:
+        console.print()
+        console.print(Text(clean_text(result.offer)))
     if result.code and result.status != "failed":  # a failed message already has the code
         console.print(Text(f"ref {result.code}", "dim"))
     console.print()
@@ -364,6 +387,7 @@ async def _chat(console: Console, assistant, setup, executives: list[Scope], use
 
     choices: list[str] = []  # of the question just asked
     pending: PendingDeletion | None = None  # a deletion waiting for the user's answer
+    answer_id: str | None = None  # of the reply just shown, if it can be rated
     while True:
         try:
             text = _read(console)
@@ -387,7 +411,10 @@ async def _chat(console: Console, assistant, setup, executives: list[Scope], use
             if command in ("/quit", "/exit"):
                 console.print(GOODBYE)
                 return 0
-            if command == "/help":
+            if command in ("/good", "/bad"):
+                comment = text[len(command) :].strip()  # as typed
+                await _rate(console, assistant, session, answer_id, command[1:], comment)
+            elif command == "/help":
                 console.print(Text(HELP_TEXT))
             elif command in ("/reports", "/report"):
                 try:
@@ -403,8 +430,10 @@ async def _chat(console: Console, assistant, setup, executives: list[Scope], use
                     if command == "/chats":
                         _list_chats(console, assistant.list_chats(session))
                     elif (opened := _open_chat(console, assistant, session, words)) is not session:
-                        session, choices = opened, []
+                        session, choices, answer_id = opened, [], None
                 except Exception as error:
+                    if command == "/open":
+                        answer_id = None  # part of the other chat may be on the screen
                     logger.error("Showing chats failed: %s", type(error).__name__)
                     console.print(WRONG_TEXT)
             elif command == "/switch":
@@ -412,7 +441,7 @@ async def _chat(console: Console, assistant, setup, executives: list[Scope], use
                 if scope is None:
                     console.print(GOODBYE)
                     return 0
-                session, choices = assistant.start(scope.user_id), []
+                session, choices, answer_id = assistant.start(scope.user_id), [], None
                 console.print("\nStarted a new chat.")
                 _intro(console, session.scope)
             else:
@@ -427,7 +456,7 @@ async def _chat(console: Console, assistant, setup, executives: list[Scope], use
             console.print("Your pasted lines are sent as one message.", style="dim")
         if pending is None:
             call, args = assistant.send, (text,)
-        choices, pending = [], None
+        choices, pending, answer_id = [], None, None
         try:
             result = await _turn(console, assistant, session, call, *args)
             _show(console, result)
@@ -436,6 +465,7 @@ async def _chat(console: Console, assistant, setup, executives: list[Scope], use
             assistant.stop(session)  # a list that was not shown must not stay waiting
             console.print(WRONG_TEXT)
             continue
+        answer_id = result.answer_id
         pending = result.pending_deletion
         if pending is not None:
             _discard_typed_ahead()
@@ -505,6 +535,66 @@ def _quiet_logging(settings: Settings) -> None:
     os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
 
 
+def _from_database(settings: Settings, read: Callable):
+    """What `read` gets from the database, or None: `trace` and `stats` also work without it."""
+    if not settings.database_path.exists():  # opening it would create it
+        return None
+    try:
+        return read(Store(settings.database_path))
+    except (sqlite3.Error, OSError) as error:
+        logger.error("Reading ratings failed: %s", type(error).__name__)
+        return None
+
+
+def _show_suggestions(console: Console, store: Store, settings: Settings) -> None:
+    from assistant.golden.bucket import Bucket
+    from assistant.golden.suggestions import to_make_general
+
+    found = store.list_suggestions()
+    if not found:
+        console.print("No open suggestions.")
+    for suggestion in found:
+        times = "once" if suggestion.count == 1 else f"{suggestion.count} times"
+        before = ", decided before" if suggestion.decided_before else ""
+        kind = "example" if suggestion.kind == "example" else "test question"
+        console.print(Text(f"{suggestion.number}. {kind}, rated {times}{before}", "bold"))
+        console.print(Text(f"   Question: {_line(suggestion.question)}"))
+        console.print(Text(f"   Codes: {_line(', '.join(suggestion.codes))}"))
+        for comment in suggestion.comments:
+            console.print(Text(f"   Comment: {_line(comment)}"))
+        if general := to_make_general(suggestion):
+            console.print(Text(f"   Make general: {_line('; '.join(general))}"))
+        for query in suggestion.queries:
+            console.print(Text(f"   Query:\n{textwrap.indent(clean_text(query), '     ')}"))
+        console.print()
+    if found:
+        console.print("Look up an answer: python -m assistant trace <code>", style="dim")
+        console.print("Decide: python -m assistant suggestions approve <number>, or reject <number>", style="dim")
+    if refused := Bucket(settings).refused:
+        console.print("\nExamples that are not used:", style="bold")
+        for reason in refused:
+            console.print(Text(f"  {_line(reason)}"))
+        console.print("Remove the brand, or list it in not_brands if it is a normal word there.", style="dim")
+
+
+def _suggestions(console: Console, settings: Settings, action: str | None, number: int | None) -> int:
+    from assistant.golden.suggestions import SuggestionError, approve, reject
+
+    store = Store(settings.database_path)
+    try:
+        if action == "approve":
+            console.print(Text(clean_text(approve(store, settings, number))))
+        elif action == "reject":
+            reject(store, number)
+            console.print(f"Suggestion {number} was rejected.")
+        else:
+            _show_suggestions(console, store, settings)
+    except SuggestionError as error:
+        console.print(Text(clean_text(error)))
+        return 1
+    return 0
+
+
 def _parse(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="python -m assistant", description="Ask questions about your sales data in plain words."
@@ -515,6 +605,10 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     trace.add_argument("code", help="the short code shown with the answer (ref or Code)")
     commands.add_parser("stats", help="show the main figures")
     commands.add_parser("gaps", help="show the questions without a similar analyst example")
+    suggestions = commands.add_parser("suggestions", help="show what ratings suggest, and approve or reject it")
+    actions = suggestions.add_subparsers(dest="action")
+    for action, text in (("approve", "add it to the project files, for you to complete"), ("reject", "close it")):
+        actions.add_parser(action, help=text).add_argument("number", type=int)
     langfuse = commands.add_parser("langfuse", help="start Langfuse, which shows traces and evaluation results")
     langfuse.add_argument("--stop", action="store_true", help="stop it; its data stays")
     return parser.parse_args(argv)
@@ -541,7 +635,8 @@ def main(argv: list[str] | None = None, *, exit_now: Callable[[int], None] | Non
         _quiet_logging(settings)
 
         if args.command == "stats":
-            console.print(stats_view(compute_stats(read_records(settings.trace_path))))
+            ratings = _from_database(settings, lambda store: store.count_ratings())
+            console.print(stats_view(compute_stats(read_records(settings.trace_path)), ratings))
             return 0
         if args.command == "gaps":
             gaps = Store(settings.database_path).list_gaps()
@@ -552,12 +647,14 @@ def main(argv: list[str] | None = None, *, exit_now: Callable[[int], None] | Non
                 weak = " [searched by words only, so an example may exist]" if gap.method == "words" else ""
                 console.print(Text(f"{gap.created_at:%Y-%m-%d}  {_line(gap.question)}{closest}{weak}"))
             return 0
+        if args.command == "suggestions":
+            return _suggestions(console, settings, args.action, getattr(args, "number", None))
         if args.command == "trace":
             record = find_record(settings.trace_path, args.code)
             if record is None:
                 console.print(Text(f"No turn with the code {_line(args.code)} was found."))
                 return 1
-            console.print(trace_view(record))
+            console.print(trace_view(record, _from_database(settings, lambda store: store.get_rating(record.turn_id))))
             return 0
 
         executives = [scope for scope in list_executives(settings) if scope.has_access]

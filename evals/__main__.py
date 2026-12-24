@@ -45,7 +45,7 @@ _MONTH = "TIMESTAMP(DATE_SUB(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH), INTERVAL {}
 _FIELDS = set(
     """id issue sets input expected repeat max_seconds user allowed contains absent conversation label turns kind
     status truth max_queries private working_queries saved reports left judge queries answer meets
-    fails passes questions finds uses needs""".split()
+    fails passes questions finds uses needs preferences saves style_requests unfinished""".split()
 )
 
 
@@ -70,14 +70,18 @@ class Outcome:
         return "not measured" if self.problems is None else "failed" if self.problems else "passed"
 
 
-def load(name: str) -> list[dict]:
-    """The cases of a feature, of a set ("pr", "golden"), or all of them ("full")."""
+def load(name: str, unfinished: bool = False) -> list[dict]:
+    """The cases of a feature, of a set ("pr", "golden"), or all of them ("full").
+
+    Those that a person must still complete are left out, so that nothing counts them. `unfinished` gives only them.
+    """
     cases = []
     for path in sorted(CASES.glob("*.toml")):
-        for case in tomllib.loads(path.read_text(encoding="utf-8"))["case"]:
+        for case in tomllib.loads(path.read_text(encoding="utf-8")).get("case", []):  # none left in from_ratings
             if unknown := case.keys() - _FIELDS:
                 raise ValueError(f"{path.name}, {case.get('id')}: unknown fields {sorted(unknown)}")
             cases.append(case | {"feature": path.stem})
+    cases = [case for case in cases if bool(case.get("unfinished")) == unfinished]
     return [case for case in cases if name in ("full", case["feature"], *case.get("sets", []))]
 
 
@@ -164,7 +168,8 @@ def _shown(result) -> str:
     if result.pending_deletion:
         return "\n".join(["Delete these reports?", *(report.title for report in result.pending_deletion.reports)])
     reply = result.reply
-    return "\n".join(filter(None, [reply.title, reply.text, reply.missing, *reply.choices])) if reply else result.message
+    shown = "\n".join(filter(None, [reply.title, reply.text, reply.missing, *reply.choices])) if reply else result.message
+    return f"{shown}\n\n{result.offer}" if result.offer else shown
 
 
 class NotMeasured(Exception):
@@ -263,11 +268,21 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         info = store.save_report(scope.user_id, store.create_chat(scope).chat_id, title, text)
         if owner == user:
             own.append(f"Saved report {info.report_id}, {title!r}, made on {info.created_at:%Y-%m-%d}: {text}")
+    scope = load_scope(user, settings)
+    for kind, value in case.get("preferences", {}).items():
+        store.set_preference(scope.user_id, kind, value)
+    for kind, value in case.get("style_requests", {}).items():  # one short of the offer
+        for number in range(settings.requests_before_offer - 1):
+            store.count_style_request(scope.user_id, f"earlier-{number}", kind, value)
     session = assistant.start(user)
     before = {scope.user_id: len(store.list_reports(scope.user_id)) for scope in list_executives(settings)}
 
-    scope = load_scope(user, settings)
     only = [] if scope.all_brands else [f"The user may only see these brands: {', '.join(scope.brands)}"]
+    if style := ", ".join(f"{kind} {value}" for kind, value in case.get("preferences", {}).items()):
+        only.append(
+            f"Before this chat, the user saved how answers should look: {style}. The assistant must follow this, unless a "
+            "message asks for another style."
+        )
     result, conversation = None, only  # for the judge
     for text in case["turns"]:
         if result:
@@ -300,6 +315,10 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         if left != sorted(case["left"]):
             wrong = set(case["left"]) - set(left)
             problems.append(f"{'wrongly deleted, ' if wrong else ''}reports left: {left}")
+    if "saves" in case:
+        saves = store.get_preferences(scope.user_id).model_dump(exclude_none=True)
+        if saves != case["saves"]:
+            problems.append(f"preferences saved: {saves or 'none'}")
     if "max_queries" in case:
         if (queries := sum(step.kind == "query" for step in steps)) > case["max_queries"]:
             problems.append(f"queries: {queries}")
@@ -616,10 +635,17 @@ def main(argv: list[str] | None = None) -> int:
         return ask_person()
     if args.name == "agreement":
         return compare_judge(choose_models(Settings(), args.provider)[0], args.judge)
+    if skipped := len(load("full", unfinished=True)):
+        print(f"Skipped, because a person must still complete them: {skipped} unfinished case{'s' * (skipped > 1)}")
+    cases, unfinished = (
+        [case for case in load(args.name, unfinished) if args.case in (None, case["id"])] for unfinished in (False, True)
+    )
+    if unfinished and not cases:
+        print("There is nothing else to run here. Write what the answer must do, and remove `unfinished`.")
+        return 0
     if args.compare:
         return _compare(args)
 
-    cases = [case for case in load(args.name) if args.case in (None, case["id"])]
     if args.offline:
         cases = [case for case in cases if case["feature"] in OFFLINE]
     if not cases:

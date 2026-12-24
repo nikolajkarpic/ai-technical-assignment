@@ -20,6 +20,7 @@ from pydantic_ai.embeddings.google import GoogleEmbeddingModel, GoogleEmbeddingS
 from pydantic_ai.providers.google import GoogleProvider
 
 from assistant.config import Settings
+from assistant.golden.brands import brands_in
 from assistant.models import NonEmptyStr
 
 logger = logging.getLogger(__name__)
@@ -49,10 +50,19 @@ class Trio(BaseModel):
     author: NonEmptyStr
     version: PositiveInt
     checked_on: date
+    not_brands: list[NonEmptyStr] = Field(default_factory=list)  # brand names that are normal words here
 
     @property
     def wordings(self) -> list[str]:
         return [self.question, *self.also_asked]
+
+    @property
+    def brands(self) -> list[str]:
+        """The brand names in it that nobody has confirmed as normal words."""
+        confirmed = {word.casefold() for word in self.not_brands}
+        found = [name for text in (*self.wordings, self.report) for name in brands_in(text)]
+        found += brands_in(self.sql, sql=True)
+        return [name for name in dict.fromkeys(found) if name.casefold() not in confirmed]
 
 
 class Match(BaseModel):
@@ -66,17 +76,19 @@ class Search(BaseModel):
     closest: Match | None = None  # also when it is below the minimum
 
 
-def _load(settings: Settings) -> tuple[list[Trio], list[str]]:
-    """The approved trios, and what is wrong with the file."""
+def _load(settings: Settings) -> tuple[list[Trio], list[str], list[str]]:
+    """The approved trios, what is wrong with the file, and which trios are refused because they name a brand."""
     name = settings.trios_path.name
     try:
         entries: Any = tomllib.loads(settings.trios_path.read_text(encoding="utf-8")).get("trio", [])
     except (OSError, ValueError) as error:  # ValueError: not UTF-8 or not TOML
-        return [], [f"The analyst examples in {name} could not be read ({type(error).__name__})."]
+        return [], [f"The analyst examples in {name} could not be read ({type(error).__name__})."], []
     if not isinstance(entries, list):
-        return [], [f"The analyst examples in {name} must be written as [[trio]]."]
-    trios, problems = {}, []
+        return [], [f"The analyst examples in {name} must be written as [[trio]]."], []
+    trios, problems, refused = {}, [], []
     for number, entry in enumerate(entries, 1):
+        if isinstance(entry, dict) and entry.get("status") in ("draft", "retired"):
+            continue  # a draft may be incomplete, and that is nobody's problem yet
         try:
             trio = Trio.model_validate(entry)
         except ValidationError as error:
@@ -86,8 +98,11 @@ def _load(settings: Settings) -> tuple[list[Trio], list[str]]:
         if trio.id in trios:
             problems.append(f"Example {number} in {name} is skipped, because its id is used twice.")
             continue
+        if brands := trio.brands:
+            refused.append(f'Example "{trio.id}" is not used, because it names a brand: {", ".join(brands)}.')
+            continue
         trios[trio.id] = trio
-    return [trio for trio in trios.values() if trio.status == "approved"], problems
+    return list(trios.values()), problems, refused
 
 
 def _build_embedder(settings: Settings) -> Embedder | None:
@@ -124,8 +139,9 @@ def _overlap(left: frozenset[str], right: frozenset[str]) -> float:
 class Bucket:
     def __init__(self, settings: Settings, embedder: Embedder | None = None):
         self._settings = settings
-        self._trios, self.problems = _load(settings) if settings.use_golden_bucket else ([], [])
-        for problem in self.problems:
+        # Executives see `problems` when the assistant starts. `refused` is for developers only.
+        self._trios, self.problems, self.refused = _load(settings) if settings.use_golden_bucket else ([], [], [])
+        for problem in (*self.problems, *self.refused):
             logger.warning(problem)
         self._embedder = embedder or (_build_embedder(settings) if self._trios else None)
         self._vectors: list[list[list[float]]] | None = None  # per trio and wording

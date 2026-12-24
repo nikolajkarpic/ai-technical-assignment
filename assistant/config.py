@@ -91,6 +91,7 @@ class Settings(BaseSettings):
     off_topic_before_pause: PositiveInt = 5
     pause_minutes: PositiveInt = 5
     blocking_enabled: bool = True
+    requests_before_offer: PositiveInt = 3  # for the same style, before we offer to always use it
 
     use_golden_bucket: bool = True
     max_examples: PositiveInt = 3

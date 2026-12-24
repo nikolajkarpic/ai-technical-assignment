@@ -25,6 +25,15 @@ MASKED = [
     ("Show orders for Neil Young", "Show orders for [NAME_1]"),
     ("Show orders for Seán O’Brien", "Show orders for [NAME_1]"),
     ("Show orders for Olga Petrova", "Show orders for [NAME_1]"),  # Olga alone is a brand
+    ("What did customer Forrest buy?", "What did customer [NAME_1] buy?"),  # no form of "for"
+    ("orders by Saied last month", "orders by [NAME_1] last month"),  # no form of "say"
+    ("orders by Saw Aung", "orders by [NAME_1]"),  # "saw" and "shook" are everyday words too
+    ("What did customer Shook buy?", "What did customer [NAME_1] buy?"),
+    ("orders by Drew Frost", "orders by [NAME_1]"),
+    ("What did customer Hurt buy?", "What did customer [NAME_1] buy?"),  # "hurt", "fell", "grew", "risen" too
+    ("orders by Maria Fell", "orders by [NAME_1]"),
+    ("orders by Risen and orders by Grew", "orders by [NAME_1] and orders by [NAME_2]"),
+    ("What did customer Everest buy?", "What did customer [NAME_1] buy?"),  # no form of "ever"
     # emails
     ("Find jane.doe@example.com and her orders", "Find [EMAIL_1] and her orders"),
     ("Find JANE@example.co.uk.", "Find [EMAIL_1]."),
@@ -58,6 +67,7 @@ MASKED = [
 ]
 
 UNCHANGED = [
+    "Saw returns rise in May, and which brands saw growth?",
     "2026-12-01 to 2026-12-23",
     "2026-12-01 2026-12-23",
     "1-23 December",
@@ -94,6 +104,10 @@ UNCHANGED = [
     "Orders on Monday and Friday in April, May and June",
     "orders for Outerwear & Coats on Black Friday",
     "What did customers buy at Dan Smith?",
+    "Which product categories brought in the most revenue?",
+    "Which countries grew fastest, and which cities fell behind?",
+    "Which companies supplied us, and what led to it?",
+    "Which cheapest products had the steepest drop in our busiest and slowest months?",
     "[NAME_1] and [EMAIL_1] bought Diesel on [PHONE_2]",
     "",
 ]

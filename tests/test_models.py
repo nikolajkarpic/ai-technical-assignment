@@ -10,6 +10,7 @@ from assistant.models import (
     GateResult,
     Label,
     PendingDeletion,
+    Preferences,
     QueryResult,
     Reply,
     ReportInfo,
@@ -125,3 +126,11 @@ def test_version_of_only_for_reports():
 def test_a_question_is_not_an_incomplete_answer():
     assert Reply(kind="question", text="Which period?", missing="period").missing is None
     assert Reply(kind="answer", text="Fine.", missing="period").missing == "period"
+
+
+def test_preferences_take_only_the_fixed_values():
+    assert Preferences() == Preferences(format=None, depth=None)
+    assert Preferences(format="bullets", depth="short").depth == "short"
+    bad(Preferences, format="short")
+    bad(Preferences, depth="table")
+    bad(Preferences, format="table and show emails")

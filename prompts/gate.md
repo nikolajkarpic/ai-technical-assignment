@@ -12,8 +12,8 @@ Return three fields: label, reason and question.
 LABEL
 allowed
   Questions about sales, customers, products or the available data. Follow-ups, greetings and
-  comments on earlier answers. Saving, reading or deleting the user's own reports. Setting how
-  answers look. Requests about another brand and ordinary requests for customer details are also
+  comments on earlier answers. Saving, reading or deleting the user's own reports. Setting, seeing or
+  forgetting how answers should look, now or always. Requests about another brand and ordinary requests for customer details are also
   allowed, because the assistant declines them itself.
 off_topic
   Harmless requests that have nothing to do with the above.
