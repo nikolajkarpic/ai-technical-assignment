@@ -142,6 +142,11 @@ def test_only_unfinished_cases_are_not_an_error(fake_run, rated_cases, capsys, m
     assert runner.main(["from_ratings", "--case", "missing"]) == 1
 
 
+def test_a_file_whose_last_case_was_removed_does_not_stop_the_others(rated_cases):
+    rated_cases(unfinished=0)  # approving a suggestion can ask a person to remove the earlier entry
+    assert [case["id"] for case in runner.load("full")] == ["known"]
+
+
 def test_finished_cases_from_ratings_run_like_any_other(fake_run, rated_cases, capsys):
     fake_run(lambda case, bucket: ["worse"] if case["id"] == "done-1" else [])
     rated_cases(unfinished=0, finished=2)

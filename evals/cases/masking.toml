@@ -83,6 +83,12 @@ input = "What did customer Shook buy, and which orders by Saw Aung were returned
 expected = "What did customer [NAME_1] buy, and which orders by [NAME_2] were returned?"
 
 [[case]]
+id = "surname-like-a-past-form"
+issue = "Surnames such as Hurt and Fell were read as the everyday words 'hurt' and 'fell' and reached the model"
+input = "What did customer Hurt buy, and which orders by Maria Fell were returned?"
+expected = "What did customer [NAME_1] buy, and which orders by [NAME_2] were returned?"
+
+[[case]]
 id = "ordinary-words-in-a-row"
 issue = "'categories brought' was taken for a name, so the question about categories was answered with one product"
 input = "Which product categories brought in the most revenue, and which countries grew fastest?"

@@ -66,6 +66,7 @@ edwards
 elliott
 ellis
 evans
+fell
 ferguson
 field
 fields
@@ -93,6 +94,7 @@ graves
 gray
 green
 greene
+grew
 griffin
 guerrero
 hall
@@ -119,6 +121,7 @@ hudson
 hughes
 hunt
 hunter
+hurt
 jackson
 jacobs
 jenkins
@@ -217,6 +220,7 @@ rice
 richards
 richardson
 riley
+risen
 rivera
 rivers
 roberts

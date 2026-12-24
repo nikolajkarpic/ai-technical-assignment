@@ -30,6 +30,9 @@ MASKED = [
     ("orders by Saw Aung", "orders by [NAME_1]"),  # "saw" and "shook" are everyday words too
     ("What did customer Shook buy?", "What did customer [NAME_1] buy?"),
     ("orders by Drew Frost", "orders by [NAME_1]"),
+    ("What did customer Hurt buy?", "What did customer [NAME_1] buy?"),  # "hurt", "fell", "grew", "risen" too
+    ("orders by Maria Fell", "orders by [NAME_1]"),
+    ("orders by Risen and orders by Grew", "orders by [NAME_1] and orders by [NAME_2]"),
     ("What did customer Everest buy?", "What did customer [NAME_1] buy?"),  # no form of "ever"
     # emails
     ("Find jane.doe@example.com and her orders", "Find [EMAIL_1] and her orders"),

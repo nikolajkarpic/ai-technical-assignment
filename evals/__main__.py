@@ -77,7 +77,7 @@ def load(name: str, unfinished: bool = False) -> list[dict]:
     """
     cases = []
     for path in sorted(CASES.glob("*.toml")):
-        for case in tomllib.loads(path.read_text(encoding="utf-8"))["case"]:
+        for case in tomllib.loads(path.read_text(encoding="utf-8")).get("case", []):  # none left in from_ratings
             if unknown := case.keys() - _FIELDS:
                 raise ValueError(f"{path.name}, {case.get('id')}: unknown fields {sorted(unknown)}")
             cases.append(case | {"feature": path.stem})
