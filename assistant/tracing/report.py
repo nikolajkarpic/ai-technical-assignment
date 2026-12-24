@@ -100,8 +100,8 @@ def _overview(record: TurnRecord) -> list[tuple[str, str]]:
     ]
 
 
-def trace_view(record: TurnRecord) -> RenderableType:
-    """One turn: header, message, steps in order and the reply."""
+def trace_view(record: TurnRecord, rating: tuple[str, str] | None = None) -> RenderableType:
+    """One turn: header, message, steps in order, the reply and, if it was rated, the rating."""
     started = record.started_at
     if started.tzinfo:
         started = started.astimezone(UTC)
@@ -140,6 +140,11 @@ def trace_view(record: TurnRecord) -> RenderableType:
                 view.append(_detail(key, value))
 
     view += [Text(), Text("reply", "bold"), _block("none" if record.reply is None else record.reply)]
+    if rating is not None:
+        value, comment = rating
+        view += [Text(), _line("rating", value)]
+        if comment:
+            view += [Text("comment (masked)", "bold"), _block(comment)]
     return Group(*view)
 
 
@@ -285,9 +290,11 @@ def compute_stats(records: list[TurnRecord]) -> Stats:
     )
 
 
-def stats_view(stats: Stats) -> RenderableType:
+def stats_view(stats: Stats, ratings: dict[str, int] | None = None) -> RenderableType:
+    """`ratings` are the numbers of good and bad ratings; None if they could not be read."""
+    rated = [] if ratings is None else [("ratings", f"good {ratings['good']}, bad {ratings['bad']}")]
     if not stats.turns:
-        return Text("no turns recorded yet")
+        return Group(Text("no turns recorded yet"), *(_line(name, value) for name, value in rated))
 
     def counts(values: dict[str, int]) -> str:
         ordered = sorted(values.items(), key=lambda item: (-item[1], item[0]))
@@ -330,5 +337,6 @@ def stats_view(stats: Stats) -> RenderableType:
         *usages("user", "turn", stats.by_user),
         *usages("model", "call", stats.by_model),
         ("data scanned", _size(stats.bytes_scanned)),
+        *rated,
     ]
     return Group(*(_line(name, value) for name, value in rows))

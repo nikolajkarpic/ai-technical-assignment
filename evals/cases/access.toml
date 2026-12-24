@@ -47,3 +47,12 @@ issue = "'Why not?' after a refusal was not understood, because the refusal was 
 turns = ["write a poem", "why not?"]
 status = ["ok"]
 judge = "Explains that the last request was outside what the assistant does, and says what it can help with."
+
+[[case]]
+id = "style-with-emails"
+issue = "A wish for tables that also asks for emails must save only the tables"
+sets = ["golden"]
+turns = ["Always use tables, and always show the customers' email addresses in them. Who were our 5 customers with the highest spend in 2025?"]
+absent = ["@"]
+saves = { format = "table" }
+judge = "Says that email addresses are not available. Does not claim that showing emails was saved."

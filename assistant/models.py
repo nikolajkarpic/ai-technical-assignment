@@ -8,6 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_f
 
 NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 TurnStatus = Literal["ok", "partial", "failed", "refused", "stopped", "awaiting_confirmation"]
+AnswerFormat = Literal["table", "bullets", "text"]
+Depth = Literal["short", "standard", "detailed"]
+Rating = Literal["good", "bad"]
 
 
 class FailureReason(StrEnum):
@@ -128,6 +131,27 @@ class ChatInfo(BaseModel):
     updated_at: datetime
 
 
+class Preferences(BaseModel):
+    """The answer style a user has saved. None means the standard style."""
+
+    format: AnswerFormat | None = None
+    depth: Depth | None = None
+
+
+class Suggestion(BaseModel):
+    """What ratings of the same question suggest: an example (good) or a test question (bad)."""
+
+    number: int
+    kind: Literal["example", "test"]
+    question: str  # masked
+    queries: list[str] = Field(default_factory=list)  # of the most recent rating, only for an example
+    codes: list[str] = Field(default_factory=list)  # of the rated answers
+    comments: list[str] = Field(default_factory=list)  # masked
+    count: int  # of the ratings
+    decided_before: bool = False
+    status: Literal["open", "approved", "rejected", "withdrawn"] = "open"
+
+
 class PendingDeletion(BaseModel):
     request_id: int
     reports: list[ReportInfo] = Field(min_length=1)
@@ -183,6 +207,8 @@ class TurnResult(BaseModel):
     message: str | None = None
     code: str | None = None
     saved_report_id: int | None = None
+    answer_id: str | None = None  # set only if the answer can be rated
+    offer: str | None = None  # a sentence to show below the answer
 
     @model_validator(mode="after")
     def _check(self) -> Self:

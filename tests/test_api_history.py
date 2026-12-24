@@ -36,7 +36,7 @@ async def test_a_chat_from_the_cli_is_listed_opened_and_continued(make, signed, 
         opened = await open_chat(client, session.chat_id)
         messages = opened.pop("messages")
         assert opened == chat and [m["text"] for m in messages] == ["Did [NAME_1] order?", HELLO["text"]]
-        assert set(messages[0]) == {"role", "text", "status", "created_at"}  # no model_history
+        assert set(messages[0]) == {"role", "text", "status", "created_at", "answer_id", "rating"}  # no model_history
         run_id = await ask(client, None, session.chat_id, "And in May?")
         assert (await follow(client, None, run_id))[-1][1]["chat_id"] == session.chat_id
         assert len((await open_chat(client, session.chat_id))["messages"]) == 4

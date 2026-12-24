@@ -2,6 +2,7 @@
 
 import pytest
 
+from assistant.service import OFFER_TEXTS
 from tests import fake_api
 
 
@@ -61,3 +62,9 @@ async def test_save_and_delete_all(assistant):
     result = await assistant.send(assistant.start("ceo"), "Save this, then delete all my reports")
     listed = [report.report_id for report in result.pending_deletion.reports]
     assert len(listed) == 2 and result.saved_report_id in listed
+
+
+async def test_the_third_request_for_columns_brings_the_offer(assistant):
+    session = assistant.start("ceo")
+    offers = [(await assistant.send(session, f"Revenue in columns, part {number}")).offer for number in (1, 2, 3, 4)]
+    assert offers == [None, None, OFFER_TEXTS["table"], None]

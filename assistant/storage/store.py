@@ -1,4 +1,4 @@
-"""Chats, reports, deletion requests and safety counters in one SQLite file.
+"""Chats, reports, deletion requests, preferences, ratings, suggestions and safety counters in one SQLite file.
 
 Every read and delete filters by `user_id` in the SQL itself, for the CEO too. Something that belongs to
 another user gives exactly the same result as something that does not exist.
@@ -8,7 +8,7 @@ import json
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,12 +16,31 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from assistant.models import ChatInfo, Label, PendingDeletion, Report, ReportInfo, Scope
+from assistant.models import (
+    AnswerFormat,
+    ChatInfo,
+    Depth,
+    Label,
+    PendingDeletion,
+    Preferences,
+    Rating,
+    Report,
+    ReportInfo,
+    Scope,
+    Suggestion,
+)
 
 # AUTOINCREMENT: the number of a deleted report is never given to a new one.
 # reports.version_of is not a foreign key: it keeps its value when the earlier report is deleted.
 # blocks.last_event_id is the user's newest safety event when the block started.
-_SCHEMA = """
+# offers has one row for each user and kind, so a second offer is impossible.
+# suggestions.question_key is the question without capitals and punctuation.
+_STYLE_CHECK = """CHECK (
+        (kind = 'format' AND value IN ('table', 'bullets', 'text'))
+        OR (kind = 'depth' AND value IN ('short', 'standard', 'detailed'))
+    )"""
+_CAN_RATE = "can_rate INTEGER NOT NULL DEFAULT 0 CHECK (can_rate IN (0, 1))"
+_SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS chats (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id TEXT NOT NULL,
@@ -38,7 +57,8 @@ CREATE TABLE IF NOT EXISTS messages (
     text TEXT NOT NULL,
     model_history TEXT,
     status TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    {_CAN_RATE}
 );
 CREATE INDEX IF NOT EXISTS messages_by_chat ON messages (chat_id);
 CREATE TABLE IF NOT EXISTS reports (
@@ -81,6 +101,52 @@ CREATE TABLE IF NOT EXISTS blocks (
     ends_at TEXT NOT NULL,
     last_event_id INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS preferences (
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, kind),
+    {_STYLE_CHECK}
+);
+CREATE TABLE IF NOT EXISTS style_requests (
+    turn_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    value TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (turn_id, kind),
+    {_STYLE_CHECK}
+);
+CREATE TABLE IF NOT EXISTS offers (
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    value TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, kind),
+    {_STYLE_CHECK}
+);
+CREATE TABLE IF NOT EXISTS suggestions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('example', 'test')),
+    question TEXT NOT NULL,
+    question_key TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'approved', 'rejected', 'withdrawn')),
+    decided_before INTEGER NOT NULL DEFAULT 0 CHECK (decided_before IN (0, 1)),
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_suggestion ON suggestions (kind, question_key) WHERE status = 'open';
+CREATE TABLE IF NOT EXISTS ratings (
+    turn_id TEXT NOT NULL PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    code TEXT,
+    rating TEXT NOT NULL CHECK (rating IN ('good', 'bad')),
+    comment TEXT NOT NULL DEFAULT '',
+    queries TEXT NOT NULL DEFAULT '[]',
+    suggestion_id INTEGER REFERENCES suggestions (id),
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -89,6 +155,8 @@ class Message(BaseModel):
     text: str
     status: str
     created_at: datetime
+    answer_id: str | None = None  # set only if the answer can be rated
+    rating: Rating | None = None
 
 
 class Gap(BaseModel):
@@ -123,6 +191,27 @@ def _normalize(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", folded).split())
 
 
+def _question_key(question: str) -> str:
+    """The question without capitals and punctuation, to find ratings of the same question.
+
+    Punctuation that can change the meaning stays, because merging two different questions would hide one: symbols and
+    `%&#@*/_`, everything inside a number ("2.5", "2025-01"), and a sign before one ("-5%", ".5", "!= 5").
+    """
+    text = _normalize(question)
+
+    def matters(position: int, char: str) -> bool:
+        if not unicodedata.category(char).startswith("P") or char in "%‰&#@*/_":
+            return True
+        before, after = text[:position][-1:], text[position + 1 :].lstrip("-–.")[:1]
+        if before.isdigit() and text[position + 1 : position + 2].isdigit():
+            return True
+        number_follows = after.isdigit() or (after and unicodedata.category(after).startswith("S"))
+        return char in "-–.!" and bool(number_follows) and not before.isalnum()
+
+    key = " ".join("".join(char if matters(i, char) else " " for i, char in enumerate(text)).split())
+    return key or text  # only punctuation
+
+
 def _phrase_pattern(text: str) -> re.Pattern[str] | None:
     """The exact words. A letter or digit at either end must not continue in a longer word.
 
@@ -150,6 +239,43 @@ def _require_chat(conn: sqlite3.Connection, user_id: str, chat_id: int) -> None:
         raise LookupError("no such chat")
 
 
+def _preferences(conn: sqlite3.Connection, user_id: str) -> Preferences:
+    rows = conn.execute("SELECT kind, value FROM preferences WHERE user_id = ?", (user_id,))
+    return Preferences(**{row["kind"]: row["value"] for row in rows})
+
+
+def _suggest(conn: sqlite3.Connection, kind: Literal["example", "test"], question: str) -> int | None:
+    """The open suggestion for this question, or a new one. None: such an example was already decided on."""
+    key = _question_key(question)
+    earlier = conn.execute(
+        "SELECT id, status FROM suggestions WHERE kind = ? AND question_key = ? AND status != 'withdrawn'", (kind, key)
+    ).fetchall()
+    for row in earlier:
+        if row["status"] == "open":
+            return row["id"]
+    if earlier and kind == "example":
+        return None
+    return conn.execute(
+        """INSERT INTO suggestions (kind, question, question_key, decided_before, created_at)
+           VALUES (?, ?, ?, ?, ?)""",
+        (kind, question, key, bool(earlier), _now()),
+    ).lastrowid
+
+
+def _suggestion(conn: sqlite3.Connection, row: sqlite3.Row) -> Suggestion:
+    ratings = conn.execute(
+        "SELECT code, comment, queries FROM ratings WHERE suggestion_id = ? ORDER BY created_at, rowid", (row["id"],)
+    ).fetchall()
+    return Suggestion(
+        **row,
+        number=row["id"],
+        queries=json.loads(ratings[-1]["queries"]) if ratings else [],
+        codes=[rating["code"] for rating in ratings],
+        comments=[rating["comment"] for rating in ratings if rating["comment"]],
+        count=len(ratings),
+    )
+
+
 def _cancel(conn: sqlite3.Connection, user_id: str, request_id: int | None = None) -> bool:
     cursor = conn.execute(
         """UPDATE deletion_requests SET status = 'cancelled', answered_at = :now
@@ -170,6 +296,9 @@ class Store:
             if "method" not in {column["name"] for column in conn.execute("PRAGMA table_info(gaps)")}:
                 # A database from before this column was added.
                 conn.execute("ALTER TABLE gaps ADD COLUMN method TEXT NOT NULL DEFAULT 'none'")
+            if "can_rate" not in {column["name"] for column in conn.execute("PRAGMA table_info(messages)")}:
+                # Answers from before this column cannot be rated.
+                conn.execute(f"ALTER TABLE messages ADD COLUMN {_CAN_RATE}")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -243,21 +372,26 @@ class Store:
         text: str,
         status: str = "ok",
         model_history: str | None = None,
+        can_rate: bool = False,
     ) -> None:
         now = _now()
         with self._transaction() as conn:
             _require_chat(conn, user_id, chat_id)
             conn.execute(
-                """INSERT INTO messages (chat_id, turn_id, role, text, model_history, status, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                (chat_id, turn_id, role, text, model_history, status, now),
+                """INSERT INTO messages (chat_id, turn_id, role, text, model_history, status, created_at, can_rate)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (chat_id, turn_id, role, text, model_history, status, now, can_rate),
             )
             conn.execute("UPDATE chats SET updated_at = ? WHERE id = ? AND user_id = ?", (now, chat_id, user_id))
 
     def list_messages(self, user_id: str, chat_id: int) -> list[Message]:
+        # A cancelled deletion can have the same turn_id as the answer after it, so can_rate decides.
         with self._connect() as conn:
             rows = conn.execute(
-                """SELECT messages.* FROM messages JOIN chats ON chats.id = messages.chat_id
+                """SELECT messages.*, IIF(can_rate, messages.turn_id, NULL) AS answer_id, ratings.rating
+                   FROM messages JOIN chats ON chats.id = messages.chat_id
+                   LEFT JOIN ratings ON can_rate AND ratings.turn_id = messages.turn_id
+                     AND ratings.user_id = chats.user_id
                    WHERE chats.id = ? AND chats.user_id = ? ORDER BY messages.id""",
                 (chat_id, user_id),
             ).fetchall()
@@ -273,6 +407,154 @@ class Store:
                 (chat_id, user_id, limit),
             ).fetchall()
         return [row["model_history"] for row in reversed(rows)]
+
+    # Preferences: the answer style. No row means the standard style
+
+    def get_preferences(self, user_id: str) -> Preferences:
+        with self._connect() as conn:
+            return _preferences(conn, user_id)
+
+    def set_preference(
+        self, user_id: str, kind: Literal["format", "depth"], value: AnswerFormat | Depth | None
+    ) -> Preferences:
+        """Save one, or reset it with None. Returns all that apply now. The table refuses any other value."""
+        with self._transaction() as conn:
+            if value is None:
+                conn.execute("DELETE FROM preferences WHERE user_id = ? AND kind = ?", (user_id, kind))
+            else:
+                conn.execute(
+                    """INSERT INTO preferences (user_id, kind, value, updated_at) VALUES (?, ?, ?, ?)
+                       ON CONFLICT (user_id, kind)
+                       DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at""",
+                    (user_id, kind, value, _now()),
+                )
+            return _preferences(conn, user_id)
+
+    def count_style_request(
+        self, user_id: str, turn_id: str, kind: Literal["format", "depth"], value: AnswerFormat | Depth
+    ) -> None:
+        """A style for one answer only. One message counts once for each kind, with the last value."""
+        with self._transaction() as conn:
+            conn.execute(
+                """INSERT INTO style_requests (turn_id, kind, user_id, value, created_at) VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT (turn_id, kind) DO UPDATE SET value = excluded.value WHERE user_id = excluded.user_id""",
+                (turn_id, kind, user_id, value, _now()),
+            )
+
+    def add_offer(
+        self, user_id: str, kind: Literal["format", "depth"], value: AnswerFormat | Depth, limit: int
+    ) -> bool:
+        """Record the user's only offer about this kind, once `limit` messages asked for the value.
+
+        True: recorded by this call, so the caller must show it.
+        """
+        with self._transaction() as conn:
+            cursor = conn.execute(
+                """INSERT OR IGNORE INTO offers (user_id, kind, value, created_at)
+                   SELECT :user_id, :kind, :value, :now
+                   WHERE (SELECT COUNT(*) FROM style_requests
+                          WHERE user_id = :user_id AND kind = :kind AND value = :value) >= :limit""",
+                {"user_id": user_id, "kind": kind, "value": value, "now": _now(), "limit": limit},
+            )
+            return cursor.rowcount == 1
+
+    # Ratings
+
+    def rate(
+        self,
+        user_id: str,
+        answer_id: str,
+        rating: Rating | None,
+        comment: str = "",
+        code: str | None = None,
+        question: str | None = None,
+        queries: Sequence[str] = (),
+    ) -> bool:
+        """Save the rating of an answer, replace it, or remove it with None, and keep the suggestions in step.
+
+        `comment` and `question` must be masked. `queries` are those that worked. Without a question, which comes
+        from the trace together with the code, there is no suggestion.
+        False: no such answer, not the user's, or it cannot be rated.
+        """
+        with self._transaction() as conn:
+            if not conn.execute(
+                """SELECT 1 FROM messages JOIN chats ON chats.id = messages.chat_id
+                   WHERE messages.turn_id = ? AND chats.user_id = ? AND messages.can_rate""",
+                (answer_id, user_id),
+            ).fetchone():
+                return False
+            old = conn.execute(
+                "SELECT rating, suggestion_id FROM ratings WHERE turn_id = ? AND user_id = ?", (answer_id, user_id)
+            ).fetchone()
+            if old and old["rating"] == rating:  # only the comment changes, also if the suggestion is decided
+                conn.execute(
+                    "UPDATE ratings SET comment = ?, created_at = ? WHERE turn_id = ? AND user_id = ?",
+                    (comment, _now(), answer_id, user_id),
+                )
+                return True
+            if rating is None:
+                conn.execute("DELETE FROM ratings WHERE turn_id = ? AND user_id = ?", (answer_id, user_id))
+            else:
+                good, suggestion_id = rating == "good", None
+                kept = list(queries) if good else []
+                if question and (kept or not good):
+                    suggestion_id = _suggest(conn, "example" if good else "test", question)
+                # An earlier code stays if the record is no longer in the trace file.
+                conn.execute(
+                    """INSERT INTO ratings (turn_id, user_id, code, rating, comment, queries, suggestion_id, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                       ON CONFLICT (turn_id) DO UPDATE SET code = COALESCE(excluded.code, code),
+                         rating = excluded.rating, comment = excluded.comment, queries = excluded.queries,
+                         suggestion_id = excluded.suggestion_id, created_at = excluded.created_at""",
+                    (answer_id, user_id, code, rating, comment, json.dumps(kept), suggestion_id, _now()),
+                )
+            if old:  # it no longer counts for its earlier suggestion
+                conn.execute(
+                    """UPDATE suggestions SET status = 'withdrawn' WHERE id = ? AND status = 'open'
+                       AND NOT EXISTS (SELECT 1 FROM ratings WHERE suggestion_id = suggestions.id)""",
+                    (old["suggestion_id"],),
+                )
+        return True
+
+    # For the developer commands `trace` and `stats`, so of all users
+
+    def get_rating(self, answer_id: str) -> tuple[Rating, str] | None:
+        """The rating of an answer and its masked comment."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT rating, comment FROM ratings WHERE turn_id = ?", (answer_id,)).fetchone()
+        return (row["rating"], row["comment"]) if row else None
+
+    def count_ratings(self) -> dict[str, int]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT rating, COUNT(*) AS number FROM ratings GROUP BY rating").fetchall()
+        return {"good": 0, "bad": 0} | {row["rating"]: row["number"] for row in rows}
+
+    # Suggestions, for the person who decides on them. Of all users, and without saying who rated
+
+    def list_suggestions(self) -> list[Suggestion]:
+        """The open ones, oldest first."""
+        with self._transaction() as conn:  # so that no rating changes between the two reads
+            rows = conn.execute("SELECT * FROM suggestions WHERE status = 'open' ORDER BY id").fetchall()
+            return [_suggestion(conn, row) for row in rows]
+
+    def get_suggestion(self, number: int) -> Suggestion | None:
+        """In any status."""
+        if number >= 2**63:  # a typed number too large for SQLite
+            return None
+        with self._transaction() as conn:
+            row = conn.execute("SELECT * FROM suggestions WHERE id = ?", (number,)).fetchone()
+            return _suggestion(conn, row) if row else None
+
+    def close_suggestion(self, number: int, status: Literal["approved", "rejected"]) -> bool:
+        """False: not open, for example because its last rating was removed meanwhile."""
+        if number >= 2**63:
+            return False
+        with self._transaction() as conn:
+            cursor = conn.execute(
+                "UPDATE suggestions SET status = ?, decided_at = ? WHERE id = ? AND status = 'open'",
+                (status, _now(), number),
+            )
+        return cursor.rowcount > 0
 
     # Gaps in the Golden Bucket. Without the user: analysts need the question, not who asked it
 

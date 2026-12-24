@@ -126,11 +126,14 @@ basket
 bathing
 be
 beat
+became
 because
 become
 been
 before
+began
 begin
+begun
 behave
 behavior
 behaviour
@@ -177,13 +180,17 @@ brick
 brief
 bring
 broad
+broadest
+broke
 broken
 brother
+brought
 brown
 browse
 browser
 budget
 build
+built
 bulk
 bundle
 burden
@@ -197,6 +204,7 @@ cadence
 calculate
 calendar
 call
+came
 campaign
 can
 cancel
@@ -217,6 +225,7 @@ casual
 catalog
 catalogue
 category
+caught
 cause
 census
 center
@@ -234,12 +243,15 @@ charity
 chart
 cheap
 cheaper
+cheapest
 check
 checkout
 child
 children
 choice
 choose
+chose
+chosen
 christmas
 churn
 circumstance
@@ -248,12 +260,15 @@ claim
 class
 classify
 clean
+cleanest
 clear
 clearance
+clearest
 clearly
 click
 client
 close
+closest
 clothes
 clothing
 cluster
@@ -370,6 +385,7 @@ decline
 decrease
 deep
 deeper
+deepest
 default
 defect
 define
@@ -405,6 +421,7 @@ different
 difficult
 digital
 dimension
+dip
 direct
 direction
 disappoint
@@ -436,11 +453,13 @@ download
 downward
 dr
 draft
+drawn
 drill
 drive
 driven
 driver
 drop
+drove
 due
 duplicate
 duration
@@ -448,6 +467,7 @@ during
 dynamic
 each
 earlier
+earliest
 early
 earn
 easier
@@ -550,12 +570,14 @@ failure
 fair
 fake
 fall
+fallen
 familiar
 family
 far
 fashion
 fast
 faster
+fastest
 father
 favor
 favorite
@@ -565,10 +587,12 @@ feature
 february
 feedback
 feel
+fell
 female
 festive
 few
 fewer
+fewest
 fifth
 fifty
 figure
@@ -600,6 +624,8 @@ for
 forecast
 foreigner
 forget
+forgot
+forgotten
 form
 format
 former
@@ -662,7 +688,9 @@ grandparent
 granular
 graph
 great
+greatest
 green
+grew
 grey
 gross
 group
@@ -685,6 +713,7 @@ hanukkah
 happen
 happy
 hard
+hardest
 has
 have
 he
@@ -730,6 +759,7 @@ how
 however
 huge
 hundred
+hurt
 husband
 hypothesis
 i
@@ -814,6 +844,7 @@ june
 just
 justify
 keep
+kept
 key
 kick
 kid
@@ -847,6 +878,7 @@ leader
 learn
 least
 leave
+led
 left
 legacy
 legal
@@ -879,6 +911,7 @@ logistics
 logo
 long
 longer
+longest
 look
 lose
 loss
@@ -948,6 +981,7 @@ mention
 menu
 merchandise
 message
+met
 method
 metric
 mid
@@ -1002,6 +1036,7 @@ narrow
 national
 natural
 near
+nearest
 nearly
 necessary
 need
@@ -1096,6 +1131,7 @@ ours
 out
 outbound
 outcome
+outgrew
 outlet
 outlier
 outlook
@@ -1108,6 +1144,7 @@ overall
 overlap
 overspend
 overstock
+overtook
 overview
 owed
 own
@@ -1165,12 +1202,14 @@ play
 please
 plenty
 plot
+plummet
 plunge
 plus
 pocket
 point
 policy
 poor
+poorest
 popular
 popularity
 portfolio
@@ -1261,6 +1300,7 @@ query
 question
 quick
 quicker
+quickest
 quickly
 quiet
 quite
@@ -1371,8 +1411,10 @@ revise
 revisit
 reward
 rich
+richest
 right
 rise
+risen
 risk
 risky
 roadmap
@@ -1398,6 +1440,7 @@ satisfy
 saturday
 save
 saving
+saw
 say
 scale
 scatter
@@ -1446,6 +1489,7 @@ several
 shall
 shape
 share
+sharpest
 she
 sheet
 shelf
@@ -1460,10 +1504,14 @@ shoppers
 shopping
 short
 shortage
+shortest
 should
 show
+shown
+shrank
 shrink
 shrinkage
+shrunk
 side
 sign
 signal
@@ -1485,12 +1533,15 @@ size
 skew
 sku
 slice
+slid
 slight
 slightly
 slow
 slower
+slowest
 slump
 small
+smallest
 smart
 snapshot
 so
@@ -1547,9 +1598,11 @@ stay
 steadier
 steady
 steep
+steepest
 step
 still
 stock
+stood
 stop
 store
 story
@@ -1561,6 +1614,7 @@ strength
 stretch
 strong
 stronger
+strongest
 structure
 student
 study
@@ -1612,6 +1666,7 @@ take
 takeaway
 taken
 talk
+tallest
 target
 tax
 teacher
@@ -1650,6 +1705,7 @@ thirty
 this
 those
 though
+thought
 thousand
 three
 threshold
@@ -1658,6 +1714,7 @@ throughout
 thursday
 ticket
 tier
+tightest
 time
 timeframe
 timeline
@@ -1677,6 +1734,7 @@ topic
 total
 touch
 touchpoint
+toughest
 tourist
 toward
 track
@@ -1721,6 +1779,7 @@ underlying
 underperform
 undersell
 understand
+understood
 unhappy
 uniform
 unique
@@ -1793,6 +1852,7 @@ want
 warehouse
 warm
 warmer
+warmest
 was
 waste
 watch
@@ -1800,6 +1860,7 @@ way
 we
 weak
 weaker
+weakest
 weakness
 wealth
 wealthy
@@ -1834,6 +1895,7 @@ whose
 why
 wide
 widespread
+widest
 wife
 will
 willing
@@ -1842,6 +1904,7 @@ winner
 winter
 wish
 with
+withdrew
 within
 without
 woman
@@ -1850,10 +1913,12 @@ womens
 won
 wonder
 word
+wore
 work
 worker
 workflow
 world
+worn
 worry
 worse
 worst
@@ -1861,7 +1926,9 @@ worth
 worthwhile
 would
 write
+written
 wrong
+wrote
 x
 xmas
 y
