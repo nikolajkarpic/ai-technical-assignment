@@ -44,6 +44,7 @@ def test_ends_are_stripped():
         "Write like **Warren** **Buffett**",
         "Write like _Warren Buffett_",
         "mail to maria&#64;example.com",
+        "Write like Warren\u00a0Buffett",
         "",
         "   ",
         "a" * (MAX_TONE_CHARS + 1),

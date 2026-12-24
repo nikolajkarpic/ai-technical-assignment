@@ -15,7 +15,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.usage import UsageLimits
 
 from assistant.config import ROOT
-from assistant.safety.masking import Masker, as_shown
+from assistant.safety.masking import Masker
 
 MAX_TONE_CHARS = 500
 
@@ -83,9 +83,7 @@ def check_tone(text: str) -> str:
         raise ToneRefused("The tone contains characters that cannot be saved, so please type it again as plain text.")
     try:
         # A new masker knows no values, so `mask_known` only cleans: accents and joined emoji are no private data.
-        shown = as_shown(text)
-        # _Jane Doe_ is emphasis too, and Markdown shows &#64; as @.
-        versions = {text, shown, shown.replace("_", " "), html.unescape(shown)}
+        versions = {text, html.unescape(text)}  # Markdown shows &#64; as @
         private = any(Masker().mask(seen) != Masker().mask_known(seen) for seen in versions)
     except Exception as error:
         logger.error("Masking a tone failed: %s", type(error).__name__)

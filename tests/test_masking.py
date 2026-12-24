@@ -142,6 +142,7 @@ HOSTILE = ["+" + "1" * 30 + "x ", "+1", "+1 (1", "(555) ", "1", "1.", "1.1111", 
 HOSTILE += ["a.", "a@", "a@a.", "a@a.a1.", "a at ", "a at a dot ", "a (at) b (dot) ", "Ab ", "ab ", "12 A ", "12 a ", " ", "\n"]
 HOSTILE += ["12 Main Street, Aa Aa ", "Rue de la A ", "aß", "my number is 1 1 1 ", "Calvin ", "New ", "mr ", "who is ", "van "]
 HOSTILE += ["jane doe ", "Kate ", "'", "a-", "[NAME_"]
+HOSTILE += ["**a", "_a_ ", "a@**b", "*_~`", "\\@"]
 
 
 @pytest.mark.parametrize("fragment", HOSTILE)
@@ -224,6 +225,23 @@ def test_invisible_characters_do_not_hide_private_data(invisible):
     masked = Masker().mask(f"Orders of jane.doe@exam{invisible}ple.com and John Sm{invisible}ith")
     assert masked == "Orders of [EMAIL_1] and [NAME_1]"
     assert Masker().find_private(f"jane.doe@exam{invisible}ple.com") == ["email"]
+
+
+@pytest.mark.parametrize("space", ["\u00a0", "\u202f", "\u2009", "\u3000"])
+def test_special_spaces_do_not_hide_a_name(space):
+    masker = Masker()
+    assert masker.mask(f"orders of Klara{space}Lindholm") == "orders of [NAME_1]"
+    assert masker.find_private(f"Klara{space}Lindholm") == ["name"]
+
+
+@pytest.mark.parametrize("written", ["**Klara** **Lindholm**", "_Klara Lindholm_", "__Klara__ __Lindholm__", "~~Klara~~ Lindholm"])
+def test_markdown_does_not_hide_a_name(written):
+    assert not re.search("Klara|Lindholm", Masker().mask(f"orders of {written} in May"))
+    masker = Masker()
+    masker.mask("orders of Klara Lindholm")
+    for masked in (masker.mask(f"and {written}?"), masker.mask_known(f"and {written}?")):
+        assert "[NAME_1]" in masked and not re.search("Klara|Lindholm|NAME_2", masked)
+    assert masker.find_private(written) == ["name"]
 
 
 def test_find_private_returns_only_kinds():
