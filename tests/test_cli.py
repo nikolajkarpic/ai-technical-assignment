@@ -273,3 +273,22 @@ def test_trace_and_stats(run, settings):
     assert code == 1 and "No turn with the code ZZZZZZ" in out
     code, out, _ = run(argv=("stats",))
     assert code == 0 and "turns: 1" in out
+
+
+def test_trace_and_stats_show_ratings(run, settings, monkeypatch):
+    recorder = TurnRecorder(chat_id=1, user_id="ceo", message="hello", mask=lambda text: text)
+    write_record(settings.trace_path, recorder.finish("ok", reply="Hi."))
+    assert "rating" not in run(argv=("trace", recorder.code))[1] + run(argv=("stats",))[1]
+    assert not settings.database_path.exists()  # looking must not create it
+
+    monkeypatch.setattr(Store, "get_rating", lambda self, answer_id: ("bad", "wrong [red]\x1b[2J period"))
+    monkeypatch.setattr(Store, "count_ratings", lambda self: {"good": 2, "bad": 1})
+    Store(settings.database_path)
+    out = run(argv=("trace", recorder.code))[1]
+    assert "rating: bad" in out and "wrong [red] period" in out
+    assert "ratings: good 2, bad 1" in run(argv=("stats",))[1]
+
+    settings.database_path.write_bytes(b"not a database" * 100)
+    for argv, shown in ((("trace", recorder.code), "hello"), (("stats",), "turns: 1")):
+        code, out, _ = run(argv=argv)
+        assert code == 0 and shown in out and "rating" not in out
