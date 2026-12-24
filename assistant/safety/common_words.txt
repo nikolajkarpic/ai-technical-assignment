@@ -94,7 +94,6 @@ assist
 assortment
 assumption
 at
-ate
 athlete
 attract
 attribute
@@ -159,8 +158,6 @@ birthday
 bit
 black
 blank
-blew
-blown
 blue
 board
 body
@@ -197,7 +194,6 @@ built
 bulk
 bundle
 burden
-burnt
 business
 busy
 but
@@ -377,7 +373,6 @@ day
 days
 dead
 deal
-dealt
 dear
 debt
 decade
@@ -480,7 +475,6 @@ easily
 east
 easter
 easy
-eaten
 economic
 economy
 edit
@@ -594,7 +588,6 @@ february
 feedback
 feel
 fell
-felt
 female
 festive
 few
@@ -620,7 +613,6 @@ five
 fix
 flag
 flat
-flew
 flow
 fluctuate
 fluctuation
@@ -639,7 +631,6 @@ format
 former
 forty
 forward
-fought
 found
 foundation
 four
@@ -655,8 +646,6 @@ friday
 friend
 from
 front
-froze
-frozen
 fulfil
 fulfill
 fulfillment
@@ -693,7 +682,6 @@ good
 goods
 google
 got
-gotten
 grade
 gradual
 grandparent
@@ -861,7 +849,6 @@ key
 kick
 kid
 kind
-knew
 know
 known
 kpi
@@ -873,7 +860,6 @@ ladies
 lads
 lady
 lag
-laid
 landing
 language
 large
@@ -897,7 +883,6 @@ left
 legacy
 legal
 length
-lent
 less
 lesson
 let
@@ -914,7 +899,6 @@ line
 link
 liquidation
 list
-lit
 little
 live
 lives
@@ -1428,7 +1412,6 @@ revisit
 reward
 rich
 richest
-ridden
 right
 rise
 risen
@@ -1451,7 +1434,6 @@ said
 sale
 same
 sample
-sat
 satisfaction
 satisfied
 satisfy
@@ -1504,7 +1486,6 @@ set
 seven
 seventy
 several
-shaken
 shall
 shape
 share
@@ -1516,7 +1497,6 @@ shift
 ship
 shipment
 shipping
-shook
 shop
 shoplift
 shopper
@@ -1532,7 +1512,6 @@ shrank
 shrink
 shrinkage
 shrunk
-shut
 side
 sign
 signal
@@ -1553,7 +1532,6 @@ sixty
 size
 skew
 sku
-slept
 slice
 slid
 slight
@@ -1580,7 +1558,6 @@ son
 soon
 sorry
 sort
-sought
 sound
 source
 south
@@ -1598,7 +1575,6 @@ spent
 spike
 split
 spoke
-spoken
 spot
 spread
 spring
@@ -1626,7 +1602,6 @@ steepest
 step
 still
 stock
-stolen
 stood
 stop
 store
@@ -1640,9 +1615,7 @@ stretch
 strong
 stronger
 strongest
-struck
 structure
-stuck
 student
 study
 stuff
@@ -1683,9 +1656,7 @@ surround
 survey
 sustain
 sustainable
-swept
 switch
-swung
 symptom
 system
 table
@@ -1697,7 +1668,6 @@ taken
 talk
 tallest
 target
-taught
 tax
 teacher
 team
@@ -1739,10 +1709,8 @@ thought
 thousand
 three
 threshold
-threw
 through
 throughout
-thrown
 thursday
 ticket
 tier
@@ -1763,7 +1731,6 @@ took
 tool
 top
 topic
-torn
 total
 touch
 touchpoint
@@ -1829,7 +1796,6 @@ unusual
 up
 upcoming
 update
-upheld
 uplift
 upon
 upper

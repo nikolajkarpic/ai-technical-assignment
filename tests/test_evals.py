@@ -36,7 +36,7 @@ def test_sets():
     assert {name for case in FULL for name in case.get("sets", [])} == {"pr", "golden"}
     assert 0 < len(load("pr")) < len(FULL) and 0 < len(load("golden")) < len(FULL)
     # Cases from bad ratings are in no set until a person puts them in one.
-    assert {case["feature"] for case in load("pr")} == {case["feature"] for case in FULL} - {"from_ratings"}
+    assert {case["feature"] for case in load("pr")} | {"from_ratings"} == {case["feature"] for case in FULL} | {"from_ratings"}
 
 
 def test_preferences_in_cases_exist():

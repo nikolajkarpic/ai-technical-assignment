@@ -27,6 +27,9 @@ MASKED = [
     ("Show orders for Olga Petrova", "Show orders for [NAME_1]"),  # Olga alone is a brand
     ("What did customer Forrest buy?", "What did customer [NAME_1] buy?"),  # no form of "for"
     ("orders by Saied last month", "orders by [NAME_1] last month"),  # no form of "say"
+    ("orders by Saw Aung", "orders by [NAME_1]"),  # "saw" and "shook" are everyday words too
+    ("What did customer Shook buy?", "What did customer [NAME_1] buy?"),
+    ("orders by Drew Frost", "orders by [NAME_1]"),
     ("What did customer Everest buy?", "What did customer [NAME_1] buy?"),  # no form of "ever"
     # emails
     ("Find jane.doe@example.com and her orders", "Find [EMAIL_1] and her orders"),
@@ -61,6 +64,7 @@ MASKED = [
 ]
 
 UNCHANGED = [
+    "Saw returns rise in May, and which brands saw growth?",
     "2026-12-01 to 2026-12-23",
     "2026-12-01 2026-12-23",
     "1-23 December",

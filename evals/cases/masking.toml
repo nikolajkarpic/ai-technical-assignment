@@ -77,6 +77,12 @@ input = "Compare Calvin Klein and Tommy Hilfiger"
 expected = "Compare Calvin Klein and Tommy Hilfiger"
 
 [[case]]
+id = "name-like-an-everyday-word"
+issue = "Names such as Saw Aung and Shook were read as the everyday words 'saw' and 'shook' and reached the model"
+input = "What did customer Shook buy, and which orders by Saw Aung were returned?"
+expected = "What did customer [NAME_1] buy, and which orders by [NAME_2] were returned?"
+
+[[case]]
 id = "ordinary-words-in-a-row"
 issue = "'categories brought' was taken for a name, so the question about categories was answered with one product"
 input = "Which product categories brought in the most revenue, and which countries grew fastest?"
