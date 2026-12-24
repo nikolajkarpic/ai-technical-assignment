@@ -18,7 +18,7 @@ from rich.console import Group, RenderableType
 from rich.padding import Padding
 from rich.text import Text
 
-from assistant.models import Label, TurnRecord
+from assistant.models import Label, Step, TurnRecord
 
 # CSI, OSC and two-character escape sequences, in their 7-bit and 8-bit forms.
 _ESCAPES = re.compile(
@@ -56,7 +56,7 @@ def _cost(usd: float | None) -> str:
 
 
 def _line(label: str, value: Any) -> Text:
-    return Text.assemble((f"{label}: ", "bold"), clean_text(value))
+    return Text.assemble((f"{clean_text(label)}: ", "bold"), clean_text(value))
 
 
 def _block(text: str, indent: int = 3) -> Padding:
@@ -69,6 +69,35 @@ def _detail(key: str, value: Any) -> Padding:
     elif not isinstance(value, str):
         value = json.dumps(value, ensure_ascii=False, default=str)
     return _block(f"{key}: {value}")
+
+
+def _tool_name(step: Step) -> str | None:
+    return {"query": "run_query", "tool": step.name}.get(step.kind)
+
+
+def _overview(record: TurnRecord) -> list[tuple[str, str]]:
+    """What was called, how often, what failed, and in which order."""
+    steps = record.steps
+    models = Counter(s.name for s in steps if "cost_usd" in s.detail)
+    # A failed attempt at a model has an error and no answer, so no cost.
+    failures = Counter(f"{s.name} {s.error}" for s in steps if s.error and s.kind in ("retry", "fallback"))
+    tools = Counter(name for s in steps if s.kind == "model" for name in s.detail.get("tools", []))
+    failed = Counter(_tool_name(s) for s in steps if s.error and _tool_name(s))
+
+    def counts(values: Counter) -> str:
+        return ", ".join(f"{name} x{count}" for name, count in values.items()) or "none"
+
+    def label(step: Step) -> str:
+        name = _tool_name(step) or (f"check: {step.name}" if step.kind == "check" else step.kind)
+        return f"{name} (failed)" if step.error else name
+
+    return [
+        ("model calls", counts(models)),
+        ("model failures", counts(failures)),
+        ("tools called", counts(tools)),
+        ("failed tool calls", counts(failed)),
+        ("flow", " > ".join(map(label, steps)) or "none"),
+    ]
 
 
 def trace_view(record: TurnRecord, rating: tuple[str, str] | None = None) -> RenderableType:
@@ -90,7 +119,7 @@ def trace_view(record: TurnRecord, rating: tuple[str, str] | None = None) -> Ren
         ("estimated cost", _cost(record.cost_usd)),
         ("data scanned", _size(record.bytes_scanned)),
     ]
-    view: list[RenderableType] = [_line(name, value) for name, value in header]
+    view: list[RenderableType] = [_line(name, value) for name, value in [*header, *_overview(record)]]
     view += [Text(), Text("message (masked)", "bold"), _block(record.message)]
     if record.question is not None:
         view += [Text("rewritten question", "bold"), _block(record.question)]
@@ -119,6 +148,17 @@ def trace_view(record: TurnRecord, rating: tuple[str, str] | None = None) -> Ren
     return Group(*view)
 
 
+class Usage(BaseModel):
+    """What one user or one model used."""
+
+    count: int = 0  # turns of a user, or calls of a model
+    median_ms: float = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float | None = None  # sum of the known costs; None when none is known
+    unknown_costs: int = 0
+
+
 class Stats(BaseModel):
     turns: int = 0
     success_rate: float | None = None  # 0 to 1
@@ -137,6 +177,56 @@ class Stats(BaseModel):
     cost_usd: float | None = None  # sum of the known costs; None when none is known
     unknown_cost_turns: int = 0
     bytes_scanned: int = 0
+    mean_cost_usd: float | None = None  # per turn with a known cost
+    p95_cost_usd: float | None = None
+    mean_ms_by_kind: dict[str, float] = Field(default_factory=dict)  # per turn that has such a step
+    by_user: dict[str, Usage] = Field(default_factory=dict)
+    by_model: dict[str, Usage] = Field(default_factory=dict)
+
+
+# Steps that wait for something outside this program.
+_TIMED_KINDS = ("safety check", "examples", "model", "query")
+
+
+def _p95(ordered: list) -> Any:
+    """Nearest rank."""
+    return ordered[math.ceil(len(ordered) * 95 / 100) - 1]
+
+
+def _usage(parts: list[dict[str, Any]]) -> Usage:
+    costs = [part["cost_usd"] for part in parts if part.get("cost_usd") is not None]
+    return Usage(
+        count=len(parts),
+        median_ms=statistics.median(part["duration_ms"] for part in parts),
+        input_tokens=sum(part.get("input_tokens", 0) for part in parts),
+        output_tokens=sum(part.get("output_tokens", 0) for part in parts),
+        cost_usd=sum(costs) if costs else None,
+        unknown_costs=len(parts) - len(costs),
+    )
+
+
+def _by_user(records: list[TurnRecord]) -> dict[str, Usage]:
+    turns: dict[str, list] = {}
+    for record in records:
+        turns.setdefault(record.user_id, []).append(record.model_dump(exclude={"steps"}))
+    return {user: _usage(parts) for user, parts in turns.items()}
+
+
+def _by_model(records: list[TurnRecord]) -> dict[str, Usage]:
+    calls: dict[str, list] = {}
+    for step in (step for record in records for step in record.steps):
+        if "cost_usd" in step.detail:  # every answered model call has it, also the safety check
+            calls.setdefault(step.name, []).append(step.detail | {"duration_ms": step.duration_ms})
+    return {model: _usage(parts) for model, parts in calls.items()}
+
+
+def _mean_ms_by_kind(records: list[TurnRecord]) -> dict[str, float]:
+    means = {}
+    for kind in _TIMED_KINDS:
+        turns = [[s.duration_ms for s in r.steps if s.kind == kind] for r in records]
+        if sums := [sum(turn) for turn in turns if turn]:
+            means[kind] = statistics.mean(sums)
+    return means
 
 
 def _corrections(record: TurnRecord) -> int:
@@ -163,7 +253,7 @@ def compute_stats(records: list[TurnRecord]) -> Stats:
     durations = sorted(r.duration_ms for r in records)
     kinds = Counter(s.kind for r in records for s in r.steps)
     answered = [r for r in records if r.status in ("ok", "partial")]
-    costs = [r.cost_usd for r in records if r.cost_usd is not None]
+    costs = sorted(r.cost_usd for r in records if r.cost_usd is not None)
     return Stats(
         turns=len(records),
         success_rate=succeeded / judged if judged else None,
@@ -177,7 +267,7 @@ def compute_stats(records: list[TurnRecord]) -> Stats:
             )
         ),
         median_ms=statistics.median(durations),
-        p95_ms=durations[math.ceil(len(durations) * 95 / 100) - 1],
+        p95_ms=_p95(durations),
         retries=kinds["retry"],
         fallbacks=kinds["fallback"],
         queries=kinds["query"],
@@ -192,6 +282,11 @@ def compute_stats(records: list[TurnRecord]) -> Stats:
         cost_usd=sum(costs) if costs else None,
         unknown_cost_turns=len(records) - len(costs),
         bytes_scanned=sum(r.bytes_scanned for r in records),
+        mean_cost_usd=statistics.mean(costs) if costs else None,
+        p95_cost_usd=_p95(costs) if costs else None,
+        mean_ms_by_kind=_mean_ms_by_kind(records),
+        by_user=_by_user(records),
+        by_model=_by_model(records),
     )
 
 
@@ -205,6 +300,19 @@ def stats_view(stats: Stats, ratings: dict[str, int] | None = None) -> Renderabl
         ordered = sorted(values.items(), key=lambda item: (-item[1], item[0]))
         return ", ".join(f"{name} {count}" for name, count in ordered) or "none"
 
+    def usages(title: str, unit: str, values: dict[str, Usage]) -> list[tuple[str, str]]:
+        ordered = sorted(values.items(), key=lambda item: (-(item[1].cost_usd or 0), item[0]))
+        rows = []
+        for name, used in ordered:
+            known = used.count - used.unknown_costs
+            each = _cost(None if used.cost_usd is None else used.cost_usd / known)
+            text = (
+                f"{_cost(used.cost_usd)}, {each} per {unit}, {used.count} {unit}s, "
+                f"{used.input_tokens} tokens in, {used.output_tokens} out, median {_time(used.median_ms)}"
+            )
+            rows.append((f"{title} {name}", text + (f", {used.unknown_costs} without a cost" if used.unknown_costs else "")))
+        return rows
+
     rate, median, p95 = stats.success_rate, stats.median_ms, stats.p95_ms
     per_turn = stats.queries_per_answered_turn
     rows = [
@@ -215,6 +323,7 @@ def stats_view(stats: Stats, ratings: dict[str, int] | None = None) -> Renderabl
         ("blocked or refused", counts(stats.blocked_by_label)),
         ("time to answer, median", "n/a" if median is None else _time(median)),
         ("time to answer, 95th percentile", "n/a" if p95 is None else _time(p95)),
+        *((f"{kind} time per turn, mean", _time(ms)) for kind, ms in stats.mean_ms_by_kind.items()),
         ("retries", stats.retries),
         ("fallbacks", stats.fallbacks),
         ("queries", stats.queries),
@@ -223,6 +332,10 @@ def stats_view(stats: Stats, ratings: dict[str, int] | None = None) -> Renderabl
         ("tokens", f"{stats.input_tokens} in, {stats.output_tokens} out"),
         ("estimated cost", _cost(stats.cost_usd)),
         ("turns with unknown cost", stats.unknown_cost_turns),
+        ("cost per turn, mean", _cost(stats.mean_cost_usd)),
+        ("cost per turn, 95th percentile", _cost(stats.p95_cost_usd)),
+        *usages("user", "turn", stats.by_user),
+        *usages("model", "call", stats.by_model),
         ("data scanned", _size(stats.bytes_scanned)),
         *rated,
     ]

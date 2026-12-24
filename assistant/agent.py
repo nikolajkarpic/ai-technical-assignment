@@ -198,6 +198,7 @@ def record_responses(recorder: TurnRecorder, messages: list[ModelMessage], kind:
             kind,
             name,
             int(response.duration.total_seconds() * 1000) if response.duration else 0,
+            tools=[call.tool_name for call in response.tool_calls],  # also those that are refused later
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
             cost_usd=estimate_cost(name, usage.input_tokens, usage.output_tokens),
@@ -210,7 +211,18 @@ def record_responses(recorder: TurnRecorder, messages: list[ModelMessage], kind:
 
 async def _record_response(ctx: RunContext[Deps], *, request_context, response: ModelResponse) -> ModelResponse:
     record_responses(ctx.deps.recorder, [response])
+    offered = request_context.model_request_parameters
+    known = {tool.name for tool in (*offered.function_tools, *offered.output_tools)}
+    for call in response.tool_calls:
+        if call.tool_name not in known:
+            ctx.deps.recorder.add_step("tool", call.tool_name, error="unknown tool")
     return response
+
+
+async def _record_bad_arguments(ctx: RunContext[Deps], *, call, tool_def, args, error):
+    """Such a call never reaches the tool, so the tool cannot record it. The error text may be private."""
+    ctx.deps.recorder.add_step("tool", call.tool_name, error=f"invalid arguments: {type(error).__name__}")
+    raise error
 
 
 # The agent
@@ -245,7 +257,7 @@ analyst = Agent(
     instructions=[(ROOT / "prompts" / name).read_text(encoding="utf-8") for name in ("analyst.md", "definitions.md")],
     retries={"tools": 2, "output": 2},  # "tools" also counts calls of a tool that does not exist
     model_settings={"max_tokens": 16_384},  # includes thinking tokens
-    capabilities=[Hooks(after_model_request=_record_response)],  # at once, so that the trace is in order
+    capabilities=[Hooks(after_model_request=_record_response, tool_validate_error=_record_bad_arguments)],  # at once, so that the trace is in order
 )
 
 
@@ -355,6 +367,7 @@ async def run_query(ctx: RunContext[Deps], sql: str, purpose: str) -> QueryResul
     deps = ctx.deps
     if deps._queries >= deps.settings.max_queries:
         deps._failure = FailureReason.limit_reached
+        deps.recorder.add_step("tool", "run_query", error="query limit reached")
         raise ToolFailed(f"The limit of {deps.settings.max_queries} queries is used up. {USE_WHAT_YOU_HAVE}")
     deps._queries += 1  # a repeated query counts too, so that a loop ends
     if (earlier := deps._results.get(sql.strip())) is not None:

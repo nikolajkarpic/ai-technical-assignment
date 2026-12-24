@@ -314,6 +314,8 @@ a retry.
 
 - **R7.1** Every turn is recorded so that it can be reconstructed: message, adversarial check, trios
   used, model calls, tool calls, SQL, retries, errors, the model that answered, and the answer.
+  Each tool call the model asks for is included, also one that is refused or has invalid arguments. The
+  trace starts with an overview: model calls and failures, tools called and how often, and the flow.
 - **R7.2** Traces go to a locally hosted Langfuse, grouped by chat and demo executive.
 - **R7.3** Each trace shows tokens and estimated model cost, and the data scanned in BigQuery.
 - **R7.4** PII is masked in our code before a trace leaves the application.
@@ -333,6 +335,8 @@ a retry.
 - **R7.9** Tracked at agent level: success rate, failure reasons, SQL corrections, retries, fallbacks,
   blocked messages, time to answer, tokens, cost, data scanned and ratings.
 - **R7.10** A `stats` command shows the main metrics from the local file, without Langfuse.
+  It includes cost per turn, per user and per model, and the time spent on the safety check, the models
+  and the queries. Time to first token is not measured: answers are never streamed.
 - **R7.11** Design only: dashboards and alerts, for example when more than 10% of answers fail within
   an hour.
 
