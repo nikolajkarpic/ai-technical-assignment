@@ -521,3 +521,9 @@ async def test_earlier_style_requests_bring_the_offer_and_it_counts_as_shown(mon
     database = SimpleNamespace(client=None, dataset_id="")
     outcome = await runner._check_chat(case, settings, database, None, None)
     assert made == [True] and outcome.problems == []
+
+
+def test_the_share_from_the_cache():
+    turns = [SimpleNamespace(cost_usd=0.01, model="m", duration_ms=1000, input_tokens=n, cached_tokens=c) for n, c in ((100, 0), (300, 100))]
+    assert runner._usage([SimpleNamespace(records=turns)])["cached_share"] == 0.25
+    assert runner._usage([])["cached_share"] is None

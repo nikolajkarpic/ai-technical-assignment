@@ -69,7 +69,7 @@ def test_record_text_is_literal_and_has_no_escape_sequences():
 def test_stats_figures():
     q = step("query")
     stats = compute_stats([
-        record(duration_ms=100, cost_usd=0.001, input_tokens=10, output_tokens=1,
+        record(duration_ms=100, cost_usd=0.001, input_tokens=10, cached_tokens=4, output_tokens=1,
                bytes_scanned=1000, steps=[q, q, step("retry")]),
         record("partial", duration_ms=200, cost_usd=0.0032, steps=[q, step("fallback")]),
         record("failed", failure="bad_sql", duration_ms=300, steps=[q]),
@@ -88,7 +88,7 @@ def test_stats_figures():
     assert (stats.input_tokens, stats.output_tokens, stats.bytes_scanned) == (10, 1, 1000)
     assert round(stats.cost_usd, 6) == 0.0042 and stats.unknown_cost_turns == 4
     text = render(stats_view(stats))
-    for expected in ("success rate: 75.0%", "$0.0042", "median: 350 ms", "1.0 KB"):
+    for expected in ("10 in (4 from the cache), 1 out", "success rate: 75.0%", "$0.0042", "median: 350 ms", "1.0 KB"):
         assert expected in text
 
 

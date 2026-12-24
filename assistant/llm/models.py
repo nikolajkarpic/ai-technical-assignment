@@ -41,6 +41,7 @@ from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.google import GoogleProvider
+from pydantic_ai.usage import RequestUsage
 
 from assistant.config import Settings
 from assistant.models import FailureReason
@@ -263,8 +264,10 @@ def classify_error(error: BaseException) -> FailureReason | None:
     return FailureReason.internal_error if _is_config_error(error) else FailureReason.model_down
 
 
-def estimate_cost(model_name: str, input_tokens: int, output_tokens: int) -> float | None:
-    usage = Usage(input_tokens=input_tokens, output_tokens=output_tokens)
+def estimate_cost(model_name: str, tokens: RequestUsage) -> float | None:
+    """`input_tokens` includes the cached ones, which have their own prices."""
+    names = ("input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens")
+    usage = Usage(**{name: getattr(tokens, name) for name in names})
     try:
         provider = _provider(model_name)[2]
         return float(calc_price(usage, model_name, provider_id=provider).total_price)

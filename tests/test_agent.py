@@ -1,14 +1,20 @@
 import asyncio
+import json
 import sqlite3
 import time
 
+import httpx2
 import pandas as pd
 import pytest
+from anthropic import AsyncAnthropic
 from google.api_core import exceptions as api
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, TextPart, ThinkingPart, ToolCallPart
+from pydantic_ai.models import override_allow_model_requests
+from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.usage import RequestUsage
 
 from assistant import agent as module
@@ -25,6 +31,7 @@ from assistant.config import ROOT
 from assistant.data import warehouse as warehouse_module
 from assistant.data.sql_guard import MAX_ROWS
 from assistant.data.warehouse import Warehouse
+from assistant.golden.bucket import _load
 from assistant.llm.models import classify_error
 from assistant.models import FailureReason
 from assistant.safety.masking import Masker, mask_patterns
@@ -694,7 +701,7 @@ async def test_trace(deps, fake_runner):
 
 def test_cost_is_the_sum_of_all_calls(deps):
     def answered(name):
-        usage = RequestUsage(input_tokens=1000, output_tokens=100)
+        usage = RequestUsage(input_tokens=1000, cache_read_tokens=600, cache_write_tokens=300, output_tokens=100)
         return ModelResponse(parts=[TextPart("x")], model_name=name, usage=usage)
 
     module.record_responses(deps.recorder, [answered("claude-sonnet-5-6")])
@@ -702,7 +709,31 @@ def test_cost_is_the_sum_of_all_calls(deps):
     trace = record(deps)
     assert trace.cost_usd > 0
     assert trace.cost_usd == pytest.approx(sum(step.detail["cost_usd"] for step in trace.steps))
-    assert (trace.model, trace.input_tokens) == ("claude-sonnet-5-6", 2000)
+    assert (trace.model, trace.input_tokens, trace.cached_tokens) == ("claude-sonnet-5-6", 2000, 1200)
+    assert (trace.steps[0].detail["cached_tokens"], trace.steps[0].detail["cache_write_tokens"]) == (600, 300)
+
+
+async def test_only_text_without_the_user_is_cached_for_all(deps):
+    """What Claude gets: everything up to the first mark is shared by all users."""
+    sent = []
+
+    def answer(request):
+        sent.append(json.loads(request.content))
+        return httpx2.Response(400, json={"type": "error", "error": {"type": "invalid_request_error", "message": "no"}})
+
+    client = AsyncAnthropic(api_key="x", http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(answer)))
+    model = AnthropicModel("claude-sonnet-5-6", provider=AnthropicProvider(anthropic_client=client))
+    deps.examples = _load(deps.settings)[0][:1]
+    with override_allow_model_requests(True), pytest.raises(ModelHTTPError):  # nothing leaves the test
+        await module.analyst.run("Revenue?", deps=deps, model=model)
+    blocks = sent[0]["system"]
+    [last] = [number for number, block in enumerate(blocks) if "cache_control" in block]
+    files = [(ROOT / "prompts" / name).read_text("utf-8") for name in ("analyst.md", "definitions.md")]
+    shared = "\n".join(block["text"] for block in blocks[: last + 1])
+    assert shared.split() == " ".join(files).split()  # nothing more than the two files
+    assert "Diesel" in blocks[last + 1]["text"] and "# Examples" in blocks[last + 2]["text"]
+    assert sent[0]["cache_control"]["type"] == "ephemeral"  # moves along with the steps of the turn
+    assert "Diesel" not in json.dumps(sent[0]["tools"])
 
 
 async def test_history_round_trip(make_deps, diesel, fake_runner):

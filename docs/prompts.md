@@ -24,7 +24,8 @@ repeat them.
 ## Context for the analyst agent
 
 Built by code for every message, in this order. The parts that rarely change come first, so that the
-provider can cache them.
+provider can cache them. With Claude, the tools and parts 1 and 2 are cached for all users, and the steps of a turn for the
+later steps of the same turn, both for five minutes. Nothing about a user may come before part 3 (spec 008).
 
 | # | Part | Source | Treated as |
 |---|---|---|---|

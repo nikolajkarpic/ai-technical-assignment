@@ -114,6 +114,7 @@ def _root(record: TurnRecord) -> dict[str, Any]:
         "question": record.question,
         "model": record.model,
         "input_tokens": record.input_tokens,
+        "cached_tokens": record.cached_tokens,
         "output_tokens": record.output_tokens,
         # Langfuse adds up the costs of the model calls. Here, a missing price is visible.
         "cost_usd": "unknown" if record.cost_usd is None and used_model else record.cost_usd,
@@ -134,7 +135,13 @@ def _step(step: Step) -> dict[str, Any]:
     if step.kind in _MODEL_KINDS:
         attributes["langfuse.observation.type"] = "generation"
         attributes["langfuse.observation.model.name"] = step.name
-        usage = {"input": detail.pop("input_tokens", 0), "output": detail.pop("output_tokens", 0)}
+        read, written = detail.pop("cached_tokens", 0), detail.pop("cache_write_tokens", 0)
+        usage = {  # Langfuse adds these up, so the cached tokens must not be in "input" too
+            "input": detail.pop("input_tokens", 0) - read - written,
+            "cache_read_input_tokens": read,
+            "cache_creation_input_tokens": written,
+            "output": detail.pop("output_tokens", 0),
+        }
         attributes["langfuse.observation.usage_details"] = _json(usage)
         if (cost := detail.get("cost_usd")) is not None:
             attributes["langfuse.observation.cost_details"] = _json({"total": cost})

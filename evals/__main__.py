@@ -431,11 +431,13 @@ def _usage(outcomes: list[Outcome]) -> dict:
     """Time and cost of the turns in a run, from their traces."""
     turns = [record for outcome in outcomes for record in outcome.records]
     costs = [turn.cost_usd for turn in turns if turn.cost_usd is not None]
+    tokens = sum(turn.input_tokens for turn in turns)
     return {
         "turns": len(turns),
         "models": sorted({turn.model for turn in turns if turn.model}),
         "median_seconds": round(statistics.median(turn.duration_ms for turn in turns) / 1000, 1) if turns else None,
         "cost_per_turn_usd": round(sum(costs) / len(costs), 4) if costs else None,
+        "cached_share": round(sum(t.cached_tokens for t in turns) / tokens, 2) if tokens else None,
     }
 
 

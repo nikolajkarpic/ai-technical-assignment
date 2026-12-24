@@ -18,6 +18,7 @@ from pydantic_ai.exceptions import (
 )
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.usage import RequestUsage
 
 from assistant.config import Settings
 from assistant.llm import models as llm
@@ -315,7 +316,14 @@ async def test_check_keys_does_not_blame_the_key_for_an_outage(providers, monkey
 
 
 def test_estimate_cost():
-    assert llm.estimate_cost("claude-sonnet-5-6", 1_000_000, 0) > 0
-    assert llm.estimate_cost("gemini-3.5-flash-lite", 0, 1_000_000) > 0
-    assert llm.estimate_cost("gemini-99-unknown", 10, 10) is None
-    assert llm.estimate_cost("gpt-unknown", 10, 10) is None
+    tokens = RequestUsage(input_tokens=10, output_tokens=10)
+    assert llm.estimate_cost("gemini-3.5-flash-lite", tokens) > 0
+    assert llm.estimate_cost("gemini-99-unknown", tokens) is None
+    assert llm.estimate_cost("gpt-unknown", tokens) is None
+
+
+def test_cached_tokens_have_their_own_prices():
+    """Per million: $2 normal, $2.50 written to the cache, $0.10 read from it, $10 output."""
+    tokens = RequestUsage(input_tokens=10_000, cache_read_tokens=6_000, cache_write_tokens=3_000, output_tokens=1_000)
+    expected = (1_000 * 2 + 3_000 * 2.5 + 6_000 * 0.1 + 1_000 * 10) / 1_000_000
+    assert llm.estimate_cost("claude-sonnet-5-6", tokens) == pytest.approx(expected)
