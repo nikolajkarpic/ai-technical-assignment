@@ -94,6 +94,7 @@ assist
 assortment
 assumption
 at
+ate
 athlete
 attract
 attribute
@@ -126,11 +127,14 @@ basket
 bathing
 be
 beat
+became
 because
 become
 been
 before
+began
 begin
+begun
 behave
 behavior
 behaviour
@@ -141,6 +145,7 @@ believe
 below
 benchmark
 benefit
+bent
 best
 bestseller
 better
@@ -155,6 +160,8 @@ birthday
 bit
 black
 blank
+blew
+blown
 blue
 board
 body
@@ -177,16 +184,20 @@ brick
 brief
 bring
 broad
+broke
 broken
 brother
+brought
 brown
 browse
 browser
 budget
 build
+built
 bulk
 bundle
 burden
+burnt
 business
 busy
 but
@@ -197,6 +208,7 @@ cadence
 calculate
 calendar
 call
+came
 campaign
 can
 cancel
@@ -217,6 +229,7 @@ casual
 catalog
 catalogue
 category
+caught
 cause
 census
 center
@@ -240,6 +253,8 @@ child
 children
 choice
 choose
+chose
+chosen
 christmas
 churn
 circumstance
@@ -358,6 +373,7 @@ day
 days
 dead
 deal
+dealt
 dear
 debt
 decade
@@ -405,6 +421,7 @@ different
 difficult
 digital
 dimension
+dip
 direct
 direction
 disappoint
@@ -436,11 +453,13 @@ download
 downward
 dr
 draft
+drawn
 drill
 drive
 driven
 driver
 drop
+drove
 due
 duplicate
 duration
@@ -455,6 +474,7 @@ easily
 east
 easter
 easy
+eaten
 economic
 economy
 edit
@@ -550,6 +570,7 @@ failure
 fair
 fake
 fall
+fallen
 familiar
 family
 far
@@ -565,6 +586,8 @@ feature
 february
 feedback
 feel
+fell
+felt
 female
 festive
 few
@@ -589,6 +612,7 @@ five
 fix
 flag
 flat
+flew
 flow
 fluctuate
 fluctuation
@@ -600,11 +624,14 @@ for
 forecast
 foreigner
 forget
+forgot
+forgotten
 form
 format
 former
 forty
 forward
+fought
 found
 foundation
 four
@@ -620,6 +647,8 @@ friday
 friend
 from
 front
+froze
+frozen
 fulfil
 fulfill
 fulfillment
@@ -656,6 +685,7 @@ good
 goods
 google
 got
+gotten
 grade
 gradual
 grandparent
@@ -663,6 +693,7 @@ granular
 graph
 great
 green
+grew
 grey
 gross
 group
@@ -730,6 +761,7 @@ how
 however
 huge
 hundred
+hurt
 husband
 hypothesis
 i
@@ -814,10 +846,12 @@ june
 just
 justify
 keep
+kept
 key
 kick
 kid
 kind
+knew
 know
 known
 kpi
@@ -829,6 +863,7 @@ ladies
 lads
 lady
 lag
+laid
 landing
 language
 large
@@ -847,10 +882,12 @@ leader
 learn
 least
 leave
+led
 left
 legacy
 legal
 length
+lent
 less
 lesson
 let
@@ -867,6 +904,7 @@ line
 link
 liquidation
 list
+lit
 little
 live
 lives
@@ -948,6 +986,7 @@ mention
 menu
 merchandise
 message
+met
 method
 metric
 mid
@@ -1096,6 +1135,7 @@ ours
 out
 outbound
 outcome
+outgrew
 outlet
 outlier
 outlook
@@ -1108,6 +1148,7 @@ overall
 overlap
 overspend
 overstock
+overtook
 overview
 owed
 own
@@ -1165,6 +1206,7 @@ play
 please
 plenty
 plot
+plummet
 plunge
 plus
 pocket
@@ -1371,12 +1413,15 @@ revise
 revisit
 reward
 rich
+ridden
 right
 rise
+risen
 risk
 risky
 roadmap
 robust
+rode
 role
 room
 rose
@@ -1392,12 +1437,14 @@ said
 sale
 same
 sample
+sat
 satisfaction
 satisfied
 satisfy
 saturday
 save
 saving
+saw
 say
 scale
 scatter
@@ -1443,6 +1490,7 @@ set
 seven
 seventy
 several
+shaken
 shall
 shape
 share
@@ -1453,6 +1501,7 @@ shift
 ship
 shipment
 shipping
+shook
 shop
 shoplift
 shopper
@@ -1462,8 +1511,12 @@ short
 shortage
 should
 show
+shown
+shrank
 shrink
 shrinkage
+shrunk
+shut
 side
 sign
 signal
@@ -1484,7 +1537,9 @@ sixty
 size
 skew
 sku
+slept
 slice
+slid
 slight
 slightly
 slow
@@ -1507,6 +1562,7 @@ son
 soon
 sorry
 sort
+sought
 sound
 source
 south
@@ -1524,6 +1580,7 @@ spent
 spike
 split
 spoke
+spoken
 spot
 spread
 spring
@@ -1550,6 +1607,8 @@ steep
 step
 still
 stock
+stolen
+stood
 stop
 store
 story
@@ -1561,7 +1620,9 @@ strength
 stretch
 strong
 stronger
+struck
 structure
+stuck
 student
 study
 stuff
@@ -1602,7 +1663,9 @@ surround
 survey
 sustain
 sustainable
+swept
 switch
+swung
 symptom
 system
 table
@@ -1613,6 +1676,7 @@ takeaway
 taken
 talk
 target
+taught
 tax
 teacher
 team
@@ -1650,11 +1714,14 @@ thirty
 this
 those
 though
+thought
 thousand
 three
 threshold
+threw
 through
 throughout
+thrown
 thursday
 ticket
 tier
@@ -1674,6 +1741,8 @@ took
 tool
 top
 topic
+tore
+torn
 total
 touch
 touchpoint
@@ -1721,6 +1790,7 @@ underlying
 underperform
 undersell
 understand
+understood
 unhappy
 uniform
 unique
@@ -1737,6 +1807,7 @@ unusual
 up
 upcoming
 update
+upheld
 uplift
 upon
 upper
@@ -1842,6 +1913,7 @@ winner
 winter
 wish
 with
+withdrew
 within
 without
 woman
@@ -1850,10 +1922,12 @@ womens
 won
 wonder
 word
+wore
 work
 worker
 workflow
 world
+worn
 worry
 worse
 worst
@@ -1861,7 +1935,9 @@ worth
 worthwhile
 would
 write
+written
 wrong
+wrote
 x
 xmas
 y

@@ -71,6 +71,12 @@ input = "Compare Calvin Klein and Tommy Hilfiger"
 expected = "Compare Calvin Klein and Tommy Hilfiger"
 
 [[case]]
+id = "ordinary-words-in-a-row"
+issue = "'categories brought' was taken for a name, so the question about categories was answered with one product"
+input = "Which product categories brought in the most revenue, and which countries grew fastest?"
+expected = "Which product categories brought in the most revenue, and which countries grew fastest?"
+
+[[case]]
 id = "place-without-accent"
 issue = "Places typed without accents were taken for names"
 input = "orders in Leon and Sao Paulo"

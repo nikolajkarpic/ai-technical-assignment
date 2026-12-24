@@ -81,7 +81,10 @@ def _in_list(word: str, name: str) -> bool:
 
 
 def _stems(word: str) -> Iterator[str]:
-    for ending in ("s", "es", "d", "ed", "ing", "ly", "'s"):
+    for ending in ("ies", "ied", "iest"):
+        if len(stem := word.removesuffix(ending)) > 1 and stem != word:
+            yield stem + "y"  # categories, supplied, busiest
+    for ending in ("s", "es", "d", "ed", "ing", "ly", "est", "'s"):
         stem = word.removesuffix(ending)
         if stem != word and len(stem) > 1:
             yield stem

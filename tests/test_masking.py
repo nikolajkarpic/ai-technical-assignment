@@ -94,6 +94,9 @@ UNCHANGED = [
     "Orders on Monday and Friday in April, May and June",
     "orders for Outerwear & Coats on Black Friday",
     "What did customers buy at Dan Smith?",
+    "Which product categories brought in the most revenue?",
+    "Which countries grew fastest, and which cities fell behind?",
+    "Which companies supplied us, and what led to it?",
     "[NAME_1] and [EMAIL_1] bought Diesel on [PHONE_2]",
     "",
 ]
