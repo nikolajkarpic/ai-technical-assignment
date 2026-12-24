@@ -342,10 +342,7 @@ def _build_assistant(settings: Settings):
     return Assistant(settings)
 
 
-async def _chat(console: Console, settings: Settings, executives: list[Scope], user_id: str | None) -> int:
-    with console.status("Getting ready"):
-        assistant = _build_assistant(settings)
-        setup = await assistant.check_setup()
+async def _chat(console: Console, assistant, setup, executives: list[Scope], user_id: str | None) -> int:
     if setup.problems:
         console.print("The assistant cannot start yet:\n")
         for number, problem in enumerate(setup.problems, 1):
@@ -446,16 +443,26 @@ async def _chat(console: Console, settings: Settings, executives: list[Scope], u
             choices = result.reply.choices
 
 
-async def _close(console: Console, chat, exit_now: Callable[[int], None] | None) -> int:
-    """Run the chat and end it without a traceback.
+async def _run(
+    console: Console,
+    settings: Settings,
+    executives: list[Scope],
+    user_id: str | None,
+    exit_now: Callable[[int], None] | None,
+) -> int:
+    """Run the chat and end it without a traceback, after sending the last traces.
 
     `exit_now` is os._exit when run as a program. asyncio and the interpreter both wait for worker
     threads, and after a stop a BigQuery thread may still run for minutes. Nothing is lost by not
     waiting: the database commits each write, and the trace and log files are closed or flushed as they
     are written. It must be called here, because asyncio.run does that waiting when we return.
     """
+    assistant = None
     try:
-        code = await chat
+        with console.status("Getting ready"):
+            assistant = _build_assistant(settings)
+            setup = await assistant.check_setup()
+        code = await _chat(console, assistant, setup, executives, user_id)
     except (EOFError, KeyboardInterrupt, asyncio.CancelledError):
         console.print(f"\n{GOODBYE}")
         code = 0
@@ -467,10 +474,14 @@ async def _close(console: Console, chat, exit_now: Callable[[int], None] | None)
         logger.error("The chat ended: %s", type(error).__name__)
         console.print(WRONG_TEXT)
         code = 1
-    if exit_now:
-        sys.stdout.flush()
-        sys.stderr.flush()
-        exit_now(code)
+    try:
+        if assistant:
+            assistant.close()  # takes at most 3 seconds
+    finally:
+        if exit_now:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            exit_now(code)
     return code
 
 
@@ -504,6 +515,8 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     trace.add_argument("code", help="the short code shown with the answer (ref or Code)")
     commands.add_parser("stats", help="show the main figures")
     commands.add_parser("gaps", help="show the questions without a similar analyst example")
+    langfuse = commands.add_parser("langfuse", help="start Langfuse, which shows traces and evaluation results")
+    langfuse.add_argument("--stop", action="store_true", help="stop it; its data stays")
     return parser.parse_args(argv)
 
 
@@ -511,6 +524,10 @@ def main(argv: list[str] | None = None, *, exit_now: Callable[[int], None] | Non
     args = _parse(argv)
     console = Console(markup=False, highlight=False, emoji=False)
     try:
+        if args.command == "langfuse":  # needs no settings
+            from assistant import langfuse_setup
+
+            return langfuse_setup.stop(console) if args.stop else langfuse_setup.start(console)
         try:
             settings = load_settings()
         except Exception as error:
@@ -552,8 +569,7 @@ def main(argv: list[str] | None = None, *, exit_now: Callable[[int], None] | Non
             console.print(Text(f"There is no executive called {_line(args.user)!r}."))
             console.print(Text(f"Choose one of: {', '.join(names)}"))
             return 2
-        chat = _chat(console, settings, executives, args.user)
-        return asyncio.run(_close(console, chat, exit_now))
+        return asyncio.run(_run(console, settings, executives, args.user, exit_now))
     except KeyboardInterrupt:
         console.print(f"\n{GOODBYE}")
         return 0

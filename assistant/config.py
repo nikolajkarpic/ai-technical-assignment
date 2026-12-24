@@ -49,7 +49,7 @@ RepoPath = Annotated[Path, AfterValidator(lambda path: ROOT / path)]  # absolute
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=ROOT / ".env",
+        env_file=(ROOT / ".env", ROOT / ".env.langfuse"),  # the second one is created with Langfuse
         env_file_encoding="utf-8",
         env_ignore_empty=True,
         extra="ignore",
@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     google_application_credentials: OptionalStr = None
     gemini_api_key: OptionalSecret = None
     anthropic_api_key: OptionalSecret = None
+
+    # Optional. Without all three, traces are only written to the local file.
+    langfuse_base_url: OptionalStr = None
+    langfuse_public_key: OptionalStr = None
+    langfuse_secret_key: OptionalSecret = None
     web_jwt_secret: OptionalSecret = None  # web chat only, checked when the API starts
 
     main_models: ModelList = [

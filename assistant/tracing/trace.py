@@ -35,7 +35,7 @@ REMOVED = "[removed]"
 UNAVAILABLE = "[unavailable]"
 _MAX_DEPTH = 20
 _SETTABLE = ("question", "label", "model", "cost_usd")
-_API_KEY = re.compile(r"sk-ant-[\w-]{8,}|AIza[\w-]{20,}|\bAQ\.[\w-]{20,}")
+_API_KEY = re.compile(r"sk-(?:ant|lf)-[\w-]{8,}|AIza[\w-]{20,}|\bAQ\.[\w-]{20,}")
 _WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 # Plural "tokens" is left out on purpose: input_tokens and output_tokens are counts.
 _SECRET_WORDS = {"key", "keys", "secrets", "passwords", "credential", "credentials"}
@@ -93,7 +93,9 @@ class TurnRecorder:
 
     @contextmanager
     def step(self, kind: str, name: str, **detail: Any) -> Iterator[Step]:
-        step = Step.model_construct(kind=kind, name=name, detail=detail, duration_ms=0, error=None)
+        step = Step.model_construct(
+            kind=kind, name=name, detail=detail, start_ms=self._elapsed_ms(), duration_ms=0, error=None
+        )
         self._steps.append(step)
         start = time.monotonic()
         try:
@@ -107,11 +109,16 @@ class TurnRecorder:
     def add_step(
         self, kind: str, name: str, duration_ms: int = 0, error: str | None = None, **detail: Any
     ) -> None:
+        """Add a step that has just ended."""
+        start_ms = max(0, self._elapsed_ms() - _count(duration_ms))
         self._steps.append(
             Step.model_construct(
-                kind=kind, name=name, detail=detail, duration_ms=duration_ms, error=error
+                kind=kind, name=name, detail=detail, start_ms=start_ms, duration_ms=duration_ms, error=error
             )
         )
+
+    def _elapsed_ms(self) -> int:
+        return int((time.monotonic() - self._start) * 1000)
 
     def set(self, **fields: Any) -> None:
         """Set question, label, model or cost_usd.
@@ -176,6 +183,7 @@ class TurnRecorder:
             kind=self._text(step.kind),
             name=self._text(step.name),
             detail=detail if isinstance(detail, dict) else {"value": detail},
+            start_ms=_count(step.start_ms),
             duration_ms=_count(step.duration_ms),
             error=None if step.error is None else self._text(step.error),
         )

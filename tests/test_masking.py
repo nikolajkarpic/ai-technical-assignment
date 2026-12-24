@@ -278,3 +278,11 @@ def test_surname_with_a_particle():
 def test_places_match_without_accents():
     for text in ("orders in Leon", "orders in León", "sales in Sao Paulo"):
         assert Masker().mask(text) == text
+
+
+def test_masking_a_trace_learns_no_new_names():
+    masker = Masker()
+    masker.mask("Did Greta Lindqvist buy jeans?")
+    error = "No value Greta Lindqvist in name = 'Oliver Peoples' OR title = 'Kate Dress'"
+    assert masker.mask_known(error) == "No value [NAME_1] in name = 'Oliver Peoples' OR title = 'Kate Dress'"
+    assert masker.find_private("Kate Dress and Oliver Peoples sold best.") == []

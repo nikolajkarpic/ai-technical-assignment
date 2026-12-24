@@ -144,6 +144,7 @@ class Step(BaseModel):
     kind: str
     name: str
     detail: dict[str, Any] = Field(default_factory=dict)
+    start_ms: int = 0  # after the start of the turn; 0 in records from before this was stored
     duration_ms: int = 0
     error: str | None = None
 

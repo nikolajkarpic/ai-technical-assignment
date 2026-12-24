@@ -63,6 +63,7 @@ from assistant.safety.blocks import Blocks
 from assistant.safety.gate import MAX_RECENT, GateUnavailable
 from assistant.safety.masking import Masker, _clean, mask_patterns
 from assistant.storage.store import Message, Store
+from assistant.tracing.export import build_sender
 from assistant.tracing.trace import TurnRecorder, write_record
 
 logger = logging.getLogger(__name__)
@@ -313,6 +314,7 @@ class Assistant:
         gate_model: Model | None = None,
     ):
         self._settings = settings
+        self._sender = build_sender(settings)
         self._store = Store(settings.database_path)
         self._blocks = Blocks(self._store, settings)
         self._runner = runner
@@ -321,6 +323,11 @@ class Assistant:
         self._model_problems: list[str] = []
         self._main_model = main_model or self._build_model(settings.main_models, _MAIN_REQUEST_S)
         self._gate_model = gate_model or self._build_model(settings.gate_models, _GATE_REQUEST_S)
+
+    def close(self) -> None:
+        """Send the last traces. Takes at most 3 seconds."""
+        if self._sender:
+            self._sender.close()
 
     def _build_model(self, names: list[str], request_timeout_s: float) -> Model | None:
         try:
@@ -500,8 +507,12 @@ class Assistant:
     def _new_turn(
         session: Session, on_progress: Callable[[str], None], on_message: Callable[[str, bool], None] = _ignore
     ) -> _Turn:
+        def mask(text: str) -> str:
+            """Also the names this user has typed, which a database error could repeat."""
+            return session._masker.mask_known(mask_patterns(text))
+
         recorder = TurnRecorder(
-            chat_id=session.chat_id, user_id=session.scope.user_id, message=NOT_PROCESSED, mask=mask_patterns
+            chat_id=session.chat_id, user_id=session.scope.user_id, message=NOT_PROCESSED, mask=mask
         )
         return _Turn(recorder, _careful(on_progress), _careful(on_message))
 
@@ -843,7 +854,10 @@ class Assistant:
         self, recorder: TurnRecorder, status: TurnStatus, failure: FailureReason | None, shown: str
     ) -> None:
         try:
-            write_record(self._settings.trace_path, recorder.finish(status, failure, shown))
+            record = recorder.finish(status, failure, shown)
+            write_record(self._settings.trace_path, record)
+            if self._sender:
+                self._sender.send(record)
         except Exception as error:
             logger.error("Writing the trace failed: %s", type(error).__name__)
 

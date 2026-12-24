@@ -28,6 +28,15 @@ truth = """SELECT 100 * COUNTIF(status = 'Returned') / COUNTIF(status IN ('Retur
 FROM {d}.order_items WHERE {last_month:created_at}"""
 
 [[case]]
+id = "orders-beside-revenue"
+issue = "Orders with cancelled and returned items were shown beside a revenue without them"
+sets = ["golden"]
+turns = ["What were our revenue and our number of orders last month?"]
+kind = ["answer"]
+truth = """SELECT SUM(sale_price), COUNT(DISTINCT order_id)
+FROM {d}.order_items WHERE status NOT IN ('Cancelled', 'Returned') AND {last_month:created_at}"""
+
+[[case]]
 id = "follow-up-month-before"
 issue = "Follow-up questions keep the subject and move the period"
 sets = ["golden"]

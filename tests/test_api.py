@@ -194,3 +194,11 @@ def test_no_start_without_a_secret(settings, monkeypatch, capsys, secret):
     assert api.main() == 1
     shown = capsys.readouterr().out
     assert "WEB_JWT_SECRET is missing or shorter" in shown and "John" not in shown
+
+
+async def test_the_last_traces_are_sent_when_the_api_stops(make):
+    assistant, closed = make(), []
+    assistant.close = lambda: closed.append(True)
+    async with serve(assistant):
+        assert closed == []
+    assert closed == [True]

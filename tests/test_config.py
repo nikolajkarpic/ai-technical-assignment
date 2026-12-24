@@ -48,7 +48,7 @@ def test_defaults():
     assert s.database_path == ROOT / "data/assistant.db"
     assert s.trace_path == ROOT / "logs/traces.jsonl"
     assert s.executives_path == ROOT / "executives.toml"
-    assert Settings.model_config["env_file"] == ROOT / ".env"
+    assert Settings.model_config["env_file"] == (ROOT / ".env", ROOT / ".env.langfuse")
 
 
 def test_environment_overrides(monkeypatch, tmp_path):
