@@ -145,7 +145,6 @@ believe
 below
 benchmark
 benefit
-bent
 best
 bestseller
 better
@@ -184,6 +183,7 @@ brick
 brief
 bring
 broad
+broadest
 broke
 broken
 brother
@@ -247,6 +247,7 @@ charity
 chart
 cheap
 cheaper
+cheapest
 check
 checkout
 child
@@ -263,12 +264,15 @@ claim
 class
 classify
 clean
+cleanest
 clear
 clearance
+clearest
 clearly
 click
 client
 close
+closest
 clothes
 clothing
 cluster
@@ -386,6 +390,7 @@ decline
 decrease
 deep
 deeper
+deepest
 default
 defect
 define
@@ -467,6 +472,7 @@ during
 dynamic
 each
 earlier
+earliest
 early
 earn
 easier
@@ -577,6 +583,7 @@ far
 fashion
 fast
 faster
+fastest
 father
 favor
 favorite
@@ -592,6 +599,7 @@ female
 festive
 few
 fewer
+fewest
 fifth
 fifty
 figure
@@ -692,6 +700,7 @@ grandparent
 granular
 graph
 great
+greatest
 green
 grew
 grey
@@ -716,6 +725,7 @@ hanukkah
 happen
 happy
 hard
+hardest
 has
 have
 he
@@ -917,6 +927,7 @@ logistics
 logo
 long
 longer
+longest
 look
 lose
 loss
@@ -1041,6 +1052,7 @@ narrow
 national
 natural
 near
+nearest
 nearly
 necessary
 need
@@ -1213,6 +1225,7 @@ pocket
 point
 policy
 poor
+poorest
 popular
 popularity
 portfolio
@@ -1303,6 +1316,7 @@ query
 question
 quick
 quicker
+quickest
 quickly
 quiet
 quite
@@ -1413,6 +1427,7 @@ revise
 revisit
 reward
 rich
+richest
 ridden
 right
 rise
@@ -1421,7 +1436,6 @@ risk
 risky
 roadmap
 robust
-rode
 role
 room
 rose
@@ -1494,6 +1508,7 @@ shaken
 shall
 shape
 share
+sharpest
 she
 sheet
 shelf
@@ -1509,6 +1524,7 @@ shoppers
 shopping
 short
 shortage
+shortest
 should
 show
 shown
@@ -1544,8 +1560,10 @@ slight
 slightly
 slow
 slower
+slowest
 slump
 small
+smallest
 smart
 snapshot
 so
@@ -1604,6 +1622,7 @@ stay
 steadier
 steady
 steep
+steepest
 step
 still
 stock
@@ -1620,6 +1639,7 @@ strength
 stretch
 strong
 stronger
+strongest
 struck
 structure
 stuck
@@ -1675,6 +1695,7 @@ take
 takeaway
 taken
 talk
+tallest
 target
 taught
 tax
@@ -1725,6 +1746,7 @@ thrown
 thursday
 ticket
 tier
+tightest
 time
 timeframe
 timeline
@@ -1741,11 +1763,11 @@ took
 tool
 top
 topic
-tore
 torn
 total
 touch
 touchpoint
+toughest
 tourist
 toward
 track
@@ -1864,6 +1886,7 @@ want
 warehouse
 warm
 warmer
+warmest
 was
 waste
 watch
@@ -1871,6 +1894,7 @@ way
 we
 weak
 weaker
+weakest
 weakness
 wealth
 wealthy
@@ -1905,6 +1929,7 @@ whose
 why
 wide
 widespread
+widest
 wife
 will
 willing

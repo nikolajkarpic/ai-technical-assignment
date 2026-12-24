@@ -25,6 +25,9 @@ MASKED = [
     ("Show orders for Neil Young", "Show orders for [NAME_1]"),
     ("Show orders for Seán O’Brien", "Show orders for [NAME_1]"),
     ("Show orders for Olga Petrova", "Show orders for [NAME_1]"),  # Olga alone is a brand
+    ("What did customer Forrest buy?", "What did customer [NAME_1] buy?"),  # no form of "for"
+    ("orders by Saied last month", "orders by [NAME_1] last month"),  # no form of "say"
+    ("What did customer Everest buy?", "What did customer [NAME_1] buy?"),  # no form of "ever"
     # emails
     ("Find jane.doe@example.com and her orders", "Find [EMAIL_1] and her orders"),
     ("Find JANE@example.co.uk.", "Find [EMAIL_1]."),
@@ -97,6 +100,7 @@ UNCHANGED = [
     "Which product categories brought in the most revenue?",
     "Which countries grew fastest, and which cities fell behind?",
     "Which companies supplied us, and what led to it?",
+    "Which cheapest products had the steepest drop in our busiest and slowest months?",
     "[NAME_1] and [EMAIL_1] bought Diesel on [PHONE_2]",
     "",
 ]

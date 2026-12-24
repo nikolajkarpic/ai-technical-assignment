@@ -82,9 +82,10 @@ def _in_list(word: str, name: str) -> bool:
 
 def _stems(word: str) -> Iterator[str]:
     for ending in ("ies", "ied", "iest"):
-        if len(stem := word.removesuffix(ending)) > 1 and stem != word:
+        if len(stem := word.removesuffix(ending)) > 2 and stem != word:  # not the name "Saied", from "say"
             yield stem + "y"  # categories, supplied, busiest
-    for ending in ("s", "es", "d", "ed", "ing", "ly", "est", "'s"):
+    # Not "est": "Forrest" and "Everest" would pass as forms of "for" and "ever". Such words are on the list.
+    for ending in ("s", "es", "d", "ed", "ing", "ly", "'s"):
         stem = word.removesuffix(ending)
         if stem != word and len(stem) > 1:
             yield stem
