@@ -48,8 +48,9 @@ Approved by the project owner on 2026-12-23. The plan must follow them.
 ## 7. Approval in two steps, through files in Git
 
 - **Decision**: approving adds a draft to `golden_bucket/trios.toml`, or an unfinished case to `evals/cases/from_ratings.toml`. A person
-  completes it, runs the evaluation and changes its status.
-- **Why**: Git shows who changed what, and undoes it. The evaluation can run before anything takes effect.
+  completes it, changes its status and runs the evaluation on their own computer. They commit it only if nothing got worse.
+  (Order corrected on 2026-12-24: the evaluation does not use a draft, so it could not test one.)
+- **Why**: Git shows who changed what, and undoes it. The evaluation runs before anything reaches others.
 - **Rejected**: live at once, because nothing would make sure that the evaluation ran.
 
 ## 8. Code is written after spec 004 is merged

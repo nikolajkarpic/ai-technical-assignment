@@ -1,10 +1,19 @@
-"""Suggestions from ratings, through `Assistant.rate`."""
+"""Suggestions from ratings, through `Assistant.rate`, and what a person decides about them."""
+
+import sqlite3
+import tomllib
+from datetime import date
+from pathlib import Path
 
 import pandas as pd
 import pytest
 from google.api_core import exceptions as api
 
-from assistant.storage.store import _question_key
+from assistant.golden import suggestions as decide
+from assistant.golden.bucket import Bucket
+from assistant.models import Suggestion
+from assistant.storage.store import Store, _question_key
+from evals import __main__ as evals
 from tests.test_safety_flow import ATTACK, OFF_TOPIC
 from tests.test_safety_flow import make as make_checked  # noqa: F401 (fixture)
 from tests.test_service import ANSWER, HELLO, PRIVATE, QUERY, SECRETS, SQL, frame, make  # noqa: F401 (fixture)
@@ -279,3 +288,186 @@ async def test_only_an_open_suggestion_can_be_closed(chat):
         assert not store.close_suggestion(number, "rejected")
     assert [s.status for s in suggestions(assistant)] == ["approved", "withdrawn"]
     assert store.get_suggestion(3) is None and store.get_suggestion(10**30) is None
+
+
+# Deciding
+
+TRICKY = 'Is "Top\\new" \'\'\' or """ better?\r\n\tYes\x00\x7f\u202e, says [NAME_1] \\'
+TRICKY_SQL = "SELECT '\\\\d+\\n' AS a, \"\"\"b\"\"\" AS b, r\'\'\'c\'\'\' AS c -- é\n\n  FROM users\r\nWHERE x = \"q\""
+COMMENT = "Secretcomment: we sold 98765"
+TRIOS = b"""# Kept as it is  \r
+[[trio]] # also this
+id = 'mine'
+status = "draft\""""
+
+
+@pytest.fixture
+def bucket_file(tmp_path, settings, monkeypatch):
+    """Files of our own instead of those of the project."""
+    path = tmp_path / "trios.toml"
+    path.write_bytes(TRIOS)
+    monkeypatch.setattr(decide, "CASES_FILE", tmp_path / "cases" / "from_ratings.toml")
+    decide.CASES_FILE.parent.mkdir()
+    settings.trios_path = path
+    settings.use_golden_bucket = True
+    return path
+
+
+@pytest.fixture
+def suggest(settings, ceo):
+    """Store with one suggestion per call, and the id of the rated answer."""
+    store = Store(settings.database_path)
+
+    def add(rating="good", question=SALES, queries=(SQL,)):
+        chat_id = store.create_chat(ceo).chat_id
+        answer = f"turn-{chat_id}"
+        store.add_message(ceo.user_id, chat_id, answer, "assistant", "Findingword", can_rate=True)
+        assert store.rate(ceo.user_id, answer, rating, COMMENT, f"CODE{chat_id}", question, list(queries))
+        return answer
+
+    return store, add
+
+
+def files(folder):
+    return {path: path.read_bytes() for path in Path(folder).rglob("*.toml*")}
+
+
+def test_what_to_make_general():
+    question = "Did Customer 123 and user IDs 4, 5 spend $1,200.50 or over 300 on Diesel in 2025?"
+    query = (
+        "SELECT SUM(sale_price) FROM order_items i WHERE i.user_id IN (77, 78) AND product_id = 9 "
+        "AND brand = \"Levi's\" HAVING SUM(sale_price) > 5000 LIMIT 20"
+    )
+    found = decide.to_make_general(Suggestion(number=1, kind="example", question=question, queries=[query], count=1))
+    assert found[0] == "Diesel" and "Levi" in found[1]
+    assert found[2:4] == ["Customer 123", "user IDs 4, 5"]
+    assert found[4:] == ["$1,200.50", "over 300", "user_id IN (77, 78", "sale_price) > 5000"]
+    plain = Suggestion(number=1, kind="test", question="How many customers bought 2 items in May 2025?", count=1)
+    assert decide.to_make_general(plain) == []
+
+
+def test_an_approved_example_is_a_draft_that_is_not_used(suggest, bucket_file, settings):
+    store, add = suggest
+    add(question=TRICKY, queries=(TRICKY_SQL, SQL))
+    bucket_file.chmod(0o640)
+    assert str(bucket_file) in decide.approve(store, settings, 1)
+
+    content = bucket_file.read_bytes()
+    assert content.startswith(TRIOS) and bucket_file.stat().st_mode & 0o777 == 0o640
+    mine, draft = tomllib.loads(content.decode())["trio"]
+    assert mine == {"id": "mine", "status": "draft"}
+    assert draft == {
+        "id": "suggestion-1", "question": TRICKY, "also_asked": [], "definitions": [], "status": "draft",
+        "author": "rating", "version": 1, "checked_on": date.today(), "sql": f"{TRICKY_SQL}\n;\n{SQL}\n", "report": "",
+    }  # fmt: skip
+    assert b"CODE1" in content and b"Secretcomment" not in content and b"Findingword" not in content
+    assert "\u202e" not in content.decode()
+    assert store.get_suggestion(1).status == "approved"
+    bucket = Bucket(settings)
+    assert (bucket._trios, bucket.problems, bucket.refused) == ([], [], [])
+    assert [path.name for path in bucket_file.parent.glob("*.tmp")] == []
+
+
+def test_the_draft_says_what_to_make_general(suggest, bucket_file, settings):
+    store, add = suggest
+    add(question="Diesel sales for customer\n12?")
+    decide.approve(store, settings, 1)
+    assert "# Make general: Diesel; customer 12\n" in bucket_file.read_text()
+
+
+def test_approved_tests_are_unfinished_cases(suggest, bucket_file, settings, monkeypatch):
+    store, add = suggest
+    add("bad", TRICKY)
+    add("bad", "Another one?")
+    decide.approve(store, settings, 1)
+    first = decide.CASES_FILE.read_bytes()
+    decide.approve(store, settings, 2)
+    content = decide.CASES_FILE.read_bytes()
+    assert content.startswith(first) and first.startswith(b"# Questions with a bad rating")
+    assert b"Secretcomment" not in content and bucket_file.read_bytes() == TRIOS
+    monkeypatch.setattr(evals, "CASES", decide.CASES_FILE.parent)
+    assert evals.load("full") == []
+    cases = evals.load("full", unfinished=True)
+    assert [(case["id"], case["user"], case["turns"]) for case in cases] == [
+        ("rating-1", "ceo", [TRICKY]), ("rating-2", "ceo", ["Another one?"]),
+    ]  # fmt: skip
+    assert "CODE1" in cases[0]["issue"]
+
+
+def test_only_an_open_suggestion_can_be_decided(suggest, bucket_file, settings):
+    store, add = suggest
+    add()
+    add("bad")
+    decide.approve(store, settings, 1)
+    decide.reject(store, 2)
+    before = files(bucket_file.parent)
+    for number, reason in ((1, "already approved"), (2, "already rejected"), (3, "no suggestion 3"), (10**30, "no sugg")):
+        for call in (lambda n: decide.approve(store, settings, n), lambda n: decide.reject(store, n)):
+            with pytest.raises(decide.SuggestionError, match=reason):
+                call(number)
+    assert files(bucket_file.parent) == before
+    assert [store.get_suggestion(n).status for n in (1, 2)] == ["approved", "rejected"]
+
+
+def _fail(error):
+    def fail(*args, **kwargs):
+        raise error
+
+    return fail
+
+
+@pytest.mark.parametrize("problem", ["not TOML", "not UTF-8", "missing", "read-only", "disk full", "same id"])
+def test_a_file_that_cannot_be_changed(suggest, bucket_file, settings, monkeypatch, problem):
+    store, add = suggest
+    add()
+    if problem == "missing":
+        bucket_file.unlink()
+    elif problem == "read-only":
+        opened, refuse = Path.open, _fail(PermissionError())  # chmod would not stop root
+        monkeypatch.setattr(Path, "open", lambda path, mode="r", *a, **k: (refuse if "+" in mode else opened)(path, mode, *a, **k))
+    elif problem == "disk full":
+        monkeypatch.setattr(Path, "replace", _fail(OSError("secret")))
+    else:
+        content = {"not TOML": b"[[trio]\n", "not UTF-8": b"# \xff\n", "same id": b'[[trio]]\nid = "suggestion-1"\n'}
+        bucket_file.write_bytes(content[problem])
+    before = files(bucket_file.parent)
+    with pytest.raises(decide.SuggestionError) as raised:
+        decide.approve(store, settings, 1)
+    assert "secret" not in str(raised.value)
+    assert files(bucket_file.parent) == before and store.get_suggestion(1).status == "open"
+
+
+@pytest.mark.parametrize("rating", ["good", "bad"])
+@pytest.mark.parametrize("problem", ["rating removed", "database"])
+def test_nothing_stays_if_it_cannot_be_closed(suggest, bucket_file, settings, monkeypatch, rating, problem):
+    store, add = suggest
+    answer = add(rating)
+    before, close = files(bucket_file.parent), store.close_suggestion
+
+    def closing(number, status):
+        assert files(bucket_file.parent) != before  # it is written first
+        if problem == "database":
+            raise sqlite3.OperationalError
+        store.rate("ceo", answer, None)
+        return close(number, status)
+
+    monkeypatch.setattr(store, "close_suggestion", closing)
+    with pytest.raises(sqlite3.Error if problem == "database" else decide.SuggestionError):
+        decide.approve(store, settings, 1)
+    assert files(bucket_file.parent) == before
+    assert store.get_suggestion(1).status == ("open" if problem == "database" else "withdrawn")
+
+
+def test_a_change_by_someone_else_is_not_lost(suggest, bucket_file, settings, monkeypatch):
+    store, add = suggest
+    add()
+    build = decide._with_entry
+
+    def slow(*args):
+        bucket_file.write_bytes(TRIOS + b"\n# new")
+        return build(*args)
+
+    monkeypatch.setattr(decide, "_with_entry", slow)
+    with pytest.raises(decide.SuggestionError, match="someone else"):
+        decide.approve(store, settings, 1)
+    assert bucket_file.read_bytes().endswith(b"# new") and store.get_suggestion(1).status == "open"

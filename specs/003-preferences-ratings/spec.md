@@ -103,7 +103,7 @@ until a person has completed it.
    so that the person can make it general.
 3. **Given** a suggested example, **When** it is approved, **Then** it is added to the examples as a draft that the
    assistant does not use.
-4. **Given** a draft, **When** a person has written its report part, run the evaluation and marked it as approved,
+4. **Given** a draft, **When** a person has written its report part, marked it as approved and run the evaluation,
    **Then** the assistant uses it after the next start.
 5. **Given** a bad rating, **When** its suggestion is approved, **Then** an unfinished test question is added, which the
    evaluation skips and reports as unfinished until a person writes the expected behavior.
@@ -218,7 +218,7 @@ An executive keeps asking "show this as a table". After the third time, the assi
 - **FR-025**: Approving a suggested test question MUST add it as unfinished. The evaluation MUST skip unfinished ones and
   say how many there are.
 - **FR-026**: Nothing learned from ratings may affect answers until a person has completed and approved it. The user guide
-  MUST say that the evaluation is run first and must not get worse.
+  MUST say that the evaluation is run with the completed example before it is committed, and must not get worse.
 - **FR-027**: The assistant MUST NOT change its own instructions.
 
 **Noticing habits**
@@ -254,7 +254,8 @@ An executive keeps asking "show this as a table". After the third time, the assi
 - Q: What is kept from a well-rated answer? → A: Only the question and the queries. Findings of one brand could otherwise reach
   another manager, even without figures. The person who approves writes the report part.
 - Q: When does an approved example take effect? → A: In two steps. It becomes a draft first, and is used after a person has
-  completed it, run the evaluation and marked it as approved.
+  completed it, marked it as approved and run the evaluation. Corrected on 2026-12-24: a draft is not used, so the evaluation
+  can only test it after that step. Until it is committed, it has an effect only on that person's computer.
 - Q: What happens with a bad rating without a comment? → A: It is accepted and creates a suggestion. The suggestion shows the
   answer's code, so that the reviewer can look up what happened. The web chat offers an optional comment after "bad".
 - Q: What if the person forgets to remove a brand name? → A: Code refuses the example (FR-024). A rare false alarm, when a

@@ -11,6 +11,7 @@ import os
 import signal
 import sqlite3
 import sys
+import textwrap
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -542,6 +543,55 @@ def _from_database(settings: Settings, read: Callable):
         return None
 
 
+def _show_suggestions(console: Console, store: Store, settings: Settings) -> None:
+    from assistant.golden.bucket import Bucket
+    from assistant.golden.suggestions import to_make_general
+
+    found = store.list_suggestions()
+    if not found:
+        console.print("No open suggestions.")
+    for suggestion in found:
+        times = "once" if suggestion.count == 1 else f"{suggestion.count} times"
+        before = ", decided before" if suggestion.decided_before else ""
+        kind = "example" if suggestion.kind == "example" else "test question"
+        console.print(Text(f"{suggestion.number}. {kind}, rated {times}{before}", "bold"))
+        console.print(Text(f"   Question: {_line(suggestion.question)}"))
+        console.print(Text(f"   Codes: {_line(', '.join(suggestion.codes))}"))
+        for comment in suggestion.comments:
+            console.print(Text(f"   Comment: {_line(comment)}"))
+        if general := to_make_general(suggestion):
+            console.print(Text(f"   Make general: {_line('; '.join(general))}"))
+        for query in suggestion.queries:
+            console.print(Text(f"   Query:\n{textwrap.indent(clean_text(query), '     ')}"))
+        console.print()
+    if found:
+        console.print("Look up an answer: python -m assistant trace <code>", style="dim")
+        console.print("Decide: python -m assistant suggestions approve <number>, or reject <number>", style="dim")
+    if refused := Bucket(settings).refused:
+        console.print("\nExamples that are not used:", style="bold")
+        for reason in refused:
+            console.print(Text(f"  {_line(reason)}"))
+        console.print("Remove the brand, or list it in not_brands if it is a normal word there.", style="dim")
+
+
+def _suggestions(console: Console, settings: Settings, action: str | None, number: int | None) -> int:
+    from assistant.golden.suggestions import SuggestionError, approve, reject
+
+    store = Store(settings.database_path)
+    try:
+        if action == "approve":
+            console.print(Text(clean_text(approve(store, settings, number))))
+        elif action == "reject":
+            reject(store, number)
+            console.print(f"Suggestion {number} was rejected.")
+        else:
+            _show_suggestions(console, store, settings)
+    except SuggestionError as error:
+        console.print(Text(clean_text(error)))
+        return 1
+    return 0
+
+
 def _parse(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="python -m assistant", description="Ask questions about your sales data in plain words."
@@ -552,6 +602,10 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     trace.add_argument("code", help="the short code shown with the answer (ref or Code)")
     commands.add_parser("stats", help="show the main figures")
     commands.add_parser("gaps", help="show the questions without a similar analyst example")
+    suggestions = commands.add_parser("suggestions", help="show what ratings suggest, and approve or reject it")
+    actions = suggestions.add_subparsers(dest="action")
+    for action, text in (("approve", "add it to the project files, for you to complete"), ("reject", "close it")):
+        actions.add_parser(action, help=text).add_argument("number", type=int)
     langfuse = commands.add_parser("langfuse", help="start Langfuse, which shows traces and evaluation results")
     langfuse.add_argument("--stop", action="store_true", help="stop it; its data stays")
     return parser.parse_args(argv)
@@ -590,6 +644,8 @@ def main(argv: list[str] | None = None, *, exit_now: Callable[[int], None] | Non
                 weak = " [searched by words only, so an example may exist]" if gap.method == "words" else ""
                 console.print(Text(f"{gap.created_at:%Y-%m-%d}  {_line(gap.question)}{closest}{weak}"))
             return 0
+        if args.command == "suggestions":
+            return _suggestions(console, settings, args.action, getattr(args, "number", None))
         if args.command == "trace":
             record = find_record(settings.trace_path, args.code)
             if record is None:
