@@ -134,3 +134,8 @@ def test_preferences_take_only_the_fixed_values():
     bad(Preferences, format="short")
     bad(Preferences, depth="table")
     bad(Preferences, format="table and show emails")
+
+
+def test_a_turn_record_without_a_tone_still_loads():
+    old = {"turn_id": "t", "code": "c", "chat_id": 1, "user_id": "u", "started_at": NOW, "message": "m", "status": "ok"}
+    assert TurnRecord.model_validate(old).tone == ""

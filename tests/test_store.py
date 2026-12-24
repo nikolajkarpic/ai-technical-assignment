@@ -526,3 +526,107 @@ def test_an_older_database_keeps_its_messages_which_cannot_be_rated(store, path,
         assert rows(path, "SELECT COUNT(*) FROM ratings") == [(0,)]
     reopened.add_message(DIESEL, chat, "t2", "user", "And returns?")
     assert rows(path, "SELECT can_rate FROM messages WHERE turn_id = 't2'") == [(0,)]
+
+
+# Tones
+
+
+def test_personal_tone_is_saved_replaced_and_removed(store):
+    assert store.get_tones(DIESEL) == (None, None)
+    store.set_personal_tone(DIESEL, "Be brief.")
+    store.set_personal_tone(DIESEL, "Be warm.")
+    personal, company = store.get_tones(DIESEL)
+    assert (personal.text, personal.version, company) == ("Be warm.", None, None)
+    assert personal.updated_at.utcoffset() == timedelta(0)
+    store.set_personal_tone(DIESEL, None)
+    assert store.get_tones(DIESEL) == (None, None)
+
+
+@pytest.mark.parametrize("user", [CK, CEO, "", "%"])
+def test_personal_tones_of_others_are_never_seen_or_changed(store, user):
+    store.set_personal_tone(DIESEL, "mine")
+    assert store.get_tones(user) == (None, None)
+    store.set_personal_tone(user, "theirs")
+    assert store.get_tones(DIESEL)[0].text == "mine"
+    store.set_personal_tone(user, None)
+    assert store.get_tones(DIESEL)[0].text == "mine"
+
+
+def test_company_tone_versions_restore_and_built_in(store):
+    assert store.list_company_tones() == []
+    first = store.add_company_tone(CEO, "one")
+    second = store.add_company_tone(CEO, "two")
+    assert second > first
+    assert store.get_tones(DIESEL)[1].version == second
+    before = store.list_company_tones()
+
+    built_in = store.add_company_tone(CEO, None)
+    assert store.get_tones(DIESEL) == (None, None)
+
+    restored = store.restore_company_tone(CEO, first)
+    company = store.get_tones(DIESEL)[1]
+    assert (company.version, company.text) == (restored, "one")
+    versions = store.list_company_tones()
+    assert [(v.version, v.text, v.restored_from, v.live) for v in versions] == [
+        (restored, "one", first, True),
+        (built_in, None, None, False),
+        (second, "two", None, False),
+        (first, "one", None, False),
+    ]
+    assert versions[2:] == [v.model_copy(update={"live": False}) for v in before]
+
+    again = store.restore_company_tone(CEO, built_in)
+    assert store.get_tones(DIESEL)[1] is None
+    assert store.list_company_tones()[0].version == again
+
+
+@pytest.mark.parametrize("version", [0, 999, -1, 2**70])
+def test_restoring_an_unknown_version_adds_nothing(store, version):
+    store.add_company_tone(CEO, "one")
+    assert store.restore_company_tone(CEO, version) is None
+    assert len(store.list_company_tones()) == 1
+
+
+def test_two_company_changes_at_once_get_two_versions(store):
+    for _ in range(10):
+        barrier = threading.Barrier(2)
+        results = {}
+
+        def change(text):
+            barrier.wait()
+            results[store.add_company_tone(CEO, text)] = text
+
+        threads = [threading.Thread(target=change, args=(text,)) for text in ("a", "b")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert len(results) == 2
+        company = store.get_tones(CEO)[1]
+        assert (company.version, company.text) == (max(results), results[max(results)])
+
+
+def test_the_tables_take_1_to_500_characters(store):
+    longest = "é" * 500
+    store.set_personal_tone(DIESEL, longest)
+    store.add_company_tone(CEO, longest)
+    for text in ("", "x" * 501):
+        for call in (store.set_personal_tone, store.add_company_tone):
+            with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+                call(DIESEL, text)
+    assert [tone.text for tone in store.get_tones(DIESEL)] == [longest, longest]
+    assert len(store.list_company_tones()) == 1
+
+
+def test_a_database_from_before_the_tones_keeps_its_data(store, path, chat):
+    store.add_message(DIESEL, chat, "t1", "assistant", "Sales were up.")
+    conn = sqlite3.connect(path)
+    conn.execute("DROP TABLE company_tones")
+    conn.execute("DROP TABLE personal_tones")
+    conn.commit()
+    conn.close()
+
+    reopened = Store(path)
+    assert [message.text for message in reopened.list_messages(DIESEL, chat)] == ["Sales were up."]
+    assert reopened.get_tones(DIESEL) == (None, None)
+    assert reopened.add_company_tone(CEO, "one") == 1

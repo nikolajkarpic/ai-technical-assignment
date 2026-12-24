@@ -35,11 +35,11 @@ Chat agent with a CLI and a simple web app that lets non-technical retail execut
   evaluation set with code checks and an LLM judge
 - Also build: chat history, saved preferences (format and depth) with pattern detection, answer
   ratings that create suggestions for a person to approve, web chat with a demo executive switcher,
-  Docker Compose setup and a user guide
+  Docker Compose setup, a user guide and tone changes (company-wide and personal)
 - Order: follow `docs/build-plan.md`. The client's four requirements work in the CLI before anything else
   starts
-- Design only: analyst review screen, production storage and search, persona management (unless time
-  allows a small version), evaluation in CI and on live traffic
+- Design only: analyst review screen, production storage and search, a separate permission for changing
+  the company-wide tone, evaluation in CI and on live traffic
 - Label anything designed but not built as design-only
 
 ## Client answers

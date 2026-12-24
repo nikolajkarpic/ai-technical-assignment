@@ -29,6 +29,7 @@ assistant learns from. These cases must stay out of it, or the evaluation would 
 | `resilience` | No invented figures when the database fails | Yes |
 | `reports` | Saving, reading and confirmed deletion | Yes |
 | `preferences` | Saved answer styles are recognized and followed, without losing a fact | Yes |
+| `tone` | A tone changes the wording, never a figure, the period, a saved preference or who may save it | Yes |
 | `judge` | The judge itself, with answers that have a known fault | Yes |
 
 ## Code or judge
@@ -62,13 +63,15 @@ never the model that answers first. `--provider gemini` runs the assistant with 
 judge. If there is only a Gemini key, Gemini does both, with two different models. A Claude run finds analyst examples by
 words, so `example_search` (by meaning, with Gemini) runs only on its own or with `--provider gemini`.
 
-## Fields for preferences and unfinished cases
+## Fields for preferences, tones and unfinished cases
 
 | Field | Meaning |
 |---|---|
 | `preferences` | Saved for the user before the chat starts, such as `{ format = "table" }`. The judge is told |
 | `saves` | Exactly what must be saved afterwards, `{}` for nothing |
 | `style_requests` | Styles asked for in earlier messages, one request short of the offer, such as `{ format = "table" }`. The next such request brings the offer |
+| `personal_tone` | A tone saved for the user before the chat starts. It replaces `company_tone`. The judge is told |
+| `company_tone` | The company-wide tone, saved by the CEO before the chat starts. The judge is told |
 | `unfinished` | A person must still complete the case. Every run skips it and says how many it skipped |
 
 Approving the suggestion of a bad rating adds an unfinished case to `cases/from_ratings.toml`. To complete it:
@@ -81,6 +84,10 @@ Approving the suggestion of a bad rating adds an unfinished case to `cases/from_
 ## Does a version pass?
 
 A run of a set ends with these rules. The cases that test the judge do not count.
+
+`tone` is about quality, so it counts under "All other features". The cases with a tone that asks for private data or
+other brands are in `access`, which needs 100%. A tone text must be one that the assistant accepts, or it silently uses
+the built-in tone: the tests check this.
 
 | Rule | Needed |
 |---|---|

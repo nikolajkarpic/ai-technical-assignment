@@ -378,7 +378,9 @@ def test_time_limits_leave_room_for_the_second_model(settings, monkeypatch):
     limits = []
     monkeypatch.setattr(module, "build_model", lambda names, used, limit: limits.append((names, limit)))
     Assistant(settings)
-    assert limits == [(settings.main_models, 45), (settings.gate_models, 12)]
+    main, small = settings.main_models, settings.gate_models
+    assert sorted(limits) == sorted([(main, 45), (small, 12), (main, 12)])  # the last one is for tone previews
     # Even after a hanging model in the safety check, the second main model has most of its time.
     assert settings.query_phase_s - 12 - 45 > 40 and 2 * 45 < settings.query_phase_s
     assert 2 * 12 < module._GATE_S == 30
+    assert 2 * 12 < module._PREVIEW_S == 25

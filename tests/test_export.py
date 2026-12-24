@@ -264,3 +264,18 @@ async def test_no_private_data_keys_or_rows_are_sent(make, fake_runner, posted):
     assert len(spans) >= 6 and result.code in text and "Jeans sold best." in text and "[NAME_1]" in text
     assert spans["turn"][0].trace_id.hex() == local.turn_id and local.steps[4].error
     assert spans["query: Checking revenue"][1]["observation.metadata.rows"] == 1
+
+
+async def test_the_metadata_says_which_tone_applied_and_never_its_text(make, posted):
+    secret = "Warm and direct, like a good colleague."
+    assistant = make(HELLO, **LANGFUSE)
+    assistant._store.add_company_tone("ceo", secret)
+    assert (await assistant.send(assistant.start("ceo"), "Hi")).status == "ok"
+    assistant.close()
+    [request] = posted
+    assert spans_of(request)["turn"][1]["observation.metadata.tone"] == "company v1"
+    assert secret.encode() not in request.body
+
+
+def test_a_turn_without_a_tone_has_none_in_the_metadata(langfuse, posted):
+    assert "observation.metadata.tone" not in sent(langfuse, posted, turn())["turn"][1]

@@ -39,6 +39,18 @@ export type TurnResult = {
   offer: string | null; // a sentence to show below the answer; a stored message has it in its text
 };
 
+export type Tone = { text: string; updated_at: string; version: number | null };
+export type ToneView = { personal: Tone | null; company: Tone | null; can_change_company: boolean };
+export type ToneVersion = {
+  version: number;
+  text: string | null; // null: the built-in tone
+  user_id: string;
+  restored_from: number | null;
+  created_at: string;
+  live: boolean;
+};
+export type TonePreview = { current: string; new: string };
+
 export type Executive = { id: string; name: string; all_brands: boolean; brands: string[] };
 export type RunRef = { run_id: string; chat_id: number };
 export type Status = { checked: boolean; problems: string[]; warnings: string[]; run: RunRef | null };
@@ -86,10 +98,10 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 const agentUrl = (executive: string, path: string) => `/api/agent/${encodeURIComponent(executive)}/${path}`;
 
 // Never retried: a repeated POST could ask or delete twice.
-export function request<T>(executive: string, path: string, body?: object): Promise<T> {
+export function request<T>(executive: string, path: string, body?: object, signal?: AbortSignal): Promise<T> {
   return fetchJson<T>(
     agentUrl(executive, path),
-    body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal },
   );
 }
 
@@ -112,6 +124,19 @@ export const rate = (executive: string, answerId: string, rating: Rating | null,
   request<{ rating: Rating | null }>(executive, `answers/${encodeURIComponent(answerId)}/rating`, { rating, comment });
 export const reports = (executive: string) => request<ReportInfo[]>(executive, "reports");
 export const report = (executive: string, reportId: number) => request<Report>(executive, `reports/${reportId}`);
+export const tones = (executive: string) => request<ToneView>(executive, "tone");
+/** `null` removes it. */
+export const setPersonalTone = (executive: string, text: string | null) =>
+  request<ToneView>(executive, "tone/personal", { text });
+/** `null` goes back to the built-in tone. */
+export const setCompanyTone = (executive: string, text: string | null) =>
+  request<ToneView>(executive, "tone/company", { text });
+export const toneVersions = (executive: string) => request<ToneVersion[]>(executive, "tone/company/versions");
+export const restoreTone = (executive: string, version: number) =>
+  request<ToneView>(executive, "tone/company/restore", { version });
+/** Saves nothing. Aborting it stops the model calls. */
+export const previewTone = (executive: string, text: string, signal: AbortSignal) =>
+  request<TonePreview>(executive, "tone/preview", { text }, signal);
 
 export type RunHandlers = {
   onStart: () => void; // on every connection: the stream repeats from the first event, so clear the steps

@@ -99,6 +99,7 @@ brands of the chosen executive, and the API checks it. In production, the compan
 | `/reports`, `/report 3` | List your saved reports, read one |
 | `/chats`, `/open 3` | List your earlier chats, go on with one |
 | `/good`, `/bad` | Rate the last answer, with an optional comment, such as `/bad the period is wrong` |
+| `/tone` | See and change the tone of the replies, see below |
 | `/switch` | Choose another executive |
 | `/help`, `/quit` | Help, close |
 | Ctrl+C | Stop the running question, or cancel a waiting deletion |
@@ -107,6 +108,20 @@ brands of the chosen executive, and the API checks it. In production, the compan
 | `python -m assistant stats` | Success rate, failures, time, tokens and cost, also per turn, user and model |
 | `python -m assistant gaps` | Questions for which no analyst example was found |
 | `python -m assistant suggestions` | For developers: what ratings suggest. `approve <number>` or `reject <number>` |
+
+### Change the tone
+
+The tone is how replies are worded, such as formal or warm. Describe it in your own words, in up to 500 characters.
+Use the **Tone** button in the web chat, or `/tone` in the command line. It applies to answers and reports from the next
+message. A chat message never changes a saved tone.
+
+- Your own tone: `/tone set <text>`, `/tone remove`. It replaces the company-wide tone for you.
+- Company-wide tone, CEO only: `/tone company set <text>`. `/tone company history` lists the versions, and
+  `/tone company restore <number>` makes one live again (`0` is the built-in tone).
+- To try a tone first, use Preview in the panel or `/tone preview <text>`. This is optional.
+
+**Everyone can read the company-wide tone, and replies may repeat it. Do not put results in it**, such as "celebrate
+that Diesel grew": managers of other brands would see them.
 
 ## How it works
 
@@ -151,6 +166,8 @@ and the offline cases on every pull request (`.github/workflows/ci.yml`). Cases 
 - There are only six analyst examples, so many questions have none and use the standard definitions.
 - Names are found with word lists, so very unusual names in a message can be missed. The database's own
   names and contact details can never be queried.
+- A tone that holds names or other private data is refused. Some ordinary words look like names, such as in "Be
+  frank", so these are refused too. A tone does not pass the safety check that chat messages pass.
 - A confirmed deletion is permanent. The production design adds a recovery period of 30 days.
 - A query that has already started in BigQuery may finish in the background after Ctrl+C.
 

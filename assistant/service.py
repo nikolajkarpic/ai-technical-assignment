@@ -49,6 +49,7 @@ from assistant.models import (
     FailureReason,
     GateResult,
     Label,
+    PREVIEW_STEP,
     PendingDeletion,
     Preferences,
     Rating,
@@ -57,6 +58,10 @@ from assistant.models import (
     ReportInfo,
     Scope,
     Step,
+    Tone,
+    TonePreview,
+    ToneVersion,
+    ToneView,
     TurnResult,
     TurnStatus,
 )
@@ -65,6 +70,7 @@ from assistant.safety.blocks import Blocks
 from assistant.safety.gate import MAX_RECENT, GateUnavailable
 from assistant.safety.masking import Masker, _clean, mask_patterns
 from assistant.storage.store import Message, Store
+from assistant.tone import EXAMPLE, PreviewUnavailable, check_tone, lost_figures, rewrite_example
 from assistant.tracing.export import build_sender
 from assistant.tracing.trace import CUT_MARK, TurnRecorder, read_records, write_record
 
@@ -78,6 +84,9 @@ _MAIN_REQUEST_S = 45
 # Per model and for the whole check: a hanging first model leaves time for the next one.
 _GATE_REQUEST_S = 12
 _GATE_S = 30
+# The same for a tone preview.
+_PREVIEW_REQUEST_S = 12
+_PREVIEW_S = 25
 # One for the process: the word lists are shared, and a stopped turn may still be masking in its thread when
 # the next message of the same session comes.
 _mask_lock = threading.Lock()
@@ -349,6 +358,7 @@ class Assistant:
         self._model_problems: list[str] = []
         self._main_model = main_model or self._build_model(settings.main_models, _MAIN_REQUEST_S)
         self._gate_model = gate_model or self._build_model(settings.gate_models, _GATE_REQUEST_S)
+        self._preview_model = main_model or self._build_model(settings.main_models, _PREVIEW_REQUEST_S)
 
     def close(self) -> None:
         """Send the last traces. Takes at most 3 seconds."""
@@ -483,6 +493,130 @@ class Assistant:
         for message in messages:
             opened._masker.keep_numbers(message.text)
         return opened, messages
+
+    # Tones, without a model, and also while the user is blocked or a question runs
+
+    def tones(self, session: Session) -> ToneView:
+        """The tones that concern the user. Raises sqlite3.Error if they cannot be read."""
+        personal, company = self._store.get_tones(session.scope.user_id)
+        return ToneView(personal=personal, company=company, can_change_company=session.scope.all_brands)
+
+    async def set_personal_tone(self, session: Session, text: str | None) -> ToneView:
+        """The user's own tone, for all of their chats. None removes it.
+
+        Raises ToneRefused for a text that is not accepted, and sqlite3.Error if it cannot be saved.
+        """
+        if text is not None:
+            text = await self._check_tone(text)
+        self._store.set_personal_tone(session.scope.user_id, text)
+        return self.tones(session)
+
+    async def set_company_tone(self, session: Session, text: str | None) -> ToneView:
+        """A new live company-wide tone. None goes back to the built-in one.
+
+        Raises PermissionError without the right, ToneRefused for a text that is not accepted, and sqlite3.Error
+        if it cannot be saved.
+        """
+        self._require_company_right(session)
+        if text is not None:
+            text = await self._check_tone(text)
+        self._store.add_company_tone(session.scope.user_id, text)
+        return self.tones(session)
+
+    def company_tone_versions(self, session: Session) -> list[ToneVersion]:
+        """Every change of the company-wide tone, newest first.
+
+        Raises PermissionError without the right, and sqlite3.Error if they cannot be read.
+        """
+        self._require_company_right(session)
+        return self._store.list_company_tones()
+
+    async def restore_company_tone(self, session: Session, version: int) -> ToneView | None:
+        """An earlier company-wide tone, live again as a new version. None: there is no such version.
+
+        Raises as set_company_tone does: an old text has to pass today's check.
+        """
+        self._require_company_right(session)
+        found = next((v for v in self._store.list_company_tones() if v.version == version), None)
+        if found is None:
+            return None
+        if found.text is not None:
+            await self._check_tone(found.text)
+        self._store.restore_company_tone(session.scope.user_id, version)
+        return self.tones(session)
+
+    async def preview_tone(self, session: Session, text: str) -> TonePreview:
+        """A made-up example in the user's tone and in the new one. Saves nothing and leaves the chat alone.
+
+        Raises ToneRefused for a text that is not accepted, and PreviewUnavailable for everything else.
+        """
+        text = await self._check_tone(text)
+        preview = None
+        try:
+            preview = await self._preview(session, text)
+        except Exception as error:
+            logger.error("A tone preview failed: %s", type(error).__name__)
+        if preview is None:  # raised out here, so that no error with a text is chained to it
+            raise PreviewUnavailable
+        return preview
+
+    async def _preview(self, session: Session, text: str) -> TonePreview:
+        turn = self._new_turn(session, _ignore)
+        turn.recorder.set_message("Tone preview")  # neither tone nor result goes into the trace
+        status, failure = "failed", FailureReason.internal_error
+        try:
+            with _step(turn, PREVIEW_STEP, "tone preview"):
+                if self._blocked(session):
+                    status, failure = "refused", FailureReason.blocked
+                    raise PreviewUnavailable
+                if self._preview_model is None:
+                    raise PreviewUnavailable
+                current = await self._tone(session, turn.recorder)
+
+                async def rewrite(tone: str) -> str:
+                    with capture_run_messages() as messages:  # a rejected result costs money too
+                        try:
+                            return await rewrite_example(tone, self._preview_model, _PREVIEW_S)
+                        except Exception as error:
+                            record_attempts(turn.recorder, getattr(error, "attempts", None))
+                            raise
+                        finally:
+                            record_responses(turn.recorder, messages)
+
+                # A task group, so that a failed or cancelled preview leaves no call running.
+                async with asyncio.timeout(_PREVIEW_S), asyncio.TaskGroup() as group:
+                    old = group.create_task(rewrite(current.text)) if current else None
+                    new = group.create_task(rewrite(text))
+                preview = TonePreview(current=old.result() if old else EXAMPLE, new=new.result())
+                # Not the current tone: one that writes numbers as words must not stop the preview of its successor.
+                if lost_figures(preview.new) or _has_private(session._masker, [preview.current, preview.new]):
+                    raise PreviewUnavailable
+                status, failure = "ok", None
+                return preview
+        except asyncio.CancelledError:
+            status, failure = "stopped", FailureReason.stopped
+            raise
+        except Exception as error:
+            if status == "failed":
+                errors = error.exceptions if isinstance(error, ExceptionGroup) else [error]
+                reasons = [classify_error(inner) for inner in errors]
+                failure = next((reason for reason in reasons if reason), FailureReason.internal_error)
+            raise
+        finally:
+            self._write_trace(turn.recorder, status, failure, "")
+
+    @staticmethod
+    def _require_company_right(session: Session) -> None:
+        if not session.scope.all_brands:
+            logger.warning("Refused access to the company-wide tone by user %s", session.scope.user_id)
+            raise PermissionError("Only someone with access to all brands can manage the company-wide tone.")
+
+    @staticmethod
+    async def _check_tone(text: str) -> str:
+        def check() -> str:  # a closure, as in _mask
+            return check_tone(text)
+
+        return await asyncio.to_thread(check)
 
     # Ratings, without a model, and also while the user is blocked or a question runs
 
@@ -656,6 +790,7 @@ class Assistant:
             deadline=turn.started + self._settings.query_phase_s,
             examples=[match.trio for match in search.matches],
             preferences=self._preferences(session),
+            tone=await self._tone(session, turn.recorder),
         )
         try:
             outcome = await run_analyst(question, self._history(session), turn.deps, self._main_model)
@@ -678,6 +813,23 @@ class Assistant:
             return self._store.get_preferences(session.scope.user_id)
         except Exception as error:
             logger.error("Reading the preferences failed: %s", type(error).__name__)
+            return None
+
+    async def _tone(self, session: Session, recorder: TurnRecorder) -> Tone | None:
+        """The personal tone, else the company-wide one. A failure costs the tone, never the answer: then None."""
+        try:
+            personal, company = self._store.get_tones(session.scope.user_id)
+            if (tone := personal or company) is None:
+                recorder.set(tone="built-in")
+                return None
+            # Checked again: the database may hold a text that today's check refuses.
+            tone = tone.model_copy(update={"text": await self._check_tone(tone.text)})
+            saved = f"personal, saved {tone.updated_at.astimezone(UTC):%Y-%m-%d %H:%M:%S} UTC"
+            recorder.set(tone=saved if tone.version is None else f"company v{tone.version}")
+            return tone
+        except Exception as error:
+            logger.error("Reading the tone failed: %s", type(error).__name__)
+            recorder.set(tone="built-in (not readable)")
             return None
 
     async def _find_examples(self, turn: _Turn, question: str) -> Search:

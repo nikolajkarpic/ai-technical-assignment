@@ -20,6 +20,11 @@ _MARKUP = re.compile(r"\\([!-/:-@\[-`{-~])|[*`]+|~~")
 _PLACEHOLDER = re.compile(r"\[(NAME|EMAIL|PHONE|ADDRESS|LOCATION)(?:_(\d{1,6}))?\]")
 
 
+def as_shown(text: str) -> str:
+    """Without Markdown marks, which can split an email or a name: a\\@b.com, a@**b.com**."""
+    return _MARKUP.sub(r"\1", text)
+
+
 def mask_patterns(text: str) -> str:
     """Mask emails, phone numbers, coordinates and street addresses in error texts and logs."""
     text = _clean(text)
@@ -66,7 +71,7 @@ class Masker:
     def find_private(self, text: str) -> list[str]:
         """The kinds of private data in an answer, such as "email", never the values."""
         text = _clean(text)
-        if (shown := _MARKUP.sub(r"\1", text)) != text:  # also as Markdown shows it: a\@b.com, a@**b.com**
+        if (shown := as_shown(text)) != text:
             text += "\n\n" + shown
         kinds = {kind for kind, find in FINDERS if any(True for _ in find(text))}
         for _, words in self._find_known(text):

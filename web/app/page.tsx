@@ -5,6 +5,7 @@ import { Chat } from "@/components/chat";
 import { Picker } from "@/components/picker";
 import { ReportPanel } from "@/components/report-panel";
 import { Sidebar, useLists } from "@/components/sidebar";
+import { TonePanel } from "@/components/tone-panel";
 import { TopBar } from "@/components/top-bar";
 import { Button } from "@/components/ui/button";
 import {
@@ -58,10 +59,12 @@ export default function Page() {
   const started = useRef(false);
   const [version, setVersion] = useState(0); // of the lists
   const [reportId, setReportId] = useState<number | null>(null);
+  const [toneOpen, setToneOpen] = useState(false); // never together with a report
   const [sidebarOpen, setSidebarOpen] = useState(false); // small screens only
   const lists = useLists(executive?.id, version);
   const toggle = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const toneButton = useRef<HTMLButtonElement>(null);
   const returnTo = useRef<number | null>(null); // the report whose entry gets the focus back
   const reload = () => setVersion((version) => version + 1);
 
@@ -117,6 +120,11 @@ export default function Page() {
     if (!entry || document.activeElement !== entry) document.getElementById("question")?.focus();
   }, [reportId]);
 
+  function closeTone(moveFocus = true) {
+    setToneOpen(false);
+    if (moveFocus) toneButton.current?.focus();
+  }
+
   // Deleted reports close.
   const gone = reportId !== null && lists.reports.items?.every((report) => report.report_id !== reportId);
   useEffect(() => {
@@ -164,8 +172,10 @@ export default function Page() {
 
   function showChat() {
     setSidebarOpen(false);
-    // Where the report covers the chat, it has to make way.
-    if (window.matchMedia("(max-width: 1023px)").matches) closeReport(false);
+    // Where a panel covers the chat, it has to make way.
+    if (!window.matchMedia("(max-width: 1023px)").matches) return;
+    closeReport(false);
+    closeTone(false);
   }
 
   function goToChat(next: Executive, chatId: number | null) {
@@ -181,12 +191,21 @@ export default function Page() {
         executive={executive}
         onSwitch={(next) => {
           closeReport(false);
+          closeTone(false);
           goToChat(next, null);
         }}
         onNewChat={() => goToChat(executive, null)}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
         toggleRef={toggle}
+        toneOpen={toneOpen}
+        onToggleTone={() => {
+          if (toneOpen) return closeTone();
+          setSidebarOpen(false);
+          closeReport(false);
+          setToneOpen(true);
+        }}
+        toneRef={toneButton}
       />
       {notices.length > 0 && (
         <div role="status" className="border-b bg-muted px-4 py-2 text-sm">
@@ -210,13 +229,14 @@ export default function Page() {
           }}
           onOpenReport={(id) => {
             setSidebarOpen(false);
+            setToneOpen(false);
             setReportId(id);
           }}
           onRetry={reload}
         />
         {/* Covered parts are invisible, not removed: the chat keeps its state and its place. */}
         <main
-          className={`flex min-w-0 flex-1 flex-col ${sidebarOpen ? "max-md:invisible" : ""} ${reportId !== null ? "max-lg:invisible" : ""}`}
+          className={`flex min-w-0 flex-1 flex-col ${sidebarOpen ? "max-md:invisible" : ""} ${reportId !== null || toneOpen ? "max-lg:invisible" : ""}`}
         >
           {chat ? (
             <Chat
@@ -244,12 +264,16 @@ export default function Page() {
             </p>
           )}
         </main>
-        {reportId !== null && (
+        {(reportId !== null || toneOpen) && (
           <div
             ref={panel}
             className={`min-h-0 max-lg:absolute max-lg:inset-0 max-lg:z-10 lg:w-md lg:shrink-0 lg:border-l xl:w-lg ${sidebarOpen ? "max-md:invisible" : ""}`}
           >
-            <ReportPanel executive={executive.id} reportId={reportId} onClose={() => closeReport()} />
+            {reportId !== null ? (
+              <ReportPanel executive={executive.id} reportId={reportId} onClose={() => closeReport()} />
+            ) : (
+              <TonePanel executive={executive.id} onClose={() => closeTone()} />
+            )}
           </div>
         )}
       </div>

@@ -138,6 +138,40 @@ class Preferences(BaseModel):
     depth: Depth | None = None
 
 
+class Tone(BaseModel):
+    """How replies are worded: a personal tone, or the live company-wide one."""
+
+    text: str
+    updated_at: datetime
+    version: int | None = None  # None for a personal tone
+
+
+class ToneVersion(BaseModel):
+    """One change of the company-wide tone."""
+
+    version: int
+    text: str | None  # None: the built-in tone
+    user_id: str
+    restored_from: int | None
+    created_at: datetime
+    live: bool
+
+
+class ToneView(BaseModel):
+    """The tones that concern a user."""
+
+    personal: Tone | None
+    company: Tone | None
+    can_change_company: bool
+
+
+class TonePreview(BaseModel):
+    """The fixed example answer in the tone that applies now and in a new one."""
+
+    current: str
+    new: str
+
+
 class Suggestion(BaseModel):
     """What ratings of the same question suggest: an example (good) or a test question (bad)."""
 
@@ -173,6 +207,10 @@ class Step(BaseModel):
     error: str | None = None
 
 
+# The kind of the trace step that marks the record of a tone preview, which is no question.
+PREVIEW_STEP = "preview"
+
+
 class TurnRecord(BaseModel):
     turn_id: str
     code: str
@@ -193,6 +231,7 @@ class TurnRecord(BaseModel):
     status: TurnStatus
     failure: FailureReason | None = None
     reply: str | None = None
+    tone: str = ""  # which tone applied, never its text
 
     @model_validator(mode="after")
     def _check(self) -> Self:

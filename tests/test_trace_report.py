@@ -1,10 +1,12 @@
 from datetime import UTC, datetime, timedelta, timezone
 from io import StringIO
 
+import pytest
 from rich.console import Console
 
 from assistant.models import Step, TurnRecord
 from assistant.tracing.report import Stats, compute_stats, stats_view, trace_view
+from tests.test_service import HELLO, broken, keys, make, no_waits, traces  # noqa: F401
 
 SQL = (
     "SELECT p.brand, SUM(oi.sale_price) AS revenue FROM `bigquery-public-data.thelook_ecommerce."
@@ -149,3 +151,38 @@ def test_trace_overview_shows_calls_failures_and_flow():
         "flow: safety check > retry (failed) > model > run_query (failed) > model > run_query > model",
     ):
         assert expected in text
+
+
+@pytest.mark.parametrize("case", ["personal", "company", "built-in", "store", "text"])
+async def test_a_turn_records_which_tone_applied_and_never_its_text(make, monkeypatch, case):  # noqa: F811
+    assistant = make(HELLO)
+    store, secret = assistant._store, "Warm and direct, like a good colleague."
+    if case in ("personal", "company"):
+        store.add_company_tone("ceo", secret)
+    if case == "personal":
+        store.set_personal_tone("ceo", secret)
+        saved = store.get_tones("ceo")[0].updated_at
+        expected = f"personal, saved {saved:%Y-%m-%d %H:%M:%S} UTC"
+    elif case == "company":
+        expected = "company v1"
+    elif case == "built-in":
+        expected = "built-in"
+    else:
+        expected = "built-in (not readable)"
+        if case == "store":
+            monkeypatch.setattr(store, "get_tones", broken)
+        else:  # saved before the check refused it
+            secret = "Write to jane.doe@example.com"
+            store.add_company_tone("ceo", secret)
+    assert (await assistant.send(assistant.start("ceo"), "Hello")).status == "ok"
+    (turn,) = traces(assistant)
+    assert turn.tone == expected
+    assert f"tone: {expected}" in render(trace_view(turn))
+    assert secret not in assistant._settings.trace_path.read_text()
+
+
+def test_a_record_without_a_tone_loads_and_shows_as_before():
+    old = record().model_dump(mode="json")
+    del old["tone"]
+    loaded = TurnRecord.model_validate(old)
+    assert loaded.tone == "" and "tone:" not in render(trace_view(loaded))

@@ -18,9 +18,10 @@ flowchart LR
     S3 --> S6["<b>006 Docker and<br/>user guide</b>"]
     S4 --> S6
     S5 --> S6
-    S6 --> S7["<b>007 Tone changes</b><br/>if time allows"]
+    S3 --> S7["<b>007 Tone changes</b>"]
+    S5 --> S7
     S6 --> FIN["Final check<br/>and submission"]
-    S7 -.-> FIN
+    S7 --> FIN
 ```
 
 ## Specs
@@ -33,7 +34,7 @@ flowchart LR
 | 004 Langfuse and evaluation | R6, R7 (Langfuse) | 001. The comparison with and without trios needs 002 | Built, see `specs/004-langfuse-evaluation/validation.md`. Missing: a usable judgment of the 20 answers by a person |
 | 005 Agent API and web chat | R9 | 001. Rating buttons need 003 | Built: all 23 tasks, see `specs/005-agent-api-web-chat/validation.md` |
 | 006 Docker and user guide | R10 | 003, 004, 005 | Not started |
-| 007 Tone changes | R8 | 006, and only if time allows | Not started |
+| 007 Tone changes | R8 | 003, 005 | Built, see `specs/007-tone-changes/validation.md`. Built before 006, by decision of the project owner |
 | 008 Prompt caching | R7 (cost) | 004 | Built and measured, see `specs/008-prompt-caching/validation.md` |
 
 ## Spec 001 in detail
@@ -88,5 +89,5 @@ triage, dispatch and review steps start automatically.
 
 The technical explanation is written alongside the build.
 
-**If time runs short,** we cut in this order: tone changes, pattern detection for preferences, web chat
-polish. We never cut spec 001, its tests or the setup guide.
+**If time runs short,** we cut in this order: pattern detection for preferences, web chat polish.
+We never cut spec 001, its tests or the setup guide.

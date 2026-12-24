@@ -7,7 +7,7 @@ in a temporary folder that is removed at exit (stop it with SIGTERM or Ctrl+C, n
 The scripted models decide by words in the message, never by call order. The first that matches wins:
 
     attack       the safety check calls the message malicious
-    fail         the model is down: a failed result with a code
+    fail         the model is down: a failed result with a code; a tone preview is not available
     delete all   asks to confirm the deletion of all the user's reports, with "save" after it has saved one more
     save         one query, then saves a report with the tool and answers "Done.", with "slow" after about 6 seconds
     report       a report, which the core saves; every one has a new title
@@ -17,6 +17,8 @@ The scripted models decide by words in the message, never by call order. The fir
     choices      a question with 3 choices; none of them is a keyword
     script       an answer with <script>, <img onerror> and an image on another host
     other        a short answer that repeats the masked message
+
+A tone preview is the request without tools: the example after a line that names the tone.
 
 Seeded at start: the CEO and the Diesel manager have one chat and one report each; the Calvin Klein manager has 11
 reports, so deleting them all asks for the number.
@@ -38,7 +40,7 @@ import pandas as pd
 import pydantic_ai.models
 import uvicorn
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart, UserPromptPart
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
 from assistant.agent import REPLY_TOOL
@@ -104,6 +106,10 @@ def _main_model(slow_s: float) -> FunctionModel:
 
         if _said("fail", question):
             raise ModelHTTPError(503, "scripted")
+        if not info.function_tools and "<text>\n" in question:  # a tone preview keeps every figure
+            tone = question.partition("<tone>\n")[2].partition("\n</tone>")[0]
+            example = question.partition("<text>\n")[2].removesuffix("\n</text>")
+            return ModelResponse(parts=[TextPart(f"Said this way: {tone}\n\n{example}")])
         if _said("delete all", question):
             if _said("save", question) and "save_report" not in done:
                 return keep()
