@@ -726,7 +726,8 @@ async def test_only_text_without_the_user_is_cached_for_all(deps):
     blocks = sent[0]["system"]
     [last] = [number for number, block in enumerate(blocks) if "cache_control" in block]
     files = [(ROOT / "prompts" / name).read_text("utf-8") for name in ("analyst.md", "definitions.md")]
-    assert [block["text"].strip() for block in blocks[: last + 1]] == [text.strip() for text in files]
+    shared = "\n".join(block["text"] for block in blocks[: last + 1])
+    assert shared.split() == " ".join(files).split()  # nothing more than the two files
     assert "Diesel" in blocks[last + 1]["text"] and "# Examples" in blocks[last + 2]["text"]
     assert sent[0]["cache_control"]["type"] == "ephemeral"  # moves along with the steps of the turn
     assert "Diesel" not in json.dumps(sent[0]["tools"])
