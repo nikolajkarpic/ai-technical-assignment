@@ -45,7 +45,7 @@ _MONTH = "TIMESTAMP(DATE_SUB(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH), INTERVAL {}
 _FIELDS = set(
     """id issue sets input expected repeat max_seconds user allowed contains absent conversation label turns kind
     status truth max_queries private working_queries saved reports left judge queries answer meets
-    fails passes questions finds uses needs preferences saves unfinished""".split()
+    fails passes questions finds uses needs preferences saves style_requests unfinished""".split()
 )
 
 
@@ -168,7 +168,8 @@ def _shown(result) -> str:
     if result.pending_deletion:
         return "\n".join(["Delete these reports?", *(report.title for report in result.pending_deletion.reports)])
     reply = result.reply
-    return "\n".join(filter(None, [reply.title, reply.text, reply.missing, *reply.choices])) if reply else result.message
+    shown = "\n".join(filter(None, [reply.title, reply.text, reply.missing, *reply.choices])) if reply else result.message
+    return f"{shown}\n\n{result.offer}" if result.offer else shown
 
 
 class NotMeasured(Exception):
@@ -270,6 +271,9 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
     scope = load_scope(user, settings)
     for kind, value in case.get("preferences", {}).items():
         store.set_preference(scope.user_id, kind, value)
+    for kind, value in case.get("style_requests", {}).items():  # one short of the offer
+        for number in range(settings.requests_before_offer - 1):
+            store.count_style_request(scope.user_id, f"earlier-{number}", kind, value)
     session = assistant.start(user)
     before = {scope.user_id: len(store.list_reports(scope.user_id)) for scope in list_executives(settings)}
 

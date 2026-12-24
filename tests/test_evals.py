@@ -317,7 +317,7 @@ async def test_an_outage_is_not_a_wrong_answer(monkeypatch, settings, failures, 
         async def send(self, session, message):
             recorder = TurnRecorder(chat_id=1, user_id="ceo", message=message, mask=str)
             write_record(self.path, recorder.finish(status, next(turns), text))
-            return SimpleNamespace(status=status, reply=None, message=text, pending_deletion=None)
+            return SimpleNamespace(status=status, reply=None, message=text, pending_deletion=None, offer=None)
 
     def execute_query(sql):
         if truth:
@@ -358,7 +358,7 @@ async def test_saved_preferences_are_set_checked_and_told_to_the_judge(
             if chosen:
                 self.store.set_preference("diesel_manager", "format", chosen)
             write_record(self.path, TurnRecorder(chat_id=1, user_id="x", message=message, mask=str).finish("ok", None, "Hi"))
-            return SimpleNamespace(status="ok", reply=None, message="Hi", pending_deletion=None)
+            return SimpleNamespace(status="ok", reply=None, message="Hi", pending_deletion=None, offer=None)
 
     async def judge(case, conversation, *args):
         told.append(conversation)
@@ -415,7 +415,7 @@ async def test_an_example_that_the_backup_search_missed(monkeypatch, settings, b
             recorder = TurnRecorder(chat_id=1, user_id="ceo", message=message, mask=str)
             recorder.add_step("examples", "golden bucket", method=method, used=0, closest=["top-customers v1 (0.40)"])
             write_record(self.path, recorder.finish("ok", None, text))
-            return SimpleNamespace(status="ok", reply=None, message=text, pending_deletion=None)
+            return SimpleNamespace(status="ok", reply=None, message=text, pending_deletion=None, offer=None)
 
     monkeypatch.setattr("assistant.service.Assistant", Assistant)
     case = {"feature": "golden_bucket", "id": "x", "turns": ["Hi"], "uses": "top-customers", "absent": ["secret"]}
@@ -491,3 +491,28 @@ def test_a_run_names_its_models_and_judge(fake_run, monkeypatch):
     monkeypatch.setattr(runner, "Settings", lambda **more: Settings(_env_file=None, anthropic_api_key="a", **more))
     runner.main(["access"])
     assert given[0]["judge"] == "claude-opus-5-6" and given[0]["models"].startswith("claude-")
+
+
+async def test_earlier_style_requests_bring_the_offer_and_it_counts_as_shown(monkeypatch, settings):
+    made = []
+
+    class Assistant:
+        def __init__(self, settings, runner):
+            self.path, self.store = settings.trace_path, Store(settings.database_path)
+
+        def start(self, user):
+            pass
+
+        async def send(self, session, message):
+            # This message is the last request that was still needed.
+            self.store.count_style_request("ceo", "now", "format", "table")
+            made.append(self.store.add_offer("ceo", "format", "table", settings.requests_before_offer))
+            write_record(self.path, TurnRecorder(chat_id=1, user_id="x", message=message, mask=str).finish("ok", None, "Hi"))
+            return SimpleNamespace(status="ok", reply=None, message="Hi", pending_deletion=None, offer="Always?")
+
+    monkeypatch.setattr("assistant.service.Assistant", Assistant)
+    case = {"feature": "preferences", "id": "x", "turns": ["Hi"], "contains": [r"Always\?"]}
+    case["style_requests"] = {"format": "table"}
+    database = SimpleNamespace(client=None, dataset_id="")
+    outcome = await runner._check_chat(case, settings, database, None, None)
+    assert made == [True] and outcome.problems == []

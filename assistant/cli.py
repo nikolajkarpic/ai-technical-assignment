@@ -198,6 +198,9 @@ def _show(console: Console, result: TurnResult) -> None:
         _show_deletion(console, result.pending_deletion)
     if result.saved_report_id is not None:
         console.print(Text(f"Saved as report {result.saved_report_id}", "green"))
+    if result.offer:
+        console.print()
+        console.print(Text(clean_text(result.offer)))
     if result.code and result.status != "failed":  # a failed message already has the code
         console.print(Text(f"ref {result.code}", "dim"))
     console.print()

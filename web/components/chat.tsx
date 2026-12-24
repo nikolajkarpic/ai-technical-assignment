@@ -33,6 +33,7 @@ const CANCELLED: TurnResult = {
   code: null,
   saved_report_id: null,
   answer_id: null,
+  offer: null,
 };
 
 /** `tries`: how often the same list came back, so that its card starts afresh. */

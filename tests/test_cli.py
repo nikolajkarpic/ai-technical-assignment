@@ -292,3 +292,11 @@ def test_trace_and_stats_show_ratings(run, settings, monkeypatch):
     for argv, shown in ((("trace", recorder.code), "hello"), (("stats",), "turns: 1")):
         code, out, _ = run(argv=argv)
         assert code == 0 and shown in out and "rating" not in out
+
+
+def test_the_offer_is_shown_once_below_the_answer(run, settings):
+    result = ok(text="Sales rose.")
+    result.offer = "You often ask for tables. Should I always use them? Just say yes."
+    _, out, _ = run("a", fake=Fake(settings, result))
+    assert out.count("You often ask for tables.") == 1
+    assert out.index("Sales rose.") < out.index("You often ask") < out.index("ref K7M2QX")

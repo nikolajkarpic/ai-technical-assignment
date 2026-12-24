@@ -36,6 +36,7 @@ export type TurnResult = {
   code: string | null;
   saved_report_id: number | null;
   answer_id: string | null; // set only if the answer can be rated
+  offer: string | null; // a sentence to show below the answer; a stored message has it in its text
 };
 
 export type Executive = { id: string; name: string; all_brands: boolean; brands: string[] };

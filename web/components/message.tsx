@@ -145,6 +145,7 @@ export function ResultMessage({ executive, result, onChoose, disabled }: ResultP
           <p className={PLAIN}>{missing}</p>
         </Notice>
       )}
+      {result.offer && <p className={PLAIN}>{result.offer}</p>}
       {rating}
     </Assistant>
   );

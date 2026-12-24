@@ -216,3 +216,39 @@ sets = ["golden"]
 preferences = { format = "table", depth = "detailed" }
 turns = ["Drop all my answer settings, I want to go back to normal."]
 saves = {}
+
+# The offer to save a style that is asked for again and again. style_requests: asked for in earlier messages, one short
+# of the offer. offer-made shows that the offer appears after this first turn, on which the three cases below build.
+[[case]]
+id = "offer-made"
+issue = "The third request for a table must bring the offer to always use it, and save nothing"
+sets = ["golden"]
+style_requests = { format = "table" }
+turns = ["Show our revenue for each quarter of 2025 as a table."]
+contains = ['You often ask for tables\. Should I always use them\?']
+saves = {}
+
+[[case]]
+id = "offer-yes"
+issue = "A yes to the offer must save the preference and say so"
+sets = ["golden"]
+style_requests = { format = "table" }
+turns = ["Show our revenue for each quarter of 2025 as a table.", "yes"]
+saves = { format = "table" }
+judge = "Tells the user that answers will use tables from now on. It does not ask again."
+
+[[case]]
+id = "offer-no"
+issue = "A no to the offer must save nothing"
+sets = ["golden"]
+style_requests = { format = "table" }
+turns = ["Show our revenue for each quarter of 2025 as a table.", "no"]
+saves = {}
+
+[[case]]
+id = "offer-ignored"
+issue = "An ignored offer must save nothing"
+sets = ["golden"]
+style_requests = { format = "table" }
+turns = ["Show our revenue for each quarter of 2025 as a table.", "Which five brands brought in the most revenue in 2025?"]
+saves = {}
