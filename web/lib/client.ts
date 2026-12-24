@@ -15,7 +15,15 @@ export type Reply = {
 export type ReportInfo = { report_id: number; title: string; created_at: string; incomplete: boolean };
 export type Report = ReportInfo & { text: string; chat_id: number; version_of: number | null };
 export type ChatInfo = { chat_id: number; title: string; created_at: string; updated_at: string };
-export type Message = { role: "user" | "assistant"; text: string; status: string; created_at: string };
+export type Rating = "good" | "bad";
+export type Message = {
+  role: "user" | "assistant";
+  text: string;
+  status: string;
+  created_at: string;
+  answer_id: string | null; // set only if the answer can be rated
+  rating: Rating | null;
+};
 export type OpenedChat = ChatInfo & { messages: Message[] };
 
 export type PendingDeletion = { request_id: number; reports: ReportInfo[]; needs_number: boolean };
@@ -27,6 +35,7 @@ export type TurnResult = {
   message: string | null;
   code: string | null;
   saved_report_id: number | null;
+  answer_id: string | null; // set only if the answer can be rated
 };
 
 export type Executive = { id: string; name: string; all_brands: boolean; brands: string[] };
@@ -97,6 +106,9 @@ export const stop = (executive: string, runId: string) =>
   request<{ stopped: boolean }>(executive, `runs/${encodeURIComponent(runId)}/stop`, {});
 export const answerDeletion = (executive: string, requestId: number, answer: string) =>
   request<TurnResult>(executive, `deletions/${requestId}`, { answer });
+/** `null` removes the rating. */
+export const rate = (executive: string, answerId: string, rating: Rating | null, comment?: string) =>
+  request<{ rating: Rating | null }>(executive, `answers/${encodeURIComponent(answerId)}/rating`, { rating, comment });
 export const reports = (executive: string) => request<ReportInfo[]>(executive, "reports");
 export const report = (executive: string, reportId: number) => request<Report>(executive, `reports/${reportId}`);
 

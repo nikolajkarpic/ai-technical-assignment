@@ -32,6 +32,7 @@ const CANCELLED: TurnResult = {
   message: "Cancelled. Nothing was deleted.",
   code: null,
   saved_report_id: null,
+  answer_id: null,
 };
 
 /** `tries`: how often the same list came back, so that its card starts afresh. */
@@ -296,7 +297,7 @@ export function Chat({ executive, chatId, initialMessages, initialRun, chats, on
 
           {items.map((item, index) =>
             "message" in item ? (
-              <StoredMessage key={index} message={item.message} />
+              <StoredMessage key={index} executive={executive.id} message={item.message} />
             ) : "user" in item ? (
               <UserMessage key={index} {...item.user} />
             ) : item.result.pending_deletion ? (
@@ -312,6 +313,7 @@ export function Chat({ executive, chatId, initialMessages, initialRun, chats, on
             ) : (
               <ResultMessage
                 key={index}
+                executive={executive.id}
                 result={item.result}
                 disabled={blocked || index !== items.length - 1}
                 onChoose={send}

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { BookmarkCheck, CircleDashed, CircleStop, Info, TriangleAlert, type LucideIcon } from "lucide-react";
 import { Markdown } from "@/components/markdown";
+import { RatingButtons } from "@/components/rating";
 import { Button } from "@/components/ui/button";
 import type { Message, TurnResult } from "@/lib/client";
 
@@ -54,13 +55,16 @@ const STORED_STATUS: Record<string, [LucideIcon, string]> = {
 // Someone who types one gets the note too. Have the API store the flag if that matters.
 const PLACEHOLDER = /\[(NAME|EMAIL|PHONE|ADDRESS|LOCATION)(_\d+)?\]/;
 
-export function StoredMessage({ message }: { message: Message }) {
+export function StoredMessage({ executive, message }: { executive: string; message: Message }) {
   if (message.role === "user") return <UserMessage text={message.text} hidden={PLACEHOLDER.test(message.text)} />;
   const status = STORED_STATUS[message.status];
   return (
     <Assistant>
       {status && <Label icon={status[0]}>{status[1]}</Label>}
       <Markdown text={message.text} />
+      {message.answer_id && (
+        <RatingButtons executive={executive} answerId={message.answer_id} initial={message.rating} />
+      )}
     </Assistant>
   );
 }
@@ -70,10 +74,16 @@ export function Saved({ result }: { result: TurnResult }) {
   return result.saved_report_id !== null && <Label icon={BookmarkCheck}>Saved to your reports</Label>;
 }
 
-type ResultProps = { result: TurnResult; onChoose: (choice: string) => void; disabled: boolean };
+type ResultProps = {
+  executive: string;
+  result: TurnResult;
+  onChoose: (choice: string) => void;
+  disabled: boolean;
+};
 
-export function ResultMessage({ result, onChoose, disabled }: ResultProps) {
-  const { status, reply, message, code } = result;
+export function ResultMessage({ executive, result, onChoose, disabled }: ResultProps) {
+  const { status, reply, message, code, answer_id } = result;
+  const rating = answer_id && <RatingButtons executive={executive} answerId={answer_id} initial={null} />;
   // The deletion card shows these.
   if (result.pending_deletion) return null;
 
@@ -104,6 +114,7 @@ export function ResultMessage({ result, onChoose, disabled }: ResultProps) {
           <p className={PLAIN}>{reply?.text ?? message}</p>
         </Notice>
         <Saved result={result} />
+        {rating}
       </Assistant>
     );
   }
@@ -134,6 +145,7 @@ export function ResultMessage({ result, onChoose, disabled }: ResultProps) {
           <p className={PLAIN}>{missing}</p>
         </Notice>
       )}
+      {rating}
     </Assistant>
   );
 }
