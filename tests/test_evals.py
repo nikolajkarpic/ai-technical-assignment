@@ -495,7 +495,7 @@ def test_a_run_names_its_models_and_judge(fake_run, monkeypatch):
     monkeypatch.setattr(langfuse_runs, "start", lambda settings, cases, name, details: given.append(details))
     monkeypatch.setattr(runner, "Settings", lambda **more: Settings(_env_file=None, anthropic_api_key="a", **more))
     runner.main(["access"])
-    assert given[0]["judge"] == "claude-opus-5-6" and given[0]["models"].startswith("claude-")
+    assert given[0]["judge"] == "claude-haiku-5-5" and given[0]["models"].startswith("claude-")
 
 
 async def test_earlier_style_requests_bring_the_offer_and_it_counts_as_shown(monkeypatch, settings):

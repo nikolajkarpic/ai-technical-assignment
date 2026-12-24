@@ -19,7 +19,7 @@ repeat them.
 |---|---|---|
 | Safety check and rewrite | Every message, after local masking | Small and fast |
 | Analyst agent | Messages that pass the check | Main model, with fallbacks |
-| Judge | Evaluation only | Claude Opus. A Gemini model only if Claude cannot answer |
+| Judge | Evaluation only | Claude Haiku if Claude Sonnet answers, otherwise Claude Sonnet. A Gemini model only if Claude cannot answer |
 
 ## Context for the analyst agent
 

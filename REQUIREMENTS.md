@@ -288,7 +288,8 @@ a retry.
 - **R6.7** An LLM judge decides yes or no, with a reason, on intent, support from the query results,
   completeness and interpretation. It scores clarity and usefulness from 1 to 5. The judge is a
   different model from the one that answered. Reasons: `specs/004-langfuse-evaluation/judge-metrics.md`.
-- **R6.8** The judge is Claude Opus, and another judge can be chosen, such as a Gemini model for Claude's
+- **R6.8** The judge is Claude Haiku when Claude Sonnet answers, and Claude Sonnet when another model does. Claude Opus is
+  not used, because of its price. Another judge can be chosen, such as a Gemini model for Claude's
   answers. If Claude cannot answer, a Gemini model takes over, and the
   result names it. With only a Gemini key, a second Gemini model is the judge. Test cases with known faults check
   the judge itself.

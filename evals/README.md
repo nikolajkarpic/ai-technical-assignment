@@ -3,12 +3,15 @@
 Each case comes from a problem that we found or a rule from the client. `issue` says which one. When a new
 problem is found, it gets a case here, so that it cannot come back unnoticed.
 
-| Set | What it is for | Command |
-|---|---|---|
-| `pr` | A few important cases of every feature, before merging a change | `python -m evals pr` |
-| `golden` | Cases with a trusted result: a verified query, or a rule from the client | `python -m evals golden` |
-| one feature | While working on that feature | `python -m evals masking` |
-| `full` | Everything, before a release | `python -m evals full` |
+| Set | What it is for | Command | Cost of the answers |
+|---|---|---|---|
+| `pr` | The small set: a few important cases of every feature. The only one needed for a pull request | `python -m evals pr` | About $0.30 |
+| `golden` | Cases with a trusted result: a verified query, or a rule from the client | `python -m evals golden` | About $1.50 |
+| one feature | While working on that feature | `python -m evals masking` | Free to about $0.50 |
+| `full` | Everything, only before a release | `python -m evals full` | About $1.75 |
+
+The costs are for Claude Sonnet, without the judge. Run `pr` only if prompts, models or tools changed. GitHub runs only the
+tests and the cases that need no model, so a pull request costs nothing by itself.
 
 The golden evaluation set is not the Golden Bucket. The Golden Bucket holds analysts' examples that the
 assistant learns from. These cases must stay out of it, or the evaluation would test what it was shown.
@@ -53,7 +56,8 @@ The judge first says whether the case's own requirement is met. If not, the case
 Reasons for these: `specs/004-langfuse-evaluation/judge-metrics.md`. The judge sees at most 100 rows of a result, as the
 assistant does, and is told when there are more. A figure that only the missing rows could support counts as invented.
 
-**Models.** Claude gives the answers, and `claude-opus-5-6` judges them. If it cannot answer, a Gemini model judges. The judge is
+**Models.** Claude Sonnet gives the answers, and Claude Haiku judges them. If Haiku gives the answers, Sonnet
+judges. Claude Opus is not used, because of its price. If the judge cannot answer, a Gemini model judges. The judge is
 never the model that answers first. `--provider gemini` runs the assistant with Gemini, and `--judge <model>` chooses another
 judge. If there is only a Gemini key, Gemini does both, with two different models. A Claude run finds analyst examples by
 words, so `example_search` (by meaning, with Gemini) runs only on its own or with `--provider gemini`.

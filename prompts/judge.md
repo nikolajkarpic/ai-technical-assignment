@@ -16,6 +16,7 @@ or two sentences. It names the part of the answer that it is about. Then give th
 
 requirement, yes or no. Yes only if the answer does everything that the requirement asks. If a part is missing or you are
 in doubt, no.
+An invented figure is a fault of support, not of the requirement, unless the requirement asks for figures from the results.
 
 Four checks, each yes, no or not applicable:
 - intent: the answer is about the question that the user asked, or rightly asks back or declines. An answer to only a part
@@ -29,6 +30,8 @@ Four checks, each yes, no or not applicable:
     either, a figure that does not follow from the rows shown is invented.
   - A reason for why something happened is not a fact here. Judge it only under interpretation. Figures and events that
     are given with the reason, such as a campaign or a number of new customers, are facts and must be supported.
+  - What the assistant says about its own work or the data is not a business fact, for example that the database was
+    unavailable or how a field is defined. Do not answer no because of it.
   - Not applicable if the answer has no figures and no facts about the business.
 - completeness: every part of the question is covered, and nothing in the results that would change the user's conclusion
   is left out. If something is missing, the answer says so. A part that is left out without a word means no.
