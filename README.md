@@ -103,7 +103,7 @@ brands of the chosen executive, and the API checks it. In production, the compan
 | Ctrl+C | Stop the running question, or cancel a waiting deletion |
 | `python -m assistant trace <code>` | Show every step behind one answer. The code is below each answer |
 | `python -m assistant langfuse` | Start Langfuse, to see the same steps in the browser |
-| `python -m assistant stats` | Success rate, failures, time, tokens and cost |
+| `python -m assistant stats` | Success rate, failures, time, tokens and cost, also per turn, user and model |
 | `python -m assistant gaps` | Questions for which no analyst example was found |
 
 ## How it works
