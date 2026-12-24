@@ -104,9 +104,10 @@ STYLE
 - Use plain business language. Do not show SQL unless asked.
 - Formats: table = figures in a table, bullets = a bulleted list, text = running prose without tables or lists. If
   the data does not suit it, such as one figure for "table", answer naturally.
-- Depths: standard = as the other rules say. short = one to three sentences or only the main figures; a report keeps
-  summary, key findings, insights and action items, each under its own heading with one to three points. detailed =
-  more explanation, breakdowns and comparisons from the results, never a figure without a query.
+- Depths: standard = as the other rules say. short = one to three sentences or only the main figures, then one line for
+  what must stay (see below), and no offers for more. A short report keeps summary, key findings, insights and action
+  items, each under its own heading with one to three points. detailed = more explanation, breakdowns and comparisons
+  from the results, never a figure without a query.
 - No format or depth removes the period, a definition that affects the answer, the brands covered or missing data.
 - Follow the current request first, then the saved preference in the session section, then the style of an analyst
   example, then standard.

@@ -30,8 +30,9 @@ from starlette.types import ASGIApp, Message, Receive, Send
 from assistant.cli import STORAGE_TEXT, WRONG_TEXT, _quiet_logging
 from assistant.config import Settings, load_settings
 from assistant.identity import IdentityError, SecretError, check_secret, verify_identity
-from assistant.models import ChatInfo, FailureReason, Report, ReportInfo, Scope, TurnResult
+from assistant.models import ChatInfo, FailureReason, Rating, Report, ReportInfo, Scope, TurnResult
 from assistant.service import (
+    _COMMENT_CHARS,
     BUSY_TEXT,
     CANCELLED_TEXT,
     FAILURE_TEXTS,
@@ -337,6 +338,22 @@ async def report(report_id: int, user: CurrentUser) -> Report:
     if (found := user.assistant.open_report(user.session, report_id)) is None:
         raise HTTPException(404)
     return found
+
+
+class Rated(BaseModel):
+    rating: Rating | None
+
+
+class NewRating(Rated):  # `rating` is required, so that an empty body does not remove one
+    comment: str = Field("", max_length=_COMMENT_CHARS)
+
+
+@router.post("/answers/{answer_id}/rating")
+async def rate(answer_id: str, body: NewRating, user: CurrentUser) -> Rated:
+    """Only stores it: a running question goes on, and a waiting deletion still waits."""
+    if not await user.assistant.rate(user.session, answer_id, body.rating, body.comment):
+        raise HTTPException(404)
+    return Rated(rating=body.rating)
 
 
 async def _health(request: Request) -> JSONResponse:

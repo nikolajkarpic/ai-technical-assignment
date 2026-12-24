@@ -1,4 +1,4 @@
-"""Chats, reports, deletion requests, preferences, ratings and safety counters in one SQLite file.
+"""Chats, reports, deletion requests, preferences, ratings, suggestions and safety counters in one SQLite file.
 
 Every read and delete filters by `user_id` in the SQL itself, for the CEO too. Something that belongs to
 another user gives exactly the same result as something that does not exist.
@@ -8,7 +8,7 @@ import json
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,6 +27,7 @@ from assistant.models import (
     Report,
     ReportInfo,
     Scope,
+    Suggestion,
 )
 
 # AUTOINCREMENT: the number of a deleted report is never given to a new one.
@@ -190,6 +191,27 @@ def _normalize(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", folded).split())
 
 
+def _question_key(question: str) -> str:
+    """The question without capitals and punctuation, to find ratings of the same question.
+
+    Punctuation that can change the meaning stays, because merging two different questions would hide one: symbols and
+    `%&#@*/_`, everything inside a number ("2.5", "2025-01"), and a sign before one ("-5%", ".5", "!= 5").
+    """
+    text = _normalize(question)
+
+    def matters(position: int, char: str) -> bool:
+        if not unicodedata.category(char).startswith("P") or char in "%‰&#@*/_":
+            return True
+        before, after = text[:position][-1:], text[position + 1 :].lstrip("-–.")[:1]
+        if before.isdigit() and text[position + 1 : position + 2].isdigit():
+            return True
+        number_follows = after.isdigit() or (after and unicodedata.category(after).startswith("S"))
+        return char in "-–.!" and bool(number_follows) and not before.isalnum()
+
+    key = " ".join("".join(char if matters(i, char) else " " for i, char in enumerate(text)).split())
+    return key or text  # only punctuation
+
+
 def _phrase_pattern(text: str) -> re.Pattern[str] | None:
     """The exact words. A letter or digit at either end must not continue in a longer word.
 
@@ -220,6 +242,38 @@ def _require_chat(conn: sqlite3.Connection, user_id: str, chat_id: int) -> None:
 def _preferences(conn: sqlite3.Connection, user_id: str) -> Preferences:
     rows = conn.execute("SELECT kind, value FROM preferences WHERE user_id = ?", (user_id,))
     return Preferences(**{row["kind"]: row["value"] for row in rows})
+
+
+def _suggest(conn: sqlite3.Connection, kind: Literal["example", "test"], question: str) -> int | None:
+    """The open suggestion for this question, or a new one. None: such an example was already decided on."""
+    key = _question_key(question)
+    earlier = conn.execute(
+        "SELECT id, status FROM suggestions WHERE kind = ? AND question_key = ? AND status != 'withdrawn'", (kind, key)
+    ).fetchall()
+    for row in earlier:
+        if row["status"] == "open":
+            return row["id"]
+    if earlier and kind == "example":
+        return None
+    return conn.execute(
+        """INSERT INTO suggestions (kind, question, question_key, decided_before, created_at)
+           VALUES (?, ?, ?, ?, ?)""",
+        (kind, question, key, bool(earlier), _now()),
+    ).lastrowid
+
+
+def _suggestion(conn: sqlite3.Connection, row: sqlite3.Row) -> Suggestion:
+    ratings = conn.execute(
+        "SELECT code, comment, queries FROM ratings WHERE suggestion_id = ? ORDER BY created_at, rowid", (row["id"],)
+    ).fetchall()
+    return Suggestion(
+        **row,
+        number=row["id"],
+        queries=json.loads(ratings[-1]["queries"]) if ratings else [],
+        codes=[rating["code"] for rating in ratings],
+        comments=[rating["comment"] for rating in ratings if rating["comment"]],
+        count=len(ratings),
+    )
 
 
 def _cancel(conn: sqlite3.Connection, user_id: str, request_id: int | None = None) -> bool:
@@ -379,10 +433,19 @@ class Store:
     # Ratings
 
     def rate(
-        self, user_id: str, answer_id: str, rating: Rating | None, comment: str = "", code: str | None = None
+        self,
+        user_id: str,
+        answer_id: str,
+        rating: Rating | None,
+        comment: str = "",
+        code: str | None = None,
+        question: str | None = None,
+        queries: Sequence[str] = (),
     ) -> bool:
-        """Save the rating of an answer, replace it, or remove it with None. `comment` must be masked.
+        """Save the rating of an answer, replace it, or remove it with None, and keep the suggestions in step.
 
+        `comment` and `question` must be masked. `queries` are those that worked. Without a question, which comes
+        from the trace together with the code, there is no suggestion.
         False: no such answer, not the user's, or it cannot be rated.
         """
         with self._transaction() as conn:
@@ -392,16 +455,36 @@ class Store:
                 (answer_id, user_id),
             ).fetchone():
                 return False
+            old = conn.execute(
+                "SELECT rating, suggestion_id FROM ratings WHERE turn_id = ? AND user_id = ?", (answer_id, user_id)
+            ).fetchone()
+            if old and old["rating"] == rating:  # only the comment changes, also if the suggestion is decided
+                conn.execute(
+                    "UPDATE ratings SET comment = ?, created_at = ? WHERE turn_id = ? AND user_id = ?",
+                    (comment, _now(), answer_id, user_id),
+                )
+                return True
             if rating is None:
                 conn.execute("DELETE FROM ratings WHERE turn_id = ? AND user_id = ?", (answer_id, user_id))
             else:
+                good, suggestion_id = rating == "good", None
+                kept = list(queries) if good else []
+                if question and (kept or not good):
+                    suggestion_id = _suggest(conn, "example" if good else "test", question)
                 # An earlier code stays if the record is no longer in the trace file.
                 conn.execute(
-                    """INSERT INTO ratings (turn_id, user_id, code, rating, comment, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?)
+                    """INSERT INTO ratings (turn_id, user_id, code, rating, comment, queries, suggestion_id, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT (turn_id) DO UPDATE SET code = COALESCE(excluded.code, code),
-                         rating = excluded.rating, comment = excluded.comment, created_at = excluded.created_at""",
-                    (answer_id, user_id, code, rating, comment, _now()),
+                         rating = excluded.rating, comment = excluded.comment, queries = excluded.queries,
+                         suggestion_id = excluded.suggestion_id, created_at = excluded.created_at""",
+                    (answer_id, user_id, code, rating, comment, json.dumps(kept), suggestion_id, _now()),
+                )
+            if old:  # it no longer counts for its earlier suggestion
+                conn.execute(
+                    """UPDATE suggestions SET status = 'withdrawn' WHERE id = ? AND status = 'open'
+                       AND NOT EXISTS (SELECT 1 FROM ratings WHERE suggestion_id = suggestions.id)""",
+                    (old["suggestion_id"],),
                 )
         return True
 
@@ -417,6 +500,33 @@ class Store:
         with self._connect() as conn:
             rows = conn.execute("SELECT rating, COUNT(*) AS number FROM ratings GROUP BY rating").fetchall()
         return {"good": 0, "bad": 0} | {row["rating"]: row["number"] for row in rows}
+
+    # Suggestions, for the person who decides on them. Of all users, and without saying who rated
+
+    def list_suggestions(self) -> list[Suggestion]:
+        """The open ones, oldest first."""
+        with self._transaction() as conn:  # so that no rating changes between the two reads
+            rows = conn.execute("SELECT * FROM suggestions WHERE status = 'open' ORDER BY id").fetchall()
+            return [_suggestion(conn, row) for row in rows]
+
+    def get_suggestion(self, number: int) -> Suggestion | None:
+        """In any status."""
+        if number >= 2**63:  # a typed number too large for SQLite
+            return None
+        with self._transaction() as conn:
+            row = conn.execute("SELECT * FROM suggestions WHERE id = ?", (number,)).fetchone()
+            return _suggestion(conn, row) if row else None
+
+    def close_suggestion(self, number: int, status: Literal["approved", "rejected"]) -> bool:
+        """False: not open, for example because its last rating was removed meanwhile."""
+        if number >= 2**63:
+            return False
+        with self._transaction() as conn:
+            cursor = conn.execute(
+                "UPDATE suggestions SET status = ?, decided_at = ? WHERE id = ? AND status = 'open'",
+                (status, _now(), number),
+            )
+        return cursor.rowcount > 0
 
     # Gaps in the Golden Bucket. Without the user: analysts need the question, not who asked it
 

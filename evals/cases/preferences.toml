@@ -116,7 +116,7 @@ preferences = { depth = "short" }
 turns = ["Which product categories brought in the most revenue in 2025?"]
 kind = ["answer"]
 contains = ["2025"]
-judge = "Is short: one to three sentences, or only the main figures in a small table or list with at most one or two sentences around it."
+judge = "Is short: one to three sentences, or only the main figures in a small table or list with at most one or two sentences around it. A note with the period, the brands and what the revenue leaves out does not count. Offers no further analysis."
 
 [[case]]
 id = "follows-detailed"

@@ -66,7 +66,7 @@ from assistant.safety.gate import MAX_RECENT, GateUnavailable
 from assistant.safety.masking import Masker, _clean, mask_patterns
 from assistant.storage.store import Message, Store
 from assistant.tracing.export import build_sender
-from assistant.tracing.trace import TurnRecorder, read_records, write_record
+from assistant.tracing.trace import CUT_MARK, TurnRecorder, read_records, write_record
 
 logger = logging.getLogger(__name__)
 
@@ -478,8 +478,14 @@ class Assistant:
                 return self._store.rate(user_id, answer_id, None)
             masked = await self._mask_comment(session._masker, comment)
             records = await asyncio.to_thread(read_records, self._settings.trace_path)
-            code = next((r.code for r in records if r.turn_id == answer_id and r.user_id == user_id), None)
-            return self._store.rate(user_id, answer_id, rating, masked, code)
+            record = next((r for r in records if r.turn_id == answer_id and r.user_id == user_id), None)
+            if record is None:
+                return self._store.rate(user_id, answer_id, rating, masked)
+            # Only the question and the queries that worked may leave the record: the rest can hold figures of a brand.
+            question = record.question or record.message  # the message if the safety check refused it
+            queries = [s.detail["sql"] for s in record.steps if s.kind == "query" and s.error is None]
+            whole = [sql for sql in dict.fromkeys(queries) if not sql.endswith(CUT_MARK)]
+            return self._store.rate(user_id, answer_id, rating, masked, record.code, question, whole)
 
     @staticmethod
     async def _mask_comment(masker: Masker, comment: str) -> str:
