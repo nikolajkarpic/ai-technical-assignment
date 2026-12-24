@@ -36,7 +36,7 @@ Not written if the value is already the user's saved preference.
 | `turn_id` | Key. Must belong to a message of this user with `can_rate` = 1 |
 | `user_id`, `code` | `code` is empty if the trace record was not found |
 | `rating` | `good` or `bad` |
-| `comment` | Masked, at most 1,000 characters, or empty |
+| `comment` | Masked, or empty. The typed comment has at most 1,000 characters |
 | `queries` | List of queries that worked. Only for `good` |
 | `suggestion_id` | Empty if there is none |
 | `created_at` | Of the last change |

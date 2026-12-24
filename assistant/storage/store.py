@@ -23,6 +23,7 @@ from assistant.models import (
     Label,
     PendingDeletion,
     Preferences,
+    Rating,
     Report,
     ReportInfo,
     Scope,
@@ -153,6 +154,8 @@ class Message(BaseModel):
     text: str
     status: str
     created_at: datetime
+    answer_id: str | None = None  # set only if the answer can be rated
+    rating: Rating | None = None
 
 
 class Gap(BaseModel):
@@ -315,21 +318,26 @@ class Store:
         text: str,
         status: str = "ok",
         model_history: str | None = None,
+        can_rate: bool = False,
     ) -> None:
         now = _now()
         with self._transaction() as conn:
             _require_chat(conn, user_id, chat_id)
             conn.execute(
-                """INSERT INTO messages (chat_id, turn_id, role, text, model_history, status, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                (chat_id, turn_id, role, text, model_history, status, now),
+                """INSERT INTO messages (chat_id, turn_id, role, text, model_history, status, created_at, can_rate)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (chat_id, turn_id, role, text, model_history, status, now, can_rate),
             )
             conn.execute("UPDATE chats SET updated_at = ? WHERE id = ? AND user_id = ?", (now, chat_id, user_id))
 
     def list_messages(self, user_id: str, chat_id: int) -> list[Message]:
+        # A cancelled deletion can have the same turn_id as the answer after it, so can_rate decides.
         with self._connect() as conn:
             rows = conn.execute(
-                """SELECT messages.* FROM messages JOIN chats ON chats.id = messages.chat_id
+                """SELECT messages.*, IIF(can_rate, messages.turn_id, NULL) AS answer_id, ratings.rating
+                   FROM messages JOIN chats ON chats.id = messages.chat_id
+                   LEFT JOIN ratings ON can_rate AND ratings.turn_id = messages.turn_id
+                     AND ratings.user_id = chats.user_id
                    WHERE chats.id = ? AND chats.user_id = ? ORDER BY messages.id""",
                 (chat_id, user_id),
             ).fetchall()
@@ -367,6 +375,48 @@ class Store:
                     (user_id, kind, value, _now()),
                 )
             return _preferences(conn, user_id)
+
+    # Ratings
+
+    def rate(
+        self, user_id: str, answer_id: str, rating: Rating | None, comment: str = "", code: str | None = None
+    ) -> bool:
+        """Save the rating of an answer, replace it, or remove it with None. `comment` must be masked.
+
+        False: no such answer, not the user's, or it cannot be rated.
+        """
+        with self._transaction() as conn:
+            if not conn.execute(
+                """SELECT 1 FROM messages JOIN chats ON chats.id = messages.chat_id
+                   WHERE messages.turn_id = ? AND chats.user_id = ? AND messages.can_rate""",
+                (answer_id, user_id),
+            ).fetchone():
+                return False
+            if rating is None:
+                conn.execute("DELETE FROM ratings WHERE turn_id = ? AND user_id = ?", (answer_id, user_id))
+            else:
+                # An earlier code stays if the record is no longer in the trace file.
+                conn.execute(
+                    """INSERT INTO ratings (turn_id, user_id, code, rating, comment, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?)
+                       ON CONFLICT (turn_id) DO UPDATE SET code = COALESCE(excluded.code, code),
+                         rating = excluded.rating, comment = excluded.comment, created_at = excluded.created_at""",
+                    (answer_id, user_id, code, rating, comment, _now()),
+                )
+        return True
+
+    # For the developer commands `trace` and `stats`, so of all users
+
+    def get_rating(self, answer_id: str) -> tuple[Rating, str] | None:
+        """The rating of an answer and its masked comment."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT rating, comment FROM ratings WHERE turn_id = ?", (answer_id,)).fetchone()
+        return (row["rating"], row["comment"]) if row else None
+
+    def count_ratings(self) -> dict[str, int]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT rating, COUNT(*) AS number FROM ratings GROUP BY rating").fetchall()
+        return {"good": 0, "bad": 0} | {row["rating"]: row["number"] for row in rows}
 
     # Gaps in the Golden Bucket. Without the user: analysts need the question, not who asked it
 
