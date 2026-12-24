@@ -198,7 +198,8 @@ The model understands the request. Code finds the reports, asks for confirmation
   chat. The rating is linked to the trace of the answer.
 - **R4.9** A good rating creates a suggested Golden Bucket trio with only the masked question and its SQL,
   never the answer. It is not used until it is approved (R1.11). In the prototype, a person approves it
-  as a draft, writes the report part, runs the evaluation and then marks it as approved.
+  as a draft, writes the report part, marks it as approved on their own computer, runs the evaluation, and commits it only if
+  nothing got worse.
 - **R4.10** A bad rating creates a suggested evaluation case, which a person completes with the
   expected behavior.
 - **R4.11** One command lists the suggestions and approves or rejects them. It is separate from the

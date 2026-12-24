@@ -99,7 +99,7 @@ scripted models.
 
 ## Phase 8: Polish
 
-- [ ] T019 [P] Update `docs/architecture.md`, `docs/prompts.md`, `docs/build-plan.md`, `evals/README.md`, `golden_bucket/trios.toml` (header), `specs/002-golden-bucket/data-model.md` (`not_brands`, drafts) and the open task T020 in `specs/005-agent-api-web-chat/tasks.md`: what is built, how to complete a draft and run the evaluation first, and that the production version reads the answer from a database [tier:sonnet]
+- [X] T019 [P] Update `docs/architecture.md`, `docs/prompts.md`, `docs/build-plan.md`, `evals/README.md`, `golden_bucket/trios.toml` (header), `specs/002-golden-bucket/data-model.md` (`not_brands`, drafts) and the open task T020 in `specs/005-agent-api-web-chat/tasks.md`: what is built, how to complete a draft and run the evaluation first, and that the production version reads the answer from a database [tier:sonnet]
 - [ ] T020 Run all offline and browser tests, `python -m evals preferences` and `python -m evals full`, compare with the last saved full run (88 of 88, commit 74a2010), and do the checks of quickstart.md. Write the results to `specs/003-preferences-ratings/validation.md` [tier:opus]
 
 ---

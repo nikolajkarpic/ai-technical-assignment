@@ -98,6 +98,7 @@ brands of the chosen executive, and the API checks it. In production, the compan
 |---|---|
 | `/reports`, `/report 3` | List your saved reports, read one |
 | `/chats`, `/open 3` | List your earlier chats, go on with one |
+| `/good`, `/bad` | Rate the last answer, with an optional comment, such as `/bad the period is wrong` |
 | `/switch` | Choose another executive |
 | `/help`, `/quit` | Help, close |
 | Ctrl+C | Stop the running question, or cancel a waiting deletion |
@@ -105,6 +106,7 @@ brands of the chosen executive, and the API checks it. In production, the compan
 | `python -m assistant langfuse` | Start Langfuse, to see the same steps in the browser |
 | `python -m assistant stats` | Success rate, failures, time, tokens and cost |
 | `python -m assistant gaps` | Questions for which no analyst example was found |
+| `python -m assistant suggestions` | For developers: what ratings suggest. `approve <number>` or `reject <number>` |
 
 ## How it works
 
@@ -125,6 +127,9 @@ flowchart LR
 - **Vague words** get a usual meaning, such as "best customers" = total spend. The answer says so, and a short reply
   changes it. If the period is missing, the assistant asks.
 - **Figures** must come from a query that worked. An answer with other figures is rejected.
+- **Preferences**: say "always use tables" or "keep answers short" to save a style, ask what is saved, or reset it.
+- **Ratings** become suggestions for new examples and test cases. A person completes them before they are used. The web
+  chat has a button for each rating.
 - **Failures** are retried, then the next model takes over. If nothing works, the user gets a plain message.
 
 ## Tests

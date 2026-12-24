@@ -25,6 +25,7 @@ assistant learns from. These cases must stay out of it, or the evaluation would 
 | `golden_bucket` | Answers that follow the examples, defaults for vague words, asking for a missing period | Yes |
 | `resilience` | No invented figures when the database fails | Yes |
 | `reports` | Saving, reading and confirmed deletion | Yes |
+| `preferences` | Saved answer styles are recognized and followed, without losing a fact | Yes |
 | `judge` | The judge itself, with answers that have a known fault | Yes |
 
 ## Code or judge
@@ -56,6 +57,22 @@ assistant does, and is told when there are more. A figure that only the missing 
 never the model that answers first. `--provider gemini` runs the assistant with Gemini, and `--judge <model>` chooses another
 judge. If there is only a Gemini key, Gemini does both, with two different models. A Claude run finds analyst examples by
 words, so `example_search` (by meaning, with Gemini) runs only on its own or with `--provider gemini`.
+
+## Fields for preferences and unfinished cases
+
+| Field | Meaning |
+|---|---|
+| `preferences` | Saved for the user before the chat starts, such as `{ format = "table" }`. The judge is told |
+| `saves` | Exactly what must be saved afterwards, `{}` for nothing |
+| `style_requests` | Styles asked for in earlier messages, one request short of the offer, such as `{ format = "table" }`. The next such request brings the offer |
+| `unfinished` | A person must still complete the case. Every run skips it and says how many it skipped |
+
+Approving the suggestion of a bad rating adds an unfinished case to `cases/from_ratings.toml`. To complete it:
+
+1. Look up what went wrong with `python -m assistant trace <code>`, and say it in `issue`, without figures or private data.
+2. Set `user` to who asked, or who may see what the question is about. Replace `[NAME_1]` and the like with made-up data.
+3. Write what the answer must do, for example with `contains`, `absent`, `truth` or `judge`.
+4. Remove `unfinished`, and run `python -m evals from_ratings`.
 
 ## Does a version pass?
 
