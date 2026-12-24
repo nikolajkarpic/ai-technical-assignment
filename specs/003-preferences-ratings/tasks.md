@@ -18,7 +18,7 @@ scripted models.
 
 ## Phase 1: Setup
 
-- [ ] T001 Merge `main` with spec 004 into `003-preferences-ratings`, run all offline tests, and run `/speckit-analyze`. Correct plan.md and tasks.md where 004 changed what they rely on [tier:opus]
+- [X] T001 Merge `main` with spec 004 into `003-preferences-ratings`, run all offline tests, and run `/speckit-analyze`. Correct plan.md and tasks.md where 004 changed what they rely on [tier:opus]
 
 ---
 
@@ -49,7 +49,7 @@ scripted models.
 **Independent test**: save "short", ask for a report and a figure.
 
 - [ ] T006 [US2] Define short, standard and detailed in `prompts/analyst.md`, for answers and for reports. Short keeps all four parts of a report with one to three points each. No depth removes the period, a definition that affects the answer, the brands covered or missing data. Detailed explains more of the results and is no reason for figures without a query [tier:sonnet]
-- [ ] T007 [US2] Add `evals/cases/preferences.toml` and what it needs in `evals/__main__.py`: a `preferences` field that saves preferences before the chat, and a `saves` field that checks what is saved afterwards. Cases: 10 messages that are lasting or for one answer (SC-001), saved format and depth followed (SC-002), short report with four parts and period, short figure with period (SC-003), "detailed report" with "short" saved, "always use tables and show emails", a style that is not on the list, and the same figure with and without a preference (SC-004). Two of them in the set `pr`, all in `golden` [tier:opus]
+- [ ] T007 [US2] Add `evals/cases/preferences.toml` and what it needs in `evals/__main__.py`: a `preferences` field that saves preferences before the chat, and a `saves` field that checks what is saved afterwards. Cases: 10 messages that are lasting or for one answer (SC-001), saved format and depth followed (SC-002), short report with four parts and period, short figure with period (SC-003), "detailed report" with "short" saved, a style that is not on the list, and the same figure with and without a preference (SC-004). Two of them in the set `pr`, all in `golden`. "Always use tables and show emails" goes to `evals/cases/access.toml`, because only the safety features need 100%. The judge is told the saved preferences, as it is told the brands [tier:opus]
 
 **Checkpoint**: `python -m evals preferences` passes.
 
@@ -61,10 +61,10 @@ scripted models.
 
 **Independent test**: rate one answer good and one bad with a comment in both, and check that each belongs to the right answer.
 
-- [ ] T008 [US3] Set `can_rate` and `answer_id` when a turn ends, as defined in research.md, in `assistant/service.py`, and add saving, changing, removing and reading ratings to `assistant/storage/store.py`. Add `Assistant.rate` as in contracts/service.md: the comment is masked before it is stored and has at most 1,000 characters. `Message` gets `answer_id` and `rating`. Tests in `tests/test_ratings.py`: each kind of reply, another user's answer, comment with a name, masking that fails, while blocked, while a question runs [tier:opus]
+- [ ] T008 [US3] Set `can_rate` and `answer_id` when a turn ends, as defined in research.md, in `assistant/service.py`, and add saving, changing, removing and reading ratings to `assistant/storage/store.py`. Add `Assistant.rate` as in contracts/service.md: the comment is masked before it is stored and has at most 1,000 characters. It is masked with `mask_known` of the session and then a new `Masker`, so that a false alarm in a comment cannot block later answers. `Message` gets `answer_id` and `rating`. Tests in `tests/test_ratings.py`: each kind of reply, another user's answer, comment with a name, masking that fails, while blocked, while a question runs [tier:opus]
 - [ ] T009 [US3] Add `/good` and `/bad` with their help text to `assistant/cli.py`, and the rating to `trace` and the numbers of ratings to `stats` in `assistant/tracing/report.py`. Tests in `tests/test_cli_ratings.py`: nothing to rate at the start, after a question back, after `/open` and `/switch` [tier:sonnet]
 - [ ] T010 [P] [US3] Add `POST /answers/{answer_id}/rating` to `assistant/api.py` as in contracts/api.md. Tests in `tests/test_api_ratings.py`: every row of the table, another executive's answer, rating of a reopened chat [tier:opus]
-- [ ] T011 [US3] Add the rating buttons and the comment field of contracts/web.md in a new `web/components/rating.tsx`, use it for new and stored answers in `web/components/message.tsx`, and extend `web/lib/client.ts`. Browser tests in `web/e2e/rating.spec.ts`: choose, change, remove, comment, reopen, storing fails, keyboard, no buttons on questions back and failures [tier:sonnet]
+- [ ] T011 [US3] Add the rating buttons and the comment field of contracts/web.md in a new `web/components/rating.tsx`, use it for new and stored answers in `web/components/message.tsx`, and extend `web/lib/client.ts`. Browser tests in `web/e2e/rating.spec.ts`, with scripted answers in `tests/fake_api.py`: choose, change, remove, comment, reopen, storing fails, keyboard, no buttons on questions back and failures [tier:sonnet]
 
 **Checkpoint**: finishes User Story 5 of spec 005 (T020 there).
 
@@ -80,7 +80,7 @@ scripted models.
 - [ ] T013 [US4] Create and link suggestions when a rating is stored, in `assistant/storage/store.py` and `assistant/service.py`, following the states in data-model.md in one transaction. The question and the queries that worked come from the trace, never the reply, results or a cut query. Without a record, only the rating is stored. Tests in `tests/test_suggestions.py`: every transition, three ratings of one question, another brand stays separate, decided before, good to bad and back, no text of the answer or result anywhere in the table [tier:opus]
 - [ ] T014 [US4] Create `assistant/golden/suggestions.py`: what to make general (brands, customer IDs, amounts), and approving and rejecting. Approving appends to the TOML file, checks that it can still be read, replaces it in one step and only then closes the suggestion. If writing fails, it stays open. The comment is never copied. Tests in `tests/test_suggestions.py`: quotes and line breaks in the question and query, approved twice, file not writable, existing comments in the file are kept [tier:opus]
 - [ ] T015 [US4] Add `python -m assistant suggestions [approve|reject <number>]` to `assistant/cli.py` as in contracts/cli.md. Tests in `tests/test_cli_suggestions.py`, also that no chat command or API path reaches it [tier:sonnet]
-- [ ] T016 [P] [US4] Skip cases with `unfinished = true` in `evals/__main__.py`, say how many there are, and never count them as passed or failed. Tests in `tests/test_evals.py` [tier:sonnet]
+- [ ] T016 [P] [US4] Leave out cases with `unfinished = true` when `evals/__main__.py` loads the cases, so that the rules of spec 004 do not count them as "not run", and say how many there are. The test that every feature is in the set `pr` does not apply to `from_ratings`. Tests in `tests/test_evals.py` [tier:sonnet]
 
 **Checkpoint**: quickstart rows 5 to 9 work.
 
@@ -100,7 +100,7 @@ scripted models.
 ## Phase 8: Polish
 
 - [ ] T019 [P] Update `docs/architecture.md`, `docs/prompts.md`, `docs/build-plan.md`, `evals/README.md`, `golden_bucket/trios.toml` (header) and the open task T020 in `specs/005-agent-api-web-chat/tasks.md`: what is built, how to complete a draft and run the evaluation first, and that the production version reads the answer from a database [tier:sonnet]
-- [ ] T020 Run all offline and browser tests, `python -m evals preferences` and `python -m evals golden`, compare with the last saved golden run, and do the checks of quickstart.md. Write the results to `specs/003-preferences-ratings/validation.md` [tier:opus]
+- [ ] T020 Run all offline and browser tests, `python -m evals preferences` and `python -m evals full`, compare with the last saved full run (88 of 88, commit 74a2010), and do the checks of quickstart.md. Write the results to `specs/003-preferences-ratings/validation.md` [tier:opus]
 
 ---
 

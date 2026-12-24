@@ -8,7 +8,7 @@ async def rate(session, answer_id: str, rating: Literal["good", "bad"] | None, c
 
 - `None` removes the rating and its comment.
 - False: no such answer, not the user's, or it cannot be rated. The three are not told apart.
-- Masks the comment before storing it. Raises `ValueError` for a comment above 1,000 characters, `sqlite3.Error` if it cannot be
+- Masks the comment before storing it, without teaching the session's masker new names. Raises `ValueError` for a comment above 1,000 characters, `sqlite3.Error` if it cannot be
   stored. Without masking, nothing is stored.
 - Needs no model, and works while the user is blocked and while a question runs.
 

@@ -28,7 +28,8 @@ one-answer style requests and offers once to make a style the default.
 
 **Scale/Scope**: three demo executives and a local trace file
 
-**Start condition**: spec 004 is merged into `main`, and `main` into this branch
+**Start condition**: met. Spec 004 is merged into `main`, and `main` into this branch. `/speckit-analyze` on 2026-12-24 found seven
+corrections, all in tasks.md: how the new evaluation rules count unfinished cases and safety, and how comments are masked
 
 ## Constitution Check
 

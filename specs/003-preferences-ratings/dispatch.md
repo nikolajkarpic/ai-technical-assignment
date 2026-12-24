@@ -18,7 +18,7 @@ Tasks in one wave change different files. T001 is done by the main session.
 - T006 [tier:sonnet] files: prompts/analyst.md
 
 ## Wave 5
-- T007 [tier:opus] files: evals/__main__.py, evals/cases/preferences.toml, tests/test_evals.py
+- T007 [tier:opus] files: evals/__main__.py, evals/cases/preferences.toml, evals/cases/access.toml, tests/test_evals.py
 - T008 [tier:opus] files: assistant/service.py, assistant/storage/store.py, tests/test_ratings.py
 
 ## Wave 6
@@ -28,7 +28,7 @@ Tasks in one wave change different files. T001 is done by the main session.
 - T016 [tier:sonnet] files: evals/__main__.py, tests/test_evals.py
 
 ## Wave 7
-- T011 [tier:sonnet] files: web/components/rating.tsx, web/components/message.tsx, web/lib/client.ts, web/e2e/rating.spec.ts
+- T011 [tier:sonnet] files: web/components/rating.tsx, web/components/message.tsx, web/lib/client.ts, web/e2e/rating.spec.ts, tests/fake_api.py
 - T014 [tier:opus] files: assistant/golden/suggestions.py, tests/test_suggestions.py
 
 ## Wave 8
@@ -36,7 +36,7 @@ Tasks in one wave change different files. T001 is done by the main session.
 - T017 [tier:opus] files: assistant/config.py, assistant/agent.py, assistant/service.py, assistant/storage/store.py, tests/test_offer.py
 
 ## Wave 9
-- T018 [tier:sonnet] files: assistant/cli.py, web/components/message.tsx, evals/cases/preferences.toml, tests/test_offer.py, web/e2e/rating.spec.ts
+- T018 [tier:sonnet] files: assistant/cli.py, web/components/message.tsx, evals/cases/preferences.toml, tests/test_offer.py, web/lib/client.ts, web/e2e/rating.spec.ts, tests/fake_api.py
 - T019 [tier:sonnet] files: docs/, evals/README.md, golden_bucket/trios.toml, specs/005-agent-api-web-chat/tasks.md
 
 ## Wave 10

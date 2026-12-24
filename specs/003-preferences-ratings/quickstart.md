@@ -8,7 +8,7 @@ Set-up as in [spec 001](../001-cli-assistant/quickstart.md) and [spec 005](../00
 pytest                              # offline
 npm run test:e2e                    # in web/, scripted models
 python -m evals preferences         # live
-python -m evals golden              # nothing else got worse
+python -m evals full                # nothing else got worse
 ```
 
 The evaluation uses Claude. `python -m evals preferences --provider gemini` checks the setup that the client uses.
