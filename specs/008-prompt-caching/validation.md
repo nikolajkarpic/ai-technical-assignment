@@ -27,7 +27,7 @@ So a single user who asks one question now and then saves the least.
 
 | Check | Result |
 |---|---|
-| Small evaluation set | 28 of 28 cases pass. "Incomplete", as every small set |
+| Small evaluation set | 26 of 26 cases pass. The 2 `example_search` cases need Gemini and were not run. "Incomplete", as every small set |
 | Offline tests | All pass, without a network or keys |
 | Shared text holds nothing about a user | Tested on the request as it is sent: only the tools and the two instruction files come before the first mark |
 | Costs match the price list | Tested with known tokens at $2.00, $2.50, $0.10 and $10.00 per million |

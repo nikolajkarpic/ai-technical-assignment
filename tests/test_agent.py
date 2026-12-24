@@ -768,7 +768,8 @@ async def test_a_foreign_model_gets_no_signature(names):
     """What each provider is sent when the model changes in the middle of a run."""
     from pydantic_ai.messages import ModelRequest, ToolReturnPart
     from pydantic_ai.models import ModelRequestParameters
-        from pydantic_ai.models.google import GoogleModel
+    from pydantic_ai.models.anthropic import AnthropicModel
+    from pydantic_ai.models.google import GoogleModel
     from pydantic_ai.providers.anthropic import AnthropicProvider
     from pydantic_ai.providers.google import GoogleProvider
 
