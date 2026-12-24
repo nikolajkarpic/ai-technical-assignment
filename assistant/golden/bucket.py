@@ -131,6 +131,11 @@ class Bucket:
         self._vectors: list[list[list[float]]] | None = None  # per trio and wording
         self._paused_until = -math.inf
 
+    @property
+    def by_meaning(self) -> bool:
+        """Whether it searches by meaning, and by words only as a backup."""
+        return self._embedder is not None
+
     async def find(self, question: str) -> Search:
         """The examples that fit a masked question. Raises only when cancelled."""
         if not self._trios:

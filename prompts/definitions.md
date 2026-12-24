@@ -62,12 +62,15 @@ State the definition you used when it affects the answer.
   the share of sign-ups that ordered are not available, and offer the number of buyers instead.
 - Revenue: sum of `order_items.sale_price`, leaving out items with status `Cancelled` or `Returned`.
 - Margin: `sale_price - products.cost`, over the same items as revenue.
+- Orders, items sold and customers: also leave out items with status `Cancelled` or `Returned`, so that they fit the
+  revenue. If you count all orders placed, say so, and never combine them with revenue or items sold.
 - Return rate: items with status `Returned` divided by items with status `Complete` or `Returned`. Items
   still on their way and cancelled items are left out.
 - Average spend per customer: revenue divided by customers who bought (distinct `user_id` among
   the items counted in revenue), both for the same period.
-- Churned customer: has ordered before, but not in the last 12 months. Customers who never ordered
-  are not counted, neither as churned nor in the total for a churn rate, although `users` can hold them.
+- Churned customer: has ordered before, but not in the last 12 months. Every order counts here, also one
+  with cancelled or returned items. Customers who never ordered are not counted, neither as churned nor in
+  the total for a churn rate, although `users` can hold them.
 
 ## Defaults for vague words
 

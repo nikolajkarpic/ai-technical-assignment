@@ -58,8 +58,8 @@ passwords and keys to the services and is left out of the diagram to keep it rea
 
 ### Localhost (prototype)
 
-The CLI, web chat, Agent API and agent core are built. Still planned: Docker Compose, Langfuse, the sample trios,
-preferences and ratings.
+The CLI, web chat, Agent API, agent core, sample trios and Langfuse are built. Still planned: one Docker Compose setup for
+everything, preferences and ratings.
 
 ```mermaid
 flowchart LR
@@ -104,7 +104,8 @@ flowchart LR
 ```
 
 The CLI and the web chat use the same agent core, so every safety rule applies to both. The dashed line
-is optional: the chat works when Langfuse is not running. In Docker, the agent core runs inside the
+is optional: the chat works when Langfuse is not running. A finished turn is written to the local file first. A background
+thread then sends the same masked record with OpenTelemetry, so the chat never waits for it. In Docker, the agent core runs inside the
 Agent API container. The CLI, web chat and API can also run without Docker.
 
 The browser talks only to the Next.js server, which signs a token that is valid for less than a minute and passes the
@@ -486,7 +487,7 @@ flowchart TD
     E --> REV
     REV -->|no| X["Rejected"]
     REV -->|trio| GB
-    REV -->|test question| SET[("<b>Evaluation set</b><br/>Langfuse<br/>— Local: files in evals/")]
+    REV -->|test question| SET[("<b>Evaluation set</b><br/>Langfuse<br/>— Local: files in evals/,<br/>copied to Langfuse")]
     GB --> LIVE["Live: used for<br/>the next answers"]
     GB -.->|"5% sample of<br/>automatic approvals"| REV
 

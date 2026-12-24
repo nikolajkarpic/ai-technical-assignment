@@ -64,6 +64,20 @@ The web chat uses the same assistant, chats and reports as the command line. It 
 
 Both listen only on your own computer.
 
+### Langfuse (optional)
+
+Langfuse shows every step of every answer, and compares evaluation runs. The assistant works the same without it. It needs
+Docker with Compose, about 3 GB of memory, and several minutes the first time.
+
+```bash
+python -m assistant langfuse          # start it, and print the address and the login
+python -m assistant langfuse --stop   # stop it, the data stays
+```
+
+It runs only on your own computer, at <http://localhost:3100>. The command writes random passwords to `.env.langfuse`, which
+is not in Git. Then restart the assistant, ask something, and search in Langfuse for the code below the answer.
+Private data is hidden before a trace is sent. Sales figures are not hidden.
+
 **Free Gemini keys have daily limits.** In our tests, `gemini-helium` allowed 20 requests a day, and one
 question needs several. There is also a limit per minute: after three or four quick questions, wait a minute. The assistant then continues with the next Gemini model, which can make answers slower
 or simpler.
@@ -88,6 +102,7 @@ brands of the chosen executive, and the API checks it. In production, the compan
 | `/help`, `/quit` | Help, close |
 | Ctrl+C | Stop the running question, or cancel a waiting deletion |
 | `python -m assistant trace <code>` | Show every step behind one answer. The code is below each answer |
+| `python -m assistant langfuse` | Start Langfuse, to see the same steps in the browser |
 | `python -m assistant stats` | Success rate, failures, time, tokens and cost |
 | `python -m assistant gaps` | Questions for which no analyst example was found |
 
@@ -120,10 +135,11 @@ cd web && npx playwright install chromium && npm test && npm run test:e2e   # th
 python -m evals full --offline  # evaluation cases that need no model
 python -m evals pr              # a small set with real models and BigQuery
 python -m evals golden --compare  # answers with and without the analyst examples
+python -m evals review          # judge 20 answers yourself, to check the LLM judge
 ```
 
-The evaluation sets are described in [evals/README.md](evals/README.md). GitHub Actions runs the first two on every
-pull request (`.github/workflows/ci.yml`). Cases that need real models are run by hand.
+The evaluation sets are described in [evals/README.md](evals/README.md). GitHub Actions runs the Python tests
+and the offline cases on every pull request (`.github/workflows/ci.yml`). Cases that need real models are run by hand.
 
 ## Known limits
 

@@ -48,6 +48,9 @@ class Fake:
         self.stopped.set()
         return True
 
+    def close(self):
+        pass
+
 
 @pytest.fixture
 def run(monkeypatch, capsys, settings):
@@ -57,7 +60,7 @@ def run(monkeypatch, capsys, settings):
     root = logging.getLogger()
     handlers, level = root.handlers[:], root.level
 
-    def go(*lines, argv=("--user", "ceo"), fake=None):
+    def go(*lines, argv=("--user", "ceo"), fake=None, exit_now=None):
         fake = fake or Fake(settings)
         script = list(lines)
 
@@ -70,7 +73,7 @@ def run(monkeypatch, capsys, settings):
 
         monkeypatch.setattr("builtins.input", read)
         monkeypatch.setattr(cli, "_build_assistant", lambda settings: fake)
-        code = cli.main(list(argv))
+        code = cli.main(list(argv), exit_now=exit_now)
         out, err = capsys.readouterr()
         assert err == ""
         assert max(map(len, out.splitlines()), default=0) <= 80
@@ -208,6 +211,38 @@ def test_ctrl_c_stops_the_turn_and_the_chat_goes_on(run, settings):
 def test_closing_at_a_prompt(run, key, argv):
     code, out, _ = run(key, argv=argv)
     assert code == 0 and out.rstrip().endswith("Goodbye.")
+
+
+@pytest.mark.parametrize(
+    "way", ["/quit", "end of input", "Ctrl+C", "setup problems", "setup fails", "storage", "error"]
+)
+def test_the_last_traces_are_sent_before_the_program_ends(run, settings, way):
+    fake, order = Fake(settings), []
+    fake.close = lambda: order.append("close")
+    lines = {"/quit": ["/quit"], "Ctrl+C": [KeyboardInterrupt()]}.get(way, [])
+    if way == "setup problems":
+        fake.setup = Setup(problems=["No key."])
+
+    def fail(*args):
+        raise sqlite3.OperationalError() if way == "storage" else RuntimeError()
+
+    if way in ("storage", "error"):
+        fake.start = fail
+    if way == "setup fails":
+        fake.check_setup = fail
+    run(*lines, fake=fake, exit_now=order.append)
+    assert order == ["close", 0 if way in ("/quit", "end of input", "Ctrl+C") else 1]
+
+
+def test_ctrl_c_while_the_last_traces_are_sent(run, settings):
+    fake, codes = Fake(settings), []
+
+    def close():
+        raise KeyboardInterrupt
+
+    fake.close = close
+    run("/quit", fake=fake, exit_now=codes.append)
+    assert codes == [0]
 
 
 def test_nothing_logged_to_the_screen(run, settings):

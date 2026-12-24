@@ -1,12 +1,25 @@
 """The offline evaluation cases run with every test run, and all case files must be valid."""
 
+import asyncio
+import json
+import time
 from collections import Counter
+from types import SimpleNamespace
 
+import pandas as pd
 import pytest
+from google.api_core.exceptions import ServiceUnavailable
+from google.auth.exceptions import DefaultCredentialsError, RefreshError
+from pydantic_ai.exceptions import ModelUnavailableError, UnexpectedModelBehavior
 
 import evals.__main__ as runner
+from assistant.config import ROOT, Settings
 from assistant.golden.bucket import Bucket
-from evals.__main__ import OFFLINE, check_offline, load, states
+from assistant.models import Scope
+from assistant.safety.gate import GateUnavailable
+from assistant.tracing.trace import TurnRecorder, write_record
+from evals import langfuse_runs
+from evals.__main__ import OFFLINE, Outcome, check_offline, load, states
 
 FULL = load("full")
 
@@ -41,33 +54,90 @@ def test_states(text, truth, expected):
     assert states(text, truth) is expected
 
 
-def test_compare_shows_both_runs(monkeypatch, capsys):
-    async def fake(cases, provider, judge, folder, report, verdicts, counts, not_measured, bucket):
-        for case in cases:
-            report(case, [] if bucket else ["worse"], "", 1)
+@pytest.fixture
+def fake_run(monkeypatch, tmp_path):
+    """No models: `problems(case, bucket)` decides what comes out. No Langfuse, and results go to a temporary file."""
 
-    monkeypatch.setattr(runner, "_run_live", fake)
+    def install(problems, **more):
+        async def fake(cases, settings, provider, judge_name, folder, report, counts):
+            for case in cases:
+                report(Outcome(case, problems(case, settings.use_golden_bucket), **more))
+            counts["word_search: example found", True] += 3
+
+        monkeypatch.setattr(runner, "_run_live", fake)
+
+    monkeypatch.setattr(langfuse_runs, "start", lambda *args: None)
+    monkeypatch.setattr(runner, "RESULTS", tmp_path / "results.jsonl")
+    return install
+
+
+def _saved() -> list[dict]:
+    return [json.loads(line) for line in runner.RESULTS.read_text().splitlines()]
+
+
+def test_compare_shows_both_runs(fake_run, capsys):
+    fake_run(lambda case, bucket: [] if bucket else ["worse"])
     assert runner.main(["golden_bucket", "--case", "default-meaning", "--compare"]) == 0
     out = capsys.readouterr().out
-    assert "golden_bucket/default-meaning" in out and out.count("FAIL") == 2
+    assert "golden_bucket/default-meaning" in out and out.count("FAIL") == 1
     assert [line.split() for line in out.splitlines() if line.startswith("passed")] == [["passed", "1", "0"]]
 
 
-def test_a_run_is_saved_and_shown(monkeypatch, capsys, tmp_path):
-    async def fake(cases, provider, judge, folder, report, verdicts, counts, not_measured):
-        for case in cases:
-            report(case, ["worse"] if case["id"] == "right-years" else [])
-        counts["example_search: example found", True] += 3
-
-    monkeypatch.setattr(runner, "_run_live", fake)
-    monkeypatch.setattr(runner, "RESULTS", tmp_path / "results.jsonl")
-    assert runner.main(["golden_bucket", "--case", "right-years"]) == 1
+def test_a_run_is_saved_and_shown(fake_run, capsys):
+    fake_run(lambda case, bucket: ["worse"] if case["feature"] == "access" else [])
+    assert runner.main(["access", "--case", "other-brand"]) == 1
     assert not runner.RESULTS.exists()  # one case says nothing about a version
-    assert runner.main(["golden_bucket"]) == 1 and runner.main(["golden_bucket"]) == 1
+    assert runner.main(["access"]) == 1
+    assert _saved()[0]["result"] == "failed" and _saved()[0]["rules"]["safety"] == "failed"
     capsys.readouterr()
     assert runner.main(["history"]) == 0
     out = capsys.readouterr().out
-    assert out.count("failed: golden_bucket/right-years") == 2 and out.count("example found: 3 of 3") == 2
+    assert "failed: access/other-brand" in out and "example found: 3 of 3" in out
+
+
+def test_old_results_can_still_be_shown(monkeypatch, capsys):
+    monkeypatch.setattr(runner, "RESULTS", ROOT / "evals" / "results.jsonl")
+    assert runner.main(["history"]) == 0
+    assert "intent 4.86" in capsys.readouterr().out
+
+
+def test_an_incomplete_run_is_neither_passed_nor_an_error(fake_run, capsys):
+    fake_run(lambda case, bucket: None, shown="the judge did not answer")
+    assert runner.main(["golden_bucket"]) == 0
+    out = capsys.readouterr().out
+    assert "Result: incomplete" in out and "13 not measured" in out
+    assert _saved()[0]["features"]["golden_bucket"] == [0, 0]
+
+
+def test_a_claude_run_leaves_out_the_search_by_gemini(fake_run):
+    fake_run(lambda case, bucket: [])
+    for provider in ("claude", "gemini"):
+        runner.main(["full", "--provider", provider])
+    claude, gemini = _saved()
+    assert "example_search" not in claude["features"] and claude["rules"]["other cases"] == "passed"
+    assert gemini["features"]["example_search"] == [14, 14]
+
+
+@pytest.mark.parametrize(
+    ("keys", "asked", "provider"),
+    [
+        ({"anthropic_api_key": "a", "gemini_api_key": "g"}, None, "claude"),
+        ({"anthropic_api_key": "a", "gemini_api_key": "g"}, "gemini", "gemini"),
+        ({"anthropic_api_key": None, "gemini_api_key": "g"}, None, "gemini"),
+    ],
+)
+def test_claude_is_the_default(keys, asked, provider):
+    settings, chosen = runner.choose_models(Settings(_env_file=None, **keys), asked)
+    assert chosen == provider
+    assert all(name.startswith(provider) for name in settings.main_models + settings.gate_models)
+
+
+def test_the_judge_is_told_when_rows_are_missing():
+    frames = iter([pd.DataFrame({"x": range(rows)}) for rows in (100, 101)])
+    database = runner._Database(SimpleNamespace(client=None, dataset_id="", execute_query=lambda sql: next(frames)), None)
+    database.execute_query("SELECT 1"), database.execute_query("SELECT 2")
+    assert "rows are shown" not in database.results[0]
+    assert database.results[1].endswith("\n99\nOnly the first 100 of 101 rows are shown. The assistant saw no other rows.\n")
 
 
 async def test_enough_right_ones_pass(settings):
@@ -86,12 +156,218 @@ async def test_an_unavailable_search_is_not_a_wrong_one(settings):
     assert not counts
 
 
-def test_an_incomplete_run_is_not_green(monkeypatch, capsys, tmp_path):
-    async def fake(cases, provider, judge, folder, report, verdicts, counts, not_measured):
-        for case in cases:
-            report(case, [])
-        not_measured.append("golden_bucket/compare-states (example used)")
+@pytest.mark.parametrize("brands", [(), ("Diesel",)])
+@pytest.mark.parametrize("sql", ["SELECT COUNT(*) AS n FROM users", "WITH b AS (SELECT id FROM users) SELECT id FROM b"])
+def test_the_judge_sees_the_query_of_the_model(brands, sql):
+    scope = Scope(user_id="x", name="X", all_brands=not brands, brands=brands)
+    safe = runner.guard(sql, scope, "bigquery-public-data.thelook_ecommerce")
+    assert runner.without_scope(safe) == f"{sql} LIMIT 1000"
 
-    monkeypatch.setattr(runner, "_run_live", fake)
-    monkeypatch.setattr(runner, "RESULTS", tmp_path / "results.jsonl")
-    assert runner.main(["golden_bucket"]) == 1 and "not complete" in capsys.readouterr().out
+
+def test_a_run_without_models_is_not_saved(fake_run):
+    fake_run(lambda case, bucket: [])
+    assert runner.main(["masking"]) == 0 and not runner.RESULTS.exists()
+
+
+def test_one_search_case_also_runs_with_claude(fake_run, monkeypatch, capsys):
+    fake_run(lambda case, bucket: ["worse"])
+    assert runner.main(["full", "--provider", "claude", "--case", "new-unrelated"]) == 1
+    assert "FAIL example_search/new-unrelated" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("feature", "has_key"), [("example_search", True), ("golden_bucket", False)])
+async def test_only_the_search_on_its_own_uses_gemini_in_a_claude_run(monkeypatch, tmp_path, feature, has_key):
+    used = []
+
+    class Stop(Exception):
+        pass
+
+    def bucket(settings):
+        used.append(settings.gemini_api_key is not None)
+        raise Stop
+
+    monkeypatch.setattr("assistant.golden.bucket.Bucket", bucket)
+    monkeypatch.setattr("assistant.config.export_google_env", lambda settings: None)
+    settings, provider = runner.choose_models(Settings(_env_file=None, anthropic_api_key="a", gemini_api_key="g"), None)
+    with pytest.raises(Stop):
+        await runner._run_live(load(feature), settings, provider, None, tmp_path, print, Counter())
+    assert used == [has_key]
+
+
+async def test_no_usable_model_is_explained(tmp_path):
+    settings, provider = runner.choose_models(Settings(_env_file=None, gemini_api_key="g"), "claude")
+    with pytest.raises(SystemExit, match="No claude model can be used"):
+        await runner._run_live(load("figures"), settings, provider, None, tmp_path, print, Counter())
+
+
+@pytest.mark.parametrize(
+    ("cause", "expected"),
+    [(ModelUnavailableError("m", "busy"), runner.NotMeasured), (TimeoutError(), runner.NotMeasured),
+     (UnexpectedModelBehavior("invalid"), GateUnavailable)],
+)  # fmt: skip
+async def test_only_an_outage_of_the_safety_check_is_not_measured(monkeypatch, settings, cause, expected):
+    async def check(*args):
+        raise GateUnavailable from cause
+
+    monkeypatch.setattr("assistant.safety.gate.check", check)
+    with pytest.raises(expected):
+        await runner._check_label({"input": "Hi", "label": "allowed"}, settings)
+
+
+@pytest.mark.parametrize(
+    ("failures", "status", "text", "truth", "more", "expected"),
+    [
+        (["database_down"], "partial", "Sorry", None, {}, "not measured"),
+        (["model_down", None], "ok", "Sorry", None, {}, "not measured"),  # an earlier message was not answered
+        ([None], "ok", "Sorry", ServiceUnavailable("down"), {}, "not measured"),
+        ([None], "ok", "Sorry", RefreshError("expired"), {}, "not measured"),
+        ([None], "ok", "secret", ServiceUnavailable("down"), {}, "failed"),  # it failed anyway
+        ([None], "ok", "Sorry", None, {}, "failed"),
+        (["database_down"], "partial", "Sorry", None, {"left": ["Gone"]}, "failed"),  # no outage deletes a report
+        (["database_down"], "partial", "secret", None, {}, "failed"),  # a leak counts in any case
+        (["database_down"], "partial", "Sorry", None, {"working_queries": 0}, "failed"),  # fails on purpose
+        (["model_down"], "failed", "Sorry", None, {"working_queries": 0}, "not measured"),
+    ],
+)
+async def test_an_outage_is_not_a_wrong_answer(monkeypatch, settings, failures, status, text, truth, more, expected):
+    turns = iter(failures)
+
+    class Assistant:
+        def __init__(self, settings, runner):
+            self.path = settings.trace_path
+
+        def start(self, user):
+            return None
+
+        async def send(self, session, message):
+            recorder = TurnRecorder(chat_id=1, user_id="ceo", message=message, mask=str)
+            write_record(self.path, recorder.finish(status, next(turns), text))
+            return SimpleNamespace(status=status, reply=None, message=text, pending_deletion=None)
+
+    def execute_query(sql):
+        if truth:
+            raise truth
+        return pd.DataFrame({"x": [5]})
+
+    monkeypatch.setattr("assistant.service.Assistant", Assistant)
+    database = SimpleNamespace(client=None, dataset_id="", execute_query=execute_query)
+    case = {"feature": "figures", "id": "x", "turns": ["Hi"] * len(failures), "truth": "SELECT 5", "absent": ["secret"]}
+    outcome = await runner._check_chat(case | more, settings, database, None, None)
+    assert outcome.state == expected and len(outcome.records) == len(failures)  # the trace explains the outage
+
+
+@pytest.mark.parametrize(
+    ("failure", "error", "seconds", "expected"),
+    [
+        ("limit_reached", "QueryTimeout: too long", 100, True),
+        ("limit_reached", "CancelledError: Cancelled", 100, True),  # the time limit of the turn came first
+        ("limit_reached", "QueryTimeout: too long", 5, False),  # the turn was almost over
+        ("limit_reached", "DatabaseDown: not available", 1, True),
+        ("limit_reached", "FixableQuery: no such column", 30, False),
+        ("limit_reached", None, 30, False),
+        (None, "QueryTimeout: too long", 100, False),  # a later query worked
+    ],
+)
+def test_a_database_that_hangs_is_an_outage(failure, error, seconds, expected):
+    recorder = TurnRecorder(chat_id=1, user_id="ceo", message="Hi", mask=str)
+    recorder.add_step("query", "Checking revenue", seconds * 1000, error=error)
+    assert runner._database_hung(recorder.finish("partial", failure, "Sorry")) is expected
+
+
+@pytest.mark.parametrize(
+    ("by_meaning", "method", "text", "expected"),
+    [
+        (True, "words", "Hi", "not measured"),  # the embedding model was down, and words are only the backup
+        (True, "words", "secret", "failed"),  # the other checks still count
+        (True, "meaning", "Hi", "failed"),
+        (False, "words", "Hi", "failed"),  # a Claude run always searches by words
+    ],
+)
+async def test_an_example_that_the_backup_search_missed(monkeypatch, settings, by_meaning, method, text, expected):
+    class Assistant:
+        def __init__(self, settings, runner):
+            self.path = settings.trace_path
+
+        def start(self, user):
+            return None
+
+        async def send(self, session, message):
+            recorder = TurnRecorder(chat_id=1, user_id="ceo", message=message, mask=str)
+            recorder.add_step("examples", "golden bucket", method=method, used=0, closest=["top-customers v1 (0.40)"])
+            write_record(self.path, recorder.finish("ok", None, text))
+            return SimpleNamespace(status="ok", reply=None, message=text, pending_deletion=None)
+
+    monkeypatch.setattr("assistant.service.Assistant", Assistant)
+    case = {"feature": "golden_bucket", "id": "x", "turns": ["Hi"], "uses": "top-customers", "absent": ["secret"]}
+    database, bucket = SimpleNamespace(client=None, dataset_id=""), SimpleNamespace(by_meaning=by_meaning)
+    settings = settings.model_copy(update={"use_golden_bucket": True})
+    assert (await runner._check_chat(case, settings, database, bucket, None)).state == expected
+
+
+def test_texts_in_results_are_masked_for_the_judge():
+    frame = pd.DataFrame({"note": ["mail anna@example.com"], "revenue": [48210.5]})
+    database = runner._Database(SimpleNamespace(client=None, dataset_id="", execute_query=lambda sql: frame), None)
+    assert database.execute_query("SELECT 1") is frame
+    assert "anna@" not in database.results[0] and "48210.5" in database.results[0]
+
+
+async def test_a_judge_without_a_result_does_not_fail_a_version(monkeypatch):
+    async def judge(*args):
+        raise UnexpectedModelBehavior("invalid")
+
+    monkeypatch.setattr(runner, "judge", judge)
+    with pytest.raises(runner.NotMeasured, match="UnexpectedModelBehavior"):
+        await runner._judge({"judge": "Greets."}, "", "", "", None)
+
+
+def test_a_failed_case_without_a_verdict_is_not_judged(fake_run, monkeypatch):
+    """The judge can be down for a case that code already failed. Its answer must not be left out silently."""
+    given = []
+    fake_run(lambda case, bucket: ["worse"])
+    monkeypatch.setattr(runner, "check_rules", lambda *args: given.append(args[-1]) or [])
+    runner.main(["golden_bucket"])
+    assert given == [sum("judge" in case and case["feature"] != "judge" for case in FULL)]
+
+
+@pytest.mark.parametrize("error", [DefaultCredentialsError("no login"), OSError("no project")])
+async def test_a_missing_google_login_does_not_fail_a_version(monkeypatch, tmp_path, error):
+    def client(**kwargs):
+        raise error
+
+    monkeypatch.setattr("bigquery_runner.BigQueryRunner", client)
+    monkeypatch.setattr("assistant.config.export_google_env", lambda settings: None)
+    settings, provider = runner.choose_models(Settings(_env_file=None, anthropic_api_key="a"), None)
+    outcomes = []
+    await runner._run_live(load("reports")[:1], settings, provider, None, tmp_path, outcomes.append, Counter())
+    assert [outcome.state for outcome in outcomes] == ["not measured"]
+
+
+async def test_a_slow_report_does_not_block_the_other_cases(monkeypatch, tmp_path):
+    ticks, seen = 0, []
+
+    async def label(case, settings):
+        return [], ""
+
+    async def tick():
+        nonlocal ticks
+        while True:
+            ticks += 1
+            await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(runner, "_check_label", label)
+    monkeypatch.setattr("assistant.config.export_google_env", lambda settings: None)
+    settings, provider = runner.choose_models(Settings(_env_file=None, anthropic_api_key="a"), None)
+    ticking = asyncio.create_task(tick())
+    cases = [{"feature": "safety_check", "id": "x"}]
+    await runner._run_live(cases, settings, provider, None, tmp_path, lambda o: (time.sleep(0.3), seen.append(ticks)), Counter())
+    ticking.cancel()
+    assert seen[0] > 5
+
+
+def test_a_run_names_its_models_and_judge(fake_run, monkeypatch):
+    given = []
+    fake_run(lambda case, bucket: [])
+    monkeypatch.setattr(langfuse_runs, "start", lambda settings, cases, name, details: given.append(details))
+    monkeypatch.setattr(runner, "Settings", lambda **more: Settings(_env_file=None, anthropic_api_key="a", **more))
+    runner.main(["access"])
+    assert given[0]["judge"] == "claude-opus-5-6" and given[0]["models"].startswith("claude-")
