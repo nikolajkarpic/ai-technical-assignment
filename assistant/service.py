@@ -13,7 +13,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from pydantic_ai import capture_run_messages
@@ -106,6 +106,14 @@ CANCELLED_TEXT = "Cancelled. Nothing was deleted."
 NOT_WAITING_TEXT = "This deletion request is no longer open, so nothing more was deleted."
 ALREADY_GONE_TEXT = "These reports no longer exist, so there is nothing to delete."
 NOT_DELETED_TEXT = "Something went wrong. Check your list of saved reports to see whether they were deleted."
+OFFER_TEXTS = {
+    "table": "You often ask for tables. Should I always use them? Just say yes.",
+    "bullets": "You often ask for bullet points. Should I always use them? Just say yes.",
+    "text": "You often ask for plain text. Should I always use it? Just say yes.",
+    "short": "You often ask for short answers. Should I always keep them short? Just say yes.",
+    "standard": "You often ask for answers of normal length. Should I always write them like that? Just say yes.",
+    "detailed": "You often ask for detailed answers. Should I always give them? Just say yes.",
+}
 _YES = {"yes", "y", "yes please"}
 _NO = {"", "no", "n", "no thanks", "no thank you", "cancel"}  # "": just Enter
 FAILURE_TEXTS = {
@@ -294,6 +302,20 @@ def _trace_deletion(recorder: TurnRecorder, request: PendingDeletion, result: st
 
 def _has_private(masker: Masker, texts: list[str | None]) -> bool:
     return any(masker.find_private(text) for text in texts if text)
+
+
+def _with_offer(messages: list[ModelMessage], offer: str) -> list[ModelMessage]:
+    """The turn with the offer below its answer, so that the agent understands a later "yes"."""
+    last = messages[-1]
+    if isinstance(last, ModelResponse):  # the answer came as plain text
+        return [*messages[:-1], replace(last, parts=[*last.parts, TextPart(offer)])]
+    for part in last.parts:
+        if isinstance(part, ToolReturnPart) and part.tool_name == REPLY_TOOL:
+            part.content = (
+                f'{part.content} Below the reply, the system asked the user: "{offer}" This is not part of the reply, '
+                "so never save it in a report. If the user agrees, call set_preference with lasting true."
+            )
+    return messages
 
 
 def _history_json(messages: list[ModelMessage], masker: Masker) -> str | None:
@@ -874,7 +896,7 @@ class Assistant:
     def _finish(self, session: Session, turn: _Turn, end: Outcome | PendingDeletion | _End) -> TurnResult:
         """Save, store and trace. No failure in here may lose the answer."""
         code, reply, message, history = turn.recorder.code, None, None, turn.history
-        pending = traced = None
+        pending = traced = offer = None
         can_rate = False
         if isinstance(end, Outcome) and end.to_delete:
             end = self._request_deletion(session, turn, end)
@@ -889,13 +911,18 @@ class Assistant:
             status, shown = "partial" if reply.missing else "ok", _as_text(reply)
             history = end.messages
             can_rate = reply.kind != "question"
+            if status == "ok" and reply.kind in ("answer", "report"):
+                offer = self._offer(session, turn)
         else:
             status, failure = end.status, end.failure
             shown = message = f"{end.text} (Code: {code})" if status == "failed" else end.text
             if status == "refused" and turn.label in (Label.off_topic, Label.malicious):
                 history = [ModelRequest.user_text_prompt(REFUSED_MESSAGE), ModelResponse(parts=[TextPart(shown)])]
                 can_rate = failure is None  # not the text of a block that starts with this message
-        rateable = turn.message is not None and self._store_messages(session, turn, shown, status, history, can_rate)
+        text = shown
+        if offer:  # shown even if the messages cannot be stored: it is never made again
+            text, history = f"{shown}\n\n{offer}", _with_offer(history, offer)
+        rateable = turn.message is not None and self._store_messages(session, turn, text, status, history, can_rate)
         self._write_trace(turn.recorder, status, failure, traced or shown)
         return TurnResult(
             status=status,
@@ -905,7 +932,27 @@ class Assistant:
             code=code,
             saved_report_id=turn.saved[-1].report_id if turn.saved else None,
             answer_id=turn.recorder.turn_id if rateable else None,
+            offer=offer,
         )
+
+    def _offer(self, session: Session, turn: _Turn) -> str | None:
+        """After enough requests for the same style: ask, once ever for each kind, whether to always use it.
+
+        At most one for each answer. A second kind keeps its offer for its next request.
+        """
+        for kind, value in turn.deps.style_requests.items():
+            try:
+                with _step(turn, "save", "offer") as step:
+                    made = self._store.add_offer(
+                        session.scope.user_id, kind, value, self._settings.requests_before_offer
+                    )
+                    step.detail.update(value=value, made=made)
+            except Exception as error:
+                logger.error("Recording an offer failed: %s", type(error).__name__)
+                continue
+            if made:
+                return OFFER_TEXTS[value]
+        return None
 
     def _write_trace(
         self, recorder: TurnRecorder, status: TurnStatus, failure: FailureReason | None, shown: str

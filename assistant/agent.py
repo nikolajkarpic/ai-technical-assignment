@@ -148,6 +148,8 @@ class Deps(BaseModel):
     _saved: list[ReportInfo] = PrivateAttr(default_factory=list)
     _to_delete: list[int] = PrivateAttr(default_factory=list)  # found, not confirmed
     _changed_preferences: Preferences | None = PrivateAttr(None)  # what applies after a change in this turn
+    _changed_kinds: set[str] = PrivateAttr(default_factory=set)  # saved or reset in this turn
+    _style_requests: dict[str, str] = PrivateAttr(default_factory=dict)  # kind and value, for this answer only
 
     @property
     def saved(self) -> list[ReportInfo]:
@@ -158,6 +160,11 @@ class Deps(BaseModel):
     def query_worked(self) -> bool:
         """Whether a query has worked in this turn."""
         return self._query_worked
+
+    @property
+    def style_requests(self) -> dict[str, str]:
+        """The counted requests of this turn, without a kind that the user has also saved or reset in it."""
+        return {kind: value for kind, value in self._style_requests.items() if kind not in self._changed_kinds}
 
 
 class Outcome(BaseModel):
@@ -428,6 +435,18 @@ async def save_report(ctx: RunContext[Deps], title: str, text: str, version_of: 
     return info
 
 
+def _count_style_request(deps: Deps, kind: str, value: str) -> None:
+    """Count a style that differs from the saved one. A failure only delays the offer to save it."""
+    saved = deps._changed_preferences or deps.preferences
+    if saved is None or (getattr(saved, kind) or "standard") == value:  # nothing saved means standard
+        return
+    try:
+        deps.store.count_style_request(deps.scope.user_id, deps.recorder.turn_id, kind, value)
+        deps._style_requests[kind] = value
+    except sqlite3.Error as error:
+        logger.error("Counting a style request failed: %s", type(error).__name__)
+
+
 @analyst.tool(sequential=True)
 async def set_preference(
     ctx: RunContext[Deps],
@@ -455,6 +474,7 @@ async def set_preference(
                 "This value does not fit. format: table, bullets or text. depth: short, standard or detailed."
             ) from None
         if not lasting:
+            _count_style_request(deps, preference, value)
             done = f"For this answer only: {preference} {value}. Nothing was saved."
         else:
             try:
@@ -467,6 +487,7 @@ async def set_preference(
                     f"The {preference} preference could not be changed. Tell the user that it was not saved, and still "
                     "answer the rest of the message, in the style the user asked for."
                 ) from None
+            deps._changed_kinds.add(preference)
             done = f"Reset: {preference}." if reset else f"Saved: {preference} {value}."
     return f"{done} The saved style is now: {_style(deps._changed_preferences or deps.preferences)}."
 

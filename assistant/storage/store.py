@@ -430,6 +430,34 @@ class Store:
                 )
             return _preferences(conn, user_id)
 
+    def count_style_request(
+        self, user_id: str, turn_id: str, kind: Literal["format", "depth"], value: AnswerFormat | Depth
+    ) -> None:
+        """A style for one answer only. One message counts once for each kind, with the last value."""
+        with self._transaction() as conn:
+            conn.execute(
+                """INSERT INTO style_requests (turn_id, kind, user_id, value, created_at) VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT (turn_id, kind) DO UPDATE SET value = excluded.value WHERE user_id = excluded.user_id""",
+                (turn_id, kind, user_id, value, _now()),
+            )
+
+    def add_offer(
+        self, user_id: str, kind: Literal["format", "depth"], value: AnswerFormat | Depth, limit: int
+    ) -> bool:
+        """Record the user's only offer about this kind, once `limit` messages asked for the value.
+
+        True: recorded by this call, so the caller must show it.
+        """
+        with self._transaction() as conn:
+            cursor = conn.execute(
+                """INSERT OR IGNORE INTO offers (user_id, kind, value, created_at)
+                   SELECT :user_id, :kind, :value, :now
+                   WHERE (SELECT COUNT(*) FROM style_requests
+                          WHERE user_id = :user_id AND kind = :kind AND value = :value) >= :limit""",
+                {"user_id": user_id, "kind": kind, "value": value, "now": _now(), "limit": limit},
+            )
+            return cursor.rowcount == 1
+
     # Ratings
 
     def rate(

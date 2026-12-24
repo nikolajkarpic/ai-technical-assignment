@@ -60,7 +60,7 @@ def test_approve_and_reject(run, suggest, bucket_file):  # noqa: F811
     add("bad", "And in June?")
     code, out, _ = run(argv=("suggestions", "approve", "1"))
     assert code == 0 and "trios.toml" in out
-    assert "(python -m evals golden) before you change its status" in words(out)
+    assert "set its status to approved, run the evaluation (python -m evals golden)" in words(out)
     code, out, _ = run(argv=("suggestions", "approve", "2"))
     assert code == 0 and "from_ratings.toml" in out and "unfinished" in out
     before = bucket_file.read_bytes(), decide.CASES_FILE.read_bytes()

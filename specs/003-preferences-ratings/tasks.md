@@ -92,7 +92,7 @@ scripted models.
 
 **Independent test**: ask for a table three times in different chats, ignore the offer, ask three times more.
 
-- [ ] T017 [US5] Add `requests_before_offer` = 3 to `assistant/config.py`, count in `set_preference` in `assistant/agent.py`, and add the offer in `assistant/service.py` when an answer or report is shown: in `TurnResult.offer`, the stored message and the agent's history, never in the reply or a saved report. The table `offers` in `assistant/storage/store.py` makes a second one impossible, also from two sessions at once. Tests in `tests/test_offer.py`: across chats, one message counts once, requests equal to the saved preference do not count, no offer with a question back, one for each kind, ignored, "yes" reaches the model with the offer [tier:opus]
+- [X] T017 [US5] Add `requests_before_offer` = 3 to `assistant/config.py`, count in `set_preference` in `assistant/agent.py`, and add the offer in `assistant/service.py` when an answer or report is shown: in `TurnResult.offer`, the stored message and the agent's history, never in the reply or a saved report. The table `offers` in `assistant/storage/store.py` makes a second one impossible, also from two sessions at once. Tests in `tests/test_offer.py`: across chats, one message counts once, requests equal to the saved preference do not count, no offer with a question back, one for each kind, ignored, "yes" reaches the model with the offer [tier:opus]
 - [ ] T018 [US5] Show the offer in `assistant/cli.py` and `web/components/message.tsx`, with a test each, and add live cases for "yes" and "no" to `evals/cases/preferences.toml` [tier:sonnet]
 
 ---
