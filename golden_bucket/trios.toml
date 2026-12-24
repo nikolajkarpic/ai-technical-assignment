@@ -142,6 +142,7 @@ status = "approved"
 author = "sample"
 version = 1
 checked_on = 2026-12-23
+not_brands = ["fashion"]
 sql = '''
 -- Example values to replace: the quarter and the breakdown (category)
 WITH items AS (
@@ -203,6 +204,7 @@ status = "approved"
 author = "sample"
 version = 2
 checked_on = 2026-12-23
+not_brands = ["changes"]
 sql = '''
 -- Example values to replace: the period, and the number of customers (20) in all three places
 WITH spend AS (
@@ -321,6 +323,7 @@ status = "approved"
 author = "sample"
 version = 1
 checked_on = 2026-12-23
+not_brands = ["fashion", "wanted"]
 sql = '''
 -- Example values to replace: the number of months (24 = 12 to show and 12 to compare with)
 SELECT month,

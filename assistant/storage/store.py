@@ -1,4 +1,4 @@
-"""Chats, reports, deletion requests and safety counters in one SQLite file.
+"""Chats, reports, deletion requests, preferences, ratings and safety counters in one SQLite file.
 
 Every read and delete filters by `user_id` in the SQL itself, for the CEO too. Something that belongs to
 another user gives exactly the same result as something that does not exist.
@@ -16,12 +16,29 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from assistant.models import ChatInfo, Label, PendingDeletion, Report, ReportInfo, Scope
+from assistant.models import (
+    AnswerFormat,
+    ChatInfo,
+    Depth,
+    Label,
+    PendingDeletion,
+    Preferences,
+    Report,
+    ReportInfo,
+    Scope,
+)
 
 # AUTOINCREMENT: the number of a deleted report is never given to a new one.
 # reports.version_of is not a foreign key: it keeps its value when the earlier report is deleted.
 # blocks.last_event_id is the user's newest safety event when the block started.
-_SCHEMA = """
+# offers has one row for each user and kind, so a second offer is impossible.
+# suggestions.question_key is the question without capitals and punctuation.
+_STYLE_CHECK = """CHECK (
+        (kind = 'format' AND value IN ('table', 'bullets', 'text'))
+        OR (kind = 'depth' AND value IN ('short', 'standard', 'detailed'))
+    )"""
+_CAN_RATE = "can_rate INTEGER NOT NULL DEFAULT 0 CHECK (can_rate IN (0, 1))"
+_SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS chats (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id TEXT NOT NULL,
@@ -38,7 +55,8 @@ CREATE TABLE IF NOT EXISTS messages (
     text TEXT NOT NULL,
     model_history TEXT,
     status TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    {_CAN_RATE}
 );
 CREATE INDEX IF NOT EXISTS messages_by_chat ON messages (chat_id);
 CREATE TABLE IF NOT EXISTS reports (
@@ -80,6 +98,52 @@ CREATE TABLE IF NOT EXISTS blocks (
     reason TEXT NOT NULL CHECK (reason IN ('attacks', 'off_topic')),
     ends_at TEXT NOT NULL,
     last_event_id INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS preferences (
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, kind),
+    {_STYLE_CHECK}
+);
+CREATE TABLE IF NOT EXISTS style_requests (
+    turn_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    value TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (turn_id, kind),
+    {_STYLE_CHECK}
+);
+CREATE TABLE IF NOT EXISTS offers (
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    value TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, kind),
+    {_STYLE_CHECK}
+);
+CREATE TABLE IF NOT EXISTS suggestions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('example', 'test')),
+    question TEXT NOT NULL,
+    question_key TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'approved', 'rejected', 'withdrawn')),
+    decided_before INTEGER NOT NULL DEFAULT 0 CHECK (decided_before IN (0, 1)),
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_suggestion ON suggestions (kind, question_key) WHERE status = 'open';
+CREATE TABLE IF NOT EXISTS ratings (
+    turn_id TEXT NOT NULL PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    code TEXT,
+    rating TEXT NOT NULL CHECK (rating IN ('good', 'bad')),
+    comment TEXT NOT NULL DEFAULT '',
+    queries TEXT NOT NULL DEFAULT '[]',
+    suggestion_id INTEGER REFERENCES suggestions (id),
+    created_at TEXT NOT NULL
 );
 """
 
@@ -150,6 +214,11 @@ def _require_chat(conn: sqlite3.Connection, user_id: str, chat_id: int) -> None:
         raise LookupError("no such chat")
 
 
+def _preferences(conn: sqlite3.Connection, user_id: str) -> Preferences:
+    rows = conn.execute("SELECT kind, value FROM preferences WHERE user_id = ?", (user_id,))
+    return Preferences(**{row["kind"]: row["value"] for row in rows})
+
+
 def _cancel(conn: sqlite3.Connection, user_id: str, request_id: int | None = None) -> bool:
     cursor = conn.execute(
         """UPDATE deletion_requests SET status = 'cancelled', answered_at = :now
@@ -170,6 +239,9 @@ class Store:
             if "method" not in {column["name"] for column in conn.execute("PRAGMA table_info(gaps)")}:
                 # A database from before this column was added.
                 conn.execute("ALTER TABLE gaps ADD COLUMN method TEXT NOT NULL DEFAULT 'none'")
+            if "can_rate" not in {column["name"] for column in conn.execute("PRAGMA table_info(messages)")}:
+                # Answers from before this column cannot be rated.
+                conn.execute(f"ALTER TABLE messages ADD COLUMN {_CAN_RATE}")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -273,6 +345,28 @@ class Store:
                 (chat_id, user_id, limit),
             ).fetchall()
         return [row["model_history"] for row in reversed(rows)]
+
+    # Preferences: the answer style. No row means the standard style
+
+    def get_preferences(self, user_id: str) -> Preferences:
+        with self._connect() as conn:
+            return _preferences(conn, user_id)
+
+    def set_preference(
+        self, user_id: str, kind: Literal["format", "depth"], value: AnswerFormat | Depth | None
+    ) -> Preferences:
+        """Save one, or reset it with None. Returns all that apply now. The table refuses any other value."""
+        with self._transaction() as conn:
+            if value is None:
+                conn.execute("DELETE FROM preferences WHERE user_id = ? AND kind = ?", (user_id, kind))
+            else:
+                conn.execute(
+                    """INSERT INTO preferences (user_id, kind, value, updated_at) VALUES (?, ?, ?, ?)
+                       ON CONFLICT (user_id, kind)
+                       DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at""",
+                    (user_id, kind, value, _now()),
+                )
+            return _preferences(conn, user_id)
 
     # Gaps in the Golden Bucket. Without the user: analysts need the question, not who asked it
 

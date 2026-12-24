@@ -102,6 +102,40 @@ async def test_only_approved(make):
     assert (await make(text)[0].find("Revenue by month")).method == "none"
 
 
+async def test_drafts_are_ignored_without_a_message(make, caplog):
+    draft = trio("states", "Diesel?", status="draft").replace('report = "Method"', 'report = ""')
+    retired = '\n[[trio]]\nstatus = "retired"\n'
+    bucket, _ = make(draft + retired + STATES)  # an approved trio may have the id of a draft
+    assert (bucket.problems, bucket.refused, caplog.text) == ([], [], "")
+    assert ids(await bucket.find("Compare spending in two states")) == ["states"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        ("Why did customer churn change?", "Why did churn change at diesel?"),
+        ("also_asked = []", 'also_asked = ["Churn at Diesel?"]'),
+        ("SELECT 1", "SELECT 1 AS diesel_revenue"),
+        ("Method", "Compare it with Diesel."),
+    ],
+)
+async def test_a_trio_with_a_brand_is_refused(make, caplog, change):
+    bucket, _ = make(CHURN.replace(*change) + STATES)
+    assert (await bucket.find("Why did customer churn change?")).matches == []
+    assert ids(await bucket.find("Compare spending in two states")) == ["states"]
+    [reason] = bucket.refused
+    assert "churn" in reason and "diesel" in reason.lower() and reason in caplog.text
+    assert bucket.problems == []  # executives see these
+
+
+async def test_not_brands_allows_only_that_word(make):
+    text = CHURN.replace("Method", "Fashion at Diesel") + 'not_brands = ["fashion"]\n'
+    [reason] = make(text)[0].refused
+    assert "Diesel" in reason and "Fashion" not in reason
+    bucket, _ = make(text.replace(" at Diesel", " sales"))
+    assert bucket.refused == [] and ids(await bucket.find("Why did customer churn change?")) == ["churn"]
+
+
 @pytest.mark.parametrize("problem", [{"error": RuntimeError("secret")}, {"wait": 5, "examples_timeout_s": 0.05}])
 async def test_words_when_the_model_fails(make, monkeypatch, caplog, problem):
     now = [100.0]

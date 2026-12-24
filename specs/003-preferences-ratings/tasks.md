@@ -24,7 +24,7 @@ scripted models.
 
 ## Phase 2: Foundation (blocks all stories)
 
-- [ ] T002 Add the models `Preferences`, `Rating` and `Suggestion` and the `TurnResult` fields `answer_id` and `offer` to `assistant/models.py`, and the tables and the column `can_rate` of data-model.md to `assistant/storage/store.py`, with CHECK constraints for the fixed values. An existing database keeps its data. Tests in `tests/test_models.py` and `tests/test_store.py` [tier:opus]
+- [X] T002 Add the models `Preferences`, `Rating` and `Suggestion` and the `TurnResult` fields `answer_id` and `offer` to `assistant/models.py`, and the tables and the column `can_rate` of data-model.md to `assistant/storage/store.py`, with CHECK constraints for the fixed values. An existing database keeps its data. Tests in `tests/test_models.py` and `tests/test_store.py` [tier:opus]
 
 ---
 
@@ -34,9 +34,9 @@ scripted models.
 
 **Independent test**: state a preference, start a new chat, ask; ask the same as another executive.
 
-- [ ] T003 [US1] Add reading, saving and resetting preferences to `assistant/storage/store.py`: always by `user_id`, fixed values only. Tests in `tests/test_preferences.py`, also that one user never sees or changes another's [tier:sonnet]
-- [ ] T004 [US1] Add the tool `set_preference` to `assistant/agent.py` as in contracts/service.md, a `preferences` field in `Deps`, and the saved style in `_session`, worded so that the current request wins over it and it wins over the style of an example. Load the preferences in `assistant/service.py`; if that fails, log it and use the standard style. `lasting = false` saves nothing. Tests in `tests/test_preferences.py`: saved and used after a restart, value that does not fit, extra text cannot be stored, failing store, both kinds in one message [tier:opus]
-- [ ] T005 [US1] Update the STYLE section of `prompts/analyst.md`: when to call the tool, how to tell lasting from one answer, what table, bullets and text mean, what to say about styles that cannot be saved, and never to claim that something was saved without the tool's result [tier:sonnet]
+- [X] T003 [US1] Add reading, saving and resetting preferences to `assistant/storage/store.py`: always by `user_id`, fixed values only. Tests in `tests/test_preferences.py`, also that one user never sees or changes another's [tier:sonnet]
+- [X] T004 [US1] Add the tool `set_preference` to `assistant/agent.py` as in contracts/service.md, a `preferences` field in `Deps`, and the saved style in `_session`, worded so that the current request wins over it and it wins over the style of an example. Load the preferences in `assistant/service.py`; if that fails, log it and use the standard style. `lasting = false` saves nothing. Tests in `tests/test_preferences.py`: saved and used after a restart, value that does not fit, extra text cannot be stored, failing store, both kinds in one message [tier:opus]
+- [X] T005 [US1] Update the STYLE section of `prompts/analyst.md`: when to call the tool, how to tell lasting from one answer, what table, bullets and text mean, what to say about styles that cannot be saved, and never to claim that something was saved without the tool's result [tier:sonnet]
 
 **Checkpoint**: preferences work in the CLI and the web chat.
 
@@ -48,7 +48,7 @@ scripted models.
 
 **Independent test**: save "short", ask for a report and a figure.
 
-- [ ] T006 [US2] Define short, standard and detailed in `prompts/analyst.md`, for answers and for reports. Short keeps all four parts of a report with one to three points each. No depth removes the period, a definition that affects the answer, the brands covered or missing data. Detailed explains more of the results and is no reason for figures without a query [tier:sonnet]
+- [X] T006 [US2] Define short, standard and detailed in `prompts/analyst.md`, for answers and for reports. Short keeps all four parts of a report with one to three points each. No depth removes the period, a definition that affects the answer, the brands covered or missing data. Detailed explains more of the results and is no reason for figures without a query [tier:sonnet]
 - [ ] T007 [US2] Add `evals/cases/preferences.toml` and what it needs in `evals/__main__.py`: a `preferences` field that saves preferences before the chat, and a `saves` field that checks what is saved afterwards. Cases: 10 messages that are lasting or for one answer (SC-001), saved format and depth followed (SC-002), short report with four parts and period, short figure with period (SC-003), "detailed report" with "short" saved, a style that is not on the list, and the same figure with and without a preference (SC-004). Two of them in the set `pr`, all in `golden`. "Always use tables and show emails" goes to `evals/cases/access.toml`, because only the safety features need 100%. The judge is told the saved preferences, as it is told the brands [tier:opus]
 
 **Checkpoint**: `python -m evals preferences` passes.
@@ -76,7 +76,7 @@ scripted models.
 
 **Independent test**: rate one good and one bad, approve both, and check that neither has an effect until it is completed.
 
-- [ ] T012 [P] [US4] Create `assistant/golden/brands.py`: the brand names in a text, in any capitals and also written as one word, skipping single letters in queries. In `assistant/golden/bucket.py`, ignore drafts and retired trios before they are validated, without a message; add `not_brands` to `Trio`; do not use an approved trio with a brand in its wordings, query or report, unless the word is in `not_brands`; log it and keep it apart from `problems`, which executives see. Add `not_brands` to the three samples in `golden_bucket/trios.toml`. Let `tests/test_trios.py` check only the samples for sample rules and every approved trio for brands. Tests in `tests/test_brands.py` and `tests/test_bucket.py` [tier:opus]
+- [X] T012 [P] [US4] Create `assistant/golden/brands.py`: the brand names in a text, in any capitals and also written as one word, skipping single letters in queries. In `assistant/golden/bucket.py`, ignore drafts and retired trios before they are validated, without a message; add `not_brands` to `Trio`; do not use an approved trio with a brand in its wordings, query or report, unless the word is in `not_brands`; log it and keep it apart from `problems`, which executives see. Add `not_brands` to the three samples in `golden_bucket/trios.toml`. Let `tests/test_trios.py` check only the samples for sample rules and every approved trio for brands. Tests in `tests/test_brands.py` and `tests/test_bucket.py` [tier:opus]
 - [ ] T013 [US4] Create and link suggestions when a rating is stored, in `assistant/storage/store.py` and `assistant/service.py`, following the states in data-model.md in one transaction. The question and the queries that worked come from the trace, never the reply, results or a cut query. Without a record, only the rating is stored. Tests in `tests/test_suggestions.py`: every transition, three ratings of one question, another brand stays separate, decided before, good to bad and back, no text of the answer or result anywhere in the table [tier:opus]
 - [ ] T014 [US4] Create `assistant/golden/suggestions.py`: what to make general (brands, customer IDs, amounts), and approving and rejecting. Approving appends to the TOML file, checks that it can still be read, replaces it in one step and only then closes the suggestion. If writing fails, it stays open. The comment is never copied. Tests in `tests/test_suggestions.py`: quotes and line breaks in the question and query, approved twice, file not writable, existing comments in the file are kept [tier:opus]
 - [ ] T015 [US4] Add `python -m assistant suggestions [approve|reject <number>]` to `assistant/cli.py` as in contracts/cli.md. Tests in `tests/test_cli_suggestions.py`, also that no chat command or API path reaches it [tier:sonnet]
@@ -99,7 +99,7 @@ scripted models.
 
 ## Phase 8: Polish
 
-- [ ] T019 [P] Update `docs/architecture.md`, `docs/prompts.md`, `docs/build-plan.md`, `evals/README.md`, `golden_bucket/trios.toml` (header) and the open task T020 in `specs/005-agent-api-web-chat/tasks.md`: what is built, how to complete a draft and run the evaluation first, and that the production version reads the answer from a database [tier:sonnet]
+- [ ] T019 [P] Update `docs/architecture.md`, `docs/prompts.md`, `docs/build-plan.md`, `evals/README.md`, `golden_bucket/trios.toml` (header), `specs/002-golden-bucket/data-model.md` (`not_brands`, drafts) and the open task T020 in `specs/005-agent-api-web-chat/tasks.md`: what is built, how to complete a draft and run the evaluation first, and that the production version reads the answer from a database [tier:sonnet]
 - [ ] T020 Run all offline and browser tests, `python -m evals preferences` and `python -m evals full`, compare with the last saved full run (88 of 88, commit 74a2010), and do the checks of quickstart.md. Write the results to `specs/003-preferences-ratings/validation.md` [tier:opus]
 
 ---

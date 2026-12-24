@@ -50,6 +50,7 @@ from assistant.models import (
     GateResult,
     Label,
     PendingDeletion,
+    Preferences,
     Reply,
     Report,
     ReportInfo,
@@ -588,6 +589,7 @@ class Assistant:
             on_progress=turn.on_progress,
             deadline=turn.started + self._settings.query_phase_s,
             examples=[match.trio for match in search.matches],
+            preferences=self._preferences(session),
         )
         try:
             outcome = await run_analyst(question, self._history(session), turn.deps, self._main_model)
@@ -603,6 +605,14 @@ class Assistant:
             logger.error("Private data in a finished reply")
             raise _End("failed", NOT_SHOWN_TEXT, FailureReason.internal_error)
         return outcome
+
+    def _preferences(self, session: Session) -> Preferences | None:
+        """The user's saved answer style. A failure costs the style, never the answer: then None."""
+        try:
+            return self._store.get_preferences(session.scope.user_id)
+        except Exception as error:
+            logger.error("Reading the preferences failed: %s", type(error).__name__)
+            return None
 
     async def _find_examples(self, turn: _Turn, question: str) -> Search:
         if not self._settings.use_golden_bucket:
