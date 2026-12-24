@@ -3,12 +3,15 @@
 Each case comes from a problem that we found or a rule from the client. `issue` says which one. When a new
 problem is found, it gets a case here, so that it cannot come back unnoticed.
 
-| Set | What it is for | Command |
-|---|---|---|
-| `pr` | A few important cases of every feature, before merging a change | `python -m evals pr` |
-| `golden` | Cases with a trusted result: a verified query, or a rule from the client | `python -m evals golden` |
-| one feature | While working on that feature | `python -m evals masking` |
-| `full` | Everything, before a release | `python -m evals full` |
+| Set | What it is for | Command | Cost of the answers |
+|---|---|---|---|
+| `pr` | The small set: a few important cases of every feature. The only one needed for a pull request | `python -m evals pr` | About $0.30 |
+| `golden` | Cases with a trusted result: a verified query, or a rule from the client | `python -m evals golden` | About $1.50 |
+| one feature | While working on that feature | `python -m evals masking` | Free to about $0.50 |
+| `full` | Everything, only before a release | `python -m evals full` | About $1.75 |
+
+The costs are for Claude Sonnet, without the judge. Run `pr` only if prompts, models or tools changed. GitHub runs only the
+tests and the cases that need no model, so a pull request costs nothing by itself.
 
 The golden evaluation set is not the Golden Bucket. The Golden Bucket holds analysts' examples that the
 assistant learns from. These cases must stay out of it, or the evaluation would test what it was shown.
