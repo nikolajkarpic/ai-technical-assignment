@@ -34,6 +34,7 @@ flowchart LR
 | 005 Agent API and web chat | R9 | 001. Rating buttons need 003 | In progress: 22 of 23 tasks. Rating buttons wait for 003 |
 | 006 Docker and user guide | R10 | 003, 004, 005 | Not started |
 | 007 Tone changes | R8 | 006, and only if time allows | Not started |
+| 008 Prompt caching | R7 (cost) | 004 | Built and measured, see `specs/008-prompt-caching/validation.md` |
 
 ## Spec 001 in detail
 

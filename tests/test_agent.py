@@ -10,6 +10,7 @@ from anthropic import AsyncAnthropic
 from google.api_core import exceptions as api
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, TextPart, ThinkingPart, ToolCallPart
+from pydantic_ai.models import override_allow_model_requests
 from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.function import FunctionModel
@@ -720,7 +721,7 @@ async def test_only_text_without_the_user_is_cached_for_all(deps):
     client = AsyncAnthropic(api_key="x", http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(answer)))
     model = AnthropicModel("claude-sonnet-5-6", provider=AnthropicProvider(anthropic_client=client))
     deps.examples = _load(deps.settings)[0][:1]
-    with pytest.raises(ModelHTTPError):
+    with override_allow_model_requests(True), pytest.raises(ModelHTTPError):  # nothing leaves the test
         await module.analyst.run("Revenue?", deps=deps, model=model)
     blocks = sent[0]["system"]
     [last] = [number for number, block in enumerate(blocks) if "cache_control" in block]
@@ -767,8 +768,7 @@ async def test_a_foreign_model_gets_no_signature(names):
     """What each provider is sent when the model changes in the middle of a run."""
     from pydantic_ai.messages import ModelRequest, ToolReturnPart
     from pydantic_ai.models import ModelRequestParameters
-    from pydantic_ai.models.anthropic import AnthropicModel
-    from pydantic_ai.models.google import GoogleModel
+        from pydantic_ai.models.google import GoogleModel
     from pydantic_ai.providers.anthropic import AnthropicProvider
     from pydantic_ai.providers.google import GoogleProvider
 
