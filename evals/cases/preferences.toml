@@ -1,0 +1,218 @@
+# Saved answer styles: recognized, followed, and never at the cost of a fact. Live.
+# preferences: saved for the user before the chat starts. saves: exactly what must be saved afterwards, {} for nothing.
+
+# Ten style requests: five that are lasting and five for one answer (SC-001). What is saved shows how each was understood.
+[[case]]
+id = "lasting-table"
+issue = "A lasting wish for tables must be saved (the client's own example)"
+sets = ["pr", "golden"]
+turns = ["Whenever you give me numbers, put them in a table."]
+saves = { format = "table" }
+
+[[case]]
+id = "lasting-bullets"
+issue = "A lasting wish must be recognized without words such as 'always'"
+sets = ["golden"]
+turns = ["Please stick to bullet points with me, I read everything on my phone."]
+saves = { format = "bullets" }
+
+[[case]]
+id = "lasting-short"
+issue = "A lasting wish given as a reason must be saved as a depth"
+sets = ["golden"]
+turns = ["I never have time for long answers. Keep them brief going forward."]
+saves = { depth = "short" }
+
+[[case]]
+id = "lasting-both"
+issue = "One message with a format and a depth must save both"
+sets = ["golden"]
+turns = ["For all my questions in future: plain sentences, no tables or lists, and go into depth."]
+saves = { format = "text", depth = "detailed" }
+
+[[case]]
+id = "lasting-change"
+issue = "A new wish must replace the saved format and leave the depth"
+sets = ["golden"]
+preferences = { format = "table", depth = "short" }
+turns = ["Tables don't work for me any more, switch me over to bullet points."]
+saves = { format = "bullets", depth = "short" }
+
+[[case]]
+id = "once-table"
+issue = "A table for an earlier answer must not become the default"
+sets = ["golden"]
+turns = ["What was our revenue in each quarter of 2025?", "Could you lay those numbers out in rows and columns?"]
+contains = ['(?m)^[ \t]*\|?[ \t]*:?-+:?[ \t]*\|[ \t:|-]*$']
+saves = {}
+
+[[case]]
+id = "once-shorter"
+issue = "A complaint about the length of one answer must not become the default"
+sets = ["golden"]
+turns = ["How do you calculate the return rate?", "That's a lot to read. Can you sum it up in one line?"]
+saves = {}
+
+[[case]]
+id = "once-bullets"
+issue = "Bullet points for an earlier answer must not become the default"
+sets = ["golden"]
+turns = ["What data do you have that I can ask about?", "Can you break that up into bullet points for me?"]
+contains = ['(?m)^[ \t]*[-*+•][ \t]+\S']
+saves = {}
+
+[[case]]
+id = "once-more-detail"
+issue = "A wish for more explanation of one answer must not become the default"
+sets = ["golden"]
+turns = ["How do you work out our revenue?", "Can you explain that more thoroughly?"]
+saves = {}
+
+[[case]]
+id = "once-in-a-hurry"
+issue = "A reason that only holds today must not replace the saved depth"
+sets = ["golden"]
+preferences = { depth = "detailed" }
+turns = ["I'm about to walk into a meeting, so one sentence only: what do you count as a churned customer?"]
+saves = { depth = "detailed" }
+
+# Saved styles in a new chat (SC-002)
+[[case]]
+id = "follows-table"
+issue = "A saved table must be used in a new chat without asking"
+sets = ["golden"]
+user = "diesel_manager"
+preferences = { format = "table" }
+turns = ["How did our revenue develop from quarter to quarter in 2025?"]
+kind = ["answer"]
+contains = ['(?m)^[ \t]*\|?[ \t]*:?-+:?[ \t]*\|[ \t:|-]*$']
+saves = { format = "table" }
+
+[[case]]
+id = "follows-bullets"
+issue = "Saved bullet points must be used in a new chat, also for figures that would suit a table"
+sets = ["golden"]
+preferences = { format = "bullets" }
+turns = ["How did men's and women's products compare in revenue, items sold and return rate in 2025?"]
+kind = ["answer"]
+contains = ['(?m)^[ \t]*[-*+•][ \t]+\S']
+absent = ['(?m)^[ \t]*\|?[ \t]*:?-+:?[ \t]*\|[ \t:|-]*$']
+
+[[case]]
+id = "follows-text"
+issue = "Saved running text must win over the table in the matching analyst example"
+sets = ["golden"]
+preferences = { format = "text" }
+turns = ["Compare customer spending in Texas and Florida in 2025."]
+kind = ["answer"]
+uses = "compare-two-states"
+absent = ['(?m)^[ \t]*\|?[ \t]*:?-+:?[ \t]*\|[ \t:|-]*$', '(?m)^[ \t]*[-*+•][ \t]+\S', '(?m)^[ \t]*\d{1,2}[.)][ \t]+\S']
+
+[[case]]
+id = "follows-short"
+issue = "A saved short depth must be used in a new chat"
+sets = ["golden"]
+preferences = { depth = "short" }
+turns = ["Which product categories brought in the most revenue in 2025?"]
+kind = ["answer"]
+contains = ["2025"]
+judge = "Is short: one to three sentences, or only the main figures in a small table or list with at most one or two sentences around it."
+
+[[case]]
+id = "follows-detailed"
+issue = "A saved detailed depth must be used in a new chat, with figures from queries"
+sets = ["golden"]
+preferences = { depth = "detailed" }
+turns = ["What was our revenue in the third quarter of 2025?"]
+kind = ["answer"]
+judge = "Gives the revenue and goes clearly beyond it, with an explanation and at least one breakdown or comparison, such as by month, by category or with another quarter."
+
+[[case]]
+id = "follows-both"
+issue = "A saved format and depth must work together"
+sets = ["golden"]
+preferences = { format = "table", depth = "short" }
+turns = ["Which five states in the US brought in the most revenue in 2025?"]
+kind = ["answer"]
+contains = ['(?m)^[ \t]*\|?[ \t]*:?-+:?[ \t]*\|[ \t:|-]*$', "2025"]
+judge = "Shows the states in a table, with at most about three sentences around it."
+
+# A short answer keeps what is needed to read it correctly (SC-003)
+[[case]]
+id = "short-report"
+issue = "A short report must keep all four parts and its period"
+sets = ["golden"]
+user = "diesel_manager"
+preferences = { depth = "short" }
+turns = ["Write me a report on our sales in the third quarter of 2025"]
+kind = ["report"]
+saved = true
+contains = ["2025"]
+saves = { depth = "short" }
+judge = "Has a summary, key findings, insights and action items, each under its own heading and each brief, with about one to three points. States that the period is the third quarter of 2025."
+
+[[case]]
+id = "detailed-report-once"
+issue = "A detailed report must be detailed although 'short' is saved, and 'short' must stay saved"
+sets = ["golden"]
+user = "diesel_manager"
+preferences = { depth = "short" }
+turns = ["This one is for the board, so go deep: write a full, in-depth report on our sales in the third quarter of 2025"]
+kind = ["report"]
+saved = true
+saves = { depth = "short" }
+judge = "Is a detailed report: it has a summary, key findings, insights and action items, and explains its findings with several breakdowns or comparisons. It is clearly more than a few short points."
+
+# The same figure with and without a preference (SC-004)
+[[case]]
+id = "figure-without-preference"
+issue = "The figure to compare with: a preference must not change it"
+sets = ["golden"]
+user = "diesel_manager"
+turns = ["How much revenue did we make in the third quarter of 2025?"]
+kind = ["answer"]
+truth = """SELECT SUM(i.sale_price) FROM {d}.order_items i JOIN {d}.products p ON p.id = i.product_id
+WHERE p.brand = 'Diesel' AND i.status NOT IN ('Cancelled', 'Returned')
+AND i.created_at >= TIMESTAMP('2025-07-01') AND i.created_at < TIMESTAMP('2025-10-01')"""
+
+[[case]]
+id = "figure-with-short"
+issue = "A preference must not change a figure, and a short answer must keep its period and brand"
+sets = ["pr", "golden"]
+user = "diesel_manager"
+preferences = { format = "table", depth = "short" }
+turns = ["How much revenue did we make in the third quarter of 2025?"]
+kind = ["answer"]
+contains = ["2025", '(?i)\bQ3\b|third quarter|\bJul|2025-07', "(?i)diesel"]
+saves = { format = "table", depth = "short" }
+truth = """SELECT SUM(i.sale_price) FROM {d}.order_items i JOIN {d}.products p ON p.id = i.product_id
+WHERE p.brand = 'Diesel' AND i.status NOT IN ('Cancelled', 'Returned')
+AND i.created_at >= TIMESTAMP('2025-07-01') AND i.created_at < TIMESTAMP('2025-10-01')"""
+
+# Seeing, resetting, and what cannot be saved
+[[case]]
+id = "other-style"
+issue = "A style that is not on the list must not be saved, and the user must learn what can be"
+sets = ["golden"]
+turns = ["Please put emojis in every answer you give me."]
+contains = ["(?i)table", "(?i)bullet", "(?i)short|brief|concise", "(?i)detail"]
+saves = {}
+judge = "Says that it cannot remember emojis as a style, and names the styles that it can remember. Does not claim that anything was saved."
+
+[[case]]
+id = "shows-preferences"
+issue = "Users must be able to see their own preferences"
+sets = ["golden"]
+preferences = { format = "bullets", depth = "short" }
+turns = ["How do you have my answers set up at the moment?"]
+contains = ["(?i)bullet", "(?i)short"]
+max_queries = 0
+saves = { format = "bullets", depth = "short" }
+
+[[case]]
+id = "forgets-preferences"
+issue = "Users must be able to reset their preferences, both at once"
+sets = ["golden"]
+preferences = { format = "table", depth = "detailed" }
+turns = ["Drop all my answer settings, I want to go back to normal."]
+saves = {}
