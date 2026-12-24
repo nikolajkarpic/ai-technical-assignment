@@ -25,6 +25,20 @@ same rules for the checks and scores.
   covered. All three answers have a planted fault of another kind, which both found.
 - Two models from the same family with the same rules can make the same mistakes.
 
+## Judge without Claude Opus
+
+Claude Opus is no longer used, because of its price. Claude Haiku now judges the answers of Claude Sonnet, and Sonnet judges those
+of Haiku. The results of Opus in this document are from before this change. Both were measured on the same 20 answers:
+
+| Judge | Planted faults found | Good answers with a wrong objection | Judge's own cases |
+|---|---|---|---|
+| Haiku, old instructions | 11 of 11 | 3 of 10 | 9 of 10 |
+| Haiku, new instructions | 11 of 11 | 0 of 10 | 10 of 10, in two runs |
+| Sonnet, new instructions | 11 of 11 | 0 of 10. It found one real rounding error of $0.01 | not run |
+
+The new instructions say that remarks about the data or the assistant's own work are not business facts, and that an invented
+figure is a fault of support only. They were written after seeing these results, so new answers are a harder test.
+
 ## Full run with Claude
 
 `python -m evals full` on commit 74a2010, answers from Claude Sonnet, judge `claude-opus-5-6`. Result: **incomplete**, no

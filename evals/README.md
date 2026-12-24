@@ -52,7 +52,8 @@ The judge first says whether the case's own requirement is met. If not, the case
 Reasons for these: `specs/004-langfuse-evaluation/judge-metrics.md`. The judge sees at most 100 rows of a result, as the
 assistant does, and is told when there are more. A figure that only the missing rows could support counts as invented.
 
-**Models.** Claude gives the answers, and `claude-opus-5-6` judges them. If it cannot answer, a Gemini model judges. The judge is
+**Models.** Claude Sonnet gives the answers, and Claude Haiku judges them. If Haiku gives the answers, Sonnet
+judges. Claude Opus is not used, because of its price. If the judge cannot answer, a Gemini model judges. The judge is
 never the model that answers first. `--provider gemini` runs the assistant with Gemini, and `--judge <model>` chooses another
 judge. If there is only a Gemini key, Gemini does both, with two different models. A Claude run finds analyst examples by
 words, so `example_search` (by meaning, with Gemini) runs only on its own or with `--provider gemini`.

@@ -16,7 +16,7 @@ from assistant.models import NonEmptyStr
 CHECKS = ("intent", "support", "completeness", "interpretation")  # yes, no or not applicable
 SCORES = ("clarity", "usefulness")  # 1 to 5
 INSTRUCTIONS = (ROOT / "prompts" / "judge.md").read_text(encoding="utf-8")
-_CLAUDE = ["claude-opus-5-6"]
+_CLAUDE = ["claude-sonnet-5-6", "claude-haiku-5-5"]  # the first that does not answer. No Opus: too expensive
 _GEMINI = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
 
 
@@ -61,7 +61,10 @@ def fingerprint() -> str:
 
 
 def judge_model(settings: Settings, name: str | None = None) -> Model:
-    """Claude, with the Gemini models as backup, or only the named model. Never the model that answers first."""
+    """Claude (Haiku if Sonnet answers), with the Gemini models as backup, or only the named model.
+
+    Never the model that answers first.
+    """
     answering = next(iter(usable_models(settings.main_models, settings)), None)
 
     def usable(names: list[str]) -> list[str]:
