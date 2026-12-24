@@ -142,12 +142,15 @@ async def test_exact_instructions(make_deps, diesel, ceo):
     manager, chief = (text.split("# This session\n\n")[1].splitlines() for text in sent)
     assert time.strftime("- Now: %A %Y-%m-%d", time.gmtime()) in manager[0]
     assert f"current year is {time.gmtime().tm_year} and not finished" in manager[1]
-    assert manager[2:] == [
+    assert manager.pop(4).startswith("- At most 6 queries") and chief.pop(4).startswith("- At most 6 queries")
+    assert manager[2:-2] == [
         "- User: Diesel manager",
         "- Brands: Diesel",
         "- All figures cover only these brands. Say so in your answer.",
     ]
-    assert chief[2:] == ["- User: CEO", "- Brands: all brands"]
+    assert chief[2:-2] == ["- User: CEO", "- Brands: all brands"]
+    assert "saved answer style: format not saved (standard), depth not saved (standard)" in chief[-2]
+    assert "wins over the saved style" in chief[-1]
 
 
 @pytest.mark.parametrize(
@@ -371,7 +374,7 @@ async def test_no_tool_accepts_an_identity(deps):
 
     await run_analyst("Hi", [], deps, FunctionModel(model))
     reports = {"this_conversation", "report_id", "report_ids"}
-    assert names == {"sql", "purpose", "title", "text", "version_of"} | reports
+    assert names == {"sql", "purpose", "title", "text", "version_of"} | reports | {"preference", "value", "lasting"}
 
 
 # Output check

@@ -13,7 +13,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from pydantic_ai import capture_run_messages
@@ -50,6 +50,8 @@ from assistant.models import (
     GateResult,
     Label,
     PendingDeletion,
+    Preferences,
+    Rating,
     Reply,
     Report,
     ReportInfo,
@@ -64,7 +66,7 @@ from assistant.safety.gate import MAX_RECENT, GateUnavailable
 from assistant.safety.masking import Masker, _clean, mask_patterns
 from assistant.storage.store import Message, Store
 from assistant.tracing.export import build_sender
-from assistant.tracing.trace import TurnRecorder, write_record
+from assistant.tracing.trace import CUT_MARK, TurnRecorder, read_records, write_record
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +83,7 @@ _GATE_S = 30
 _mask_lock = threading.Lock()
 _TITLE_CHARS = 60
 _REPORT_TITLE_CHARS = 120
+_COMMENT_CHARS = 1000
 
 BUSY_TEXT = "I am still working on your last question. Wait for the answer, or stop it first."
 EMPTY_TEXT = "Please type a question, for example: How much did we sell last month?"
@@ -103,6 +106,14 @@ CANCELLED_TEXT = "Cancelled. Nothing was deleted."
 NOT_WAITING_TEXT = "This deletion request is no longer open, so nothing more was deleted."
 ALREADY_GONE_TEXT = "These reports no longer exist, so there is nothing to delete."
 NOT_DELETED_TEXT = "Something went wrong. Check your list of saved reports to see whether they were deleted."
+OFFER_TEXTS = {
+    "table": "You often ask for tables. Should I always use them? Just say yes.",
+    "bullets": "You often ask for bullet points. Should I always use them? Just say yes.",
+    "text": "You often ask for plain text. Should I always use it? Just say yes.",
+    "short": "You often ask for short answers. Should I always keep them short? Just say yes.",
+    "standard": "You often ask for answers of normal length. Should I always write them like that? Just say yes.",
+    "detailed": "You often ask for detailed answers. Should I always give them? Just say yes.",
+}
 _YES = {"yes", "y", "yes please"}
 _NO = {"", "no", "n", "no thanks", "no thank you", "cancel"}  # "": just Enter
 FAILURE_TEXTS = {
@@ -293,6 +304,20 @@ def _has_private(masker: Masker, texts: list[str | None]) -> bool:
     return any(masker.find_private(text) for text in texts if text)
 
 
+def _with_offer(messages: list[ModelMessage], offer: str) -> list[ModelMessage]:
+    """The turn with the offer below its answer, so that the agent understands a later "yes"."""
+    last = messages[-1]
+    if isinstance(last, ModelResponse):  # the answer came as plain text
+        return [*messages[:-1], replace(last, parts=[*last.parts, TextPart(offer)])]
+    for part in last.parts:
+        if isinstance(part, ToolReturnPart) and part.tool_name == REPLY_TOOL:
+            part.content = (
+                f'{part.content} Below the reply, the system asked the user: "{offer}" This is not part of the reply, '
+                "so never save it in a report. If the user agrees, call set_preference with lasting true."
+            )
+    return messages
+
+
 def _history_json(messages: list[ModelMessage], masker: Masker) -> str | None:
     """The turn as later turns see it. None if the model put private data into a tool call."""
     calls = [part for message in messages for part in message.parts if isinstance(part, ToolCallPart)]
@@ -320,6 +345,7 @@ class Assistant:
         self._runner = runner
         self._warehouse: Warehouse | None = None  # see _connect
         self._bucket = Bucket(settings)
+        self._rating_lock = asyncio.Lock()
         self._model_problems: list[str] = []
         self._main_model = main_model or self._build_model(settings.main_models, _MAIN_REQUEST_S)
         self._gate_model = gate_model or self._build_model(settings.gate_models, _GATE_REQUEST_S)
@@ -458,6 +484,47 @@ class Assistant:
             opened._masker.keep_numbers(message.text)
         return opened, messages
 
+    # Ratings, without a model, and also while the user is blocked or a question runs
+
+    async def rate(self, session: Session, answer_id: str, rating: Rating | None, comment: str = "") -> bool:
+        """Rate one of the user's own answers, from any chat. None removes the rating and its comment.
+
+        False: no such answer, not the user's, or it cannot be rated. Raises ValueError if the comment is too
+        long, and sqlite3.Error if the rating cannot be stored, also because its comment could not be masked.
+        """
+        if len(comment) > _COMMENT_CHARS:
+            raise ValueError(f"a comment can have at most {_COMMENT_CHARS:,} characters")
+        user_id = session.scope.user_id
+        async with self._rating_lock:  # in the order of the clicks: a removal must not overtake the rating
+            if rating is None:
+                return self._store.rate(user_id, answer_id, None)
+            masked = await self._mask_comment(session._masker, comment)
+            records = await asyncio.to_thread(read_records, self._settings.trace_path)
+            record = next((r for r in records if r.turn_id == answer_id and r.user_id == user_id), None)
+            if record is None:
+                return self._store.rate(user_id, answer_id, rating, masked)
+            # Only the question and the queries that worked may leave the record: the rest can hold figures of a brand.
+            question = record.question or record.message  # the message if the safety check refused it
+            queries = [s.detail["sql"] for s in record.steps if s.kind == "query" and s.error is None]
+            whole = [sql for sql in dict.fromkeys(queries) if not sql.endswith(CUT_MARK)]
+            return self._store.rate(user_id, answer_id, rating, masked, record.code, question, whole)
+
+    @staticmethod
+    async def _mask_comment(masker: Masker, comment: str) -> str:
+        """New names are found by a new masker: a false alarm that the session's masker learns would block later
+        answers."""
+
+        def mask() -> str:  # a closure, as in _mask
+            text = comment.encode("utf-8", "replace").decode()  # half characters, which SQLite cannot store
+            with _mask_lock:
+                return Masker().mask(masker.mask_known(text))
+
+        try:
+            return await asyncio.to_thread(mask)
+        except Exception as error:
+            logger.error("Masking a comment failed: %s", type(error).__name__)
+        raise sqlite3.OperationalError("the comment could not be masked")  # out here, without the error's text
+
     # One turn
 
     async def send(
@@ -588,6 +655,7 @@ class Assistant:
             on_progress=turn.on_progress,
             deadline=turn.started + self._settings.query_phase_s,
             examples=[match.trio for match in search.matches],
+            preferences=self._preferences(session),
         )
         try:
             outcome = await run_analyst(question, self._history(session), turn.deps, self._main_model)
@@ -603,6 +671,14 @@ class Assistant:
             logger.error("Private data in a finished reply")
             raise _End("failed", NOT_SHOWN_TEXT, FailureReason.internal_error)
         return outcome
+
+    def _preferences(self, session: Session) -> Preferences | None:
+        """The user's saved answer style. A failure costs the style, never the answer: then None."""
+        try:
+            return self._store.get_preferences(session.scope.user_id)
+        except Exception as error:
+            logger.error("Reading the preferences failed: %s", type(error).__name__)
+            return None
 
     async def _find_examples(self, turn: _Turn, question: str) -> Search:
         if not self._settings.use_golden_bucket:
@@ -820,7 +896,8 @@ class Assistant:
     def _finish(self, session: Session, turn: _Turn, end: Outcome | PendingDeletion | _End) -> TurnResult:
         """Save, store and trace. No failure in here may lose the answer."""
         code, reply, message, history = turn.recorder.code, None, None, turn.history
-        pending = traced = None
+        pending = traced = offer = None
+        can_rate = False
         if isinstance(end, Outcome) and end.to_delete:
             end = self._request_deletion(session, turn, end)
             history = turn.history
@@ -833,13 +910,19 @@ class Assistant:
             reply, failure = self._save_report(session, turn, end)
             status, shown = "partial" if reply.missing else "ok", _as_text(reply)
             history = end.messages
+            can_rate = reply.kind != "question"
+            if status == "ok" and reply.kind in ("answer", "report"):
+                offer = self._offer(session, turn)
         else:
             status, failure = end.status, end.failure
             shown = message = f"{end.text} (Code: {code})" if status == "failed" else end.text
             if status == "refused" and turn.label in (Label.off_topic, Label.malicious):
                 history = [ModelRequest.user_text_prompt(REFUSED_MESSAGE), ModelResponse(parts=[TextPart(shown)])]
-        if turn.message is not None:
-            self._store_messages(session, turn, shown, status, history)
+                can_rate = failure is None  # not the text of a block that starts with this message
+        text = shown
+        if offer:  # shown even if the messages cannot be stored: it is never made again
+            text, history = f"{shown}\n\n{offer}", _with_offer(history, offer)
+        rateable = turn.message is not None and self._store_messages(session, turn, text, status, history, can_rate)
         self._write_trace(turn.recorder, status, failure, traced or shown)
         return TurnResult(
             status=status,
@@ -848,7 +931,28 @@ class Assistant:
             message=message,
             code=code,
             saved_report_id=turn.saved[-1].report_id if turn.saved else None,
+            answer_id=turn.recorder.turn_id if rateable else None,
+            offer=offer,
         )
+
+    def _offer(self, session: Session, turn: _Turn) -> str | None:
+        """After enough requests for the same style: ask, once ever for each kind, whether to always use it.
+
+        At most one for each answer. A second kind keeps its offer for its next request.
+        """
+        for kind, value in turn.deps.style_requests.items():
+            try:
+                with _step(turn, "save", "offer") as step:
+                    made = self._store.add_offer(
+                        session.scope.user_id, kind, value, self._settings.requests_before_offer
+                    )
+                    step.detail.update(value=value, made=made)
+            except Exception as error:
+                logger.error("Recording an offer failed: %s", type(error).__name__)
+                continue
+            if made:
+                return OFFER_TEXTS[value]
+        return None
 
     def _write_trace(
         self, recorder: TurnRecorder, status: TurnStatus, failure: FailureReason | None, shown: str
@@ -895,16 +999,28 @@ class Assistant:
         return reply, outcome.failure
 
     def _store_messages(
-        self, session: Session, turn: _Turn, shown: str, status: TurnStatus, history: list[ModelMessage] | None
-    ) -> None:
+        self,
+        session: Session,
+        turn: _Turn,
+        shown: str,
+        status: TurnStatus,
+        history: list[ModelMessage] | None,
+        can_rate: bool,
+    ) -> bool:
+        """Whether the answer is stored and can be rated."""
+        rateable = False
         user_id, chat_id, turn_id = session.scope.user_id, session.chat_id, turn.recorder.turn_id
         try:
             with _step(turn, "save", "messages"):
                 model_history = _history_json(history, session._masker) if history else None
                 is_first = not self._store.list_messages(user_id, chat_id)
                 self._store.add_message(user_id, chat_id, turn_id, "user", turn.message, status)
-                self._store.add_message(user_id, chat_id, turn_id, "assistant", shown, status, model_history)
+                self._store.add_message(
+                    user_id, chat_id, turn_id, "assistant", shown, status, model_history, can_rate
+                )
+                rateable = can_rate
                 if is_first:
                     self._store.set_chat_title(user_id, chat_id, _shorten(turn.message, _TITLE_CHARS))
         except Exception as error:
             logger.error("Storing the messages failed: %s", type(error).__name__)
+        return rateable

@@ -12,6 +12,7 @@ The scripted models decide by words in the message, never by call order. The fir
     save         one query, then saves a report with the tool and answers "Done.", with "slow" after about 6 seconds
     report       a report, which the core saves; every one has a new title
     table        one query, then a Markdown table
+    column       asks for a table for this answer only (set_preference), then as "table"
     slow         one query, then an answer after about 6 seconds
     choices      a question with 3 choices; none of them is a keyword
     script       an answer with <script>, <img onerror> and an image on another host
@@ -118,12 +119,14 @@ def _main_model(slow_s: float) -> FunctionModel:
             if _said("slow", question):
                 await asyncio.sleep(slow_s)
             return reply("Done.")
-        if any(_said(word, question) for word in ("report", "table", "slow")):
+        if _said("column", question) and "set_preference" not in done:
+            return call("set_preference", {"preference": "format", "value": "table", "lasting": False})
+        if any(_said(word, question) for word in ("report", "table", "column", "slow")):
             if "run_query" not in done:
                 return query
             if _said("report", question):
                 return reply(TABLE, "report", title=f"Sales report {next(numbers)}")
-            if _said("table", question):
+            if _said("table", question) or _said("column", question):
                 return reply(TABLE)
             await asyncio.sleep(slow_s)
             return reply("The slow answer is ready.")

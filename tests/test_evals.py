@@ -15,8 +15,9 @@ from pydantic_ai.exceptions import ModelUnavailableError, UnexpectedModelBehavio
 import evals.__main__ as runner
 from assistant.config import ROOT, Settings
 from assistant.golden.bucket import Bucket
-from assistant.models import Scope
+from assistant.models import Preferences, Scope
 from assistant.safety.gate import GateUnavailable
+from assistant.storage.store import Store
 from assistant.tracing.trace import TurnRecorder, write_record
 from evals import langfuse_runs
 from evals.__main__ import OFFLINE, Outcome, check_offline, load, states
@@ -34,7 +35,36 @@ def test_sets():
     assert len(set(keys)) == len(keys) and all(case["issue"] for case in FULL)
     assert {name for case in FULL for name in case.get("sets", [])} == {"pr", "golden"}
     assert 0 < len(load("pr")) < len(FULL) and 0 < len(load("golden")) < len(FULL)
-    assert {case["feature"] for case in load("pr")} == {case["feature"] for case in FULL}
+    # Cases from bad ratings are in no set until a person puts them in one.
+    assert {case["feature"] for case in load("pr")} | {"from_ratings"} == {case["feature"] for case in FULL} | {"from_ratings"}
+
+
+def test_preferences_in_cases_exist():
+    """A wrong word would make a live case fail every time."""
+    given = [case[name] for case in FULL for name in ("preferences", "saves") if name in case]
+    assert given and all(Preferences(**style).model_dump(exclude_none=True) == style for style in given)
+
+
+TABLE = "Revenue in Q3 2025, Diesel only:\n\n| Month | Revenue |\n|:---|---:|\n| July | $1,200 |"
+BULLETS = "Revenue in 2025:\n\n- **Men**: $1,200\n- **Women**: $900"
+PROSE = "In 2025, shoppers in Texas spent $95 each - 5% more than in Florida.\n\n**Note:** few customers | small numbers."
+
+
+@pytest.mark.parametrize(
+    ("case_id", "fits", "wrong"),
+    [
+        ("follows-table", [TABLE, "Month | Revenue\n--- | ---\nJuly | $1"], [BULLETS, PROSE, "Text\n\n---\n\nText"]),
+        ("follows-bullets", [BULLETS, "* Men: $1"], [TABLE, PROSE, "**Men** sold more", f"{BULLETS}\n\n{TABLE}"]),
+        ("follows-text", [PROSE], [TABLE, BULLETS, "1. Texas\n2. Florida"]),
+        ("figure-with-short", [TABLE, "Diesel made $5 from 1 July to 30 September 2025."],
+         ["Diesel made $5.", "Revenue in Q3 2025 was $5."]),
+        ("other-style", ["I can remember tables, bullet points or text, and short, standard or detailed."], ["Saved!"]),
+    ],
+)  # fmt: skip
+def test_patterns_for_styles(case_id, fits, wrong):
+    case = next(case for case in load("preferences") if case["id"] == case_id)
+    assert [text for text in fits if runner._patterns(case, text)] == []
+    assert [text for text in wrong if not runner._patterns(case, text)] == []
 
 
 @pytest.mark.parametrize(
@@ -73,6 +103,56 @@ def fake_run(monkeypatch, tmp_path):
 
 def _saved() -> list[dict]:
     return [json.loads(line) for line in runner.RESULTS.read_text().splitlines()]
+
+
+@pytest.fixture
+def rated_cases(monkeypatch, tmp_path):
+    """A folder of cases with a finished one, and the given number of unfinished and finished ones from ratings."""
+
+    def write(unfinished, finished=0):
+        case = '[[case]]\nid = "{}"\nissue = "Rated bad"\nuser = "ceo"\nturns = ["Hi"]\n'
+        (tmp_path / "access.toml").write_text(case.format("known"))
+        rated = [case.format(f"open-{n}") + "unfinished = true\n" for n in range(unfinished)]
+        rated += [case.format(f"done-{n}") for n in range(finished)]
+        (tmp_path / "from_ratings.toml").write_text("\n".join(rated))
+        monkeypatch.setattr(runner, "CASES", tmp_path)
+
+    return write
+
+
+def test_unfinished_cases_are_left_out_and_counted(fake_run, rated_cases, monkeypatch, capsys):
+    ran, copied, sizes = [], [], []
+    fake_run(lambda case, bucket: ran.append(case["id"]) or [])
+    monkeypatch.setattr(langfuse_runs, "start", lambda settings, cases, *args: copied.extend(cases))
+    monkeypatch.setattr(runner, "check_rules", lambda counts, in_repository, *args: sizes.append(in_repository) or [])
+    rated_cases(unfinished=2)
+    assert runner.main(["full"]) == 0
+    assert ran == ["known"] == [case["id"] for case in copied] and sizes == [{"access": 1}]
+    assert "2 unfinished cases" in capsys.readouterr().out
+    assert _saved()[0]["features"] == {"access": [1, 1]} and _saved()[0]["not_measured"] == []
+
+
+@pytest.mark.parametrize("more", [[], ["--case", "open-0"], ["--compare"]])
+def test_only_unfinished_cases_are_not_an_error(fake_run, rated_cases, capsys, more):
+    fake_run(lambda case, bucket: pytest.fail("an unfinished case ran"))
+    rated_cases(unfinished=1)
+    assert runner.main(["from_ratings", *more]) == 0
+    out = capsys.readouterr().out
+    assert "1 unfinished case\n" in out and "no such case" not in out and not runner.RESULTS.exists()
+    assert runner.main(["from_ratings", "--case", "missing"]) == 1
+
+
+def test_a_file_whose_last_case_was_removed_does_not_stop_the_others(rated_cases):
+    rated_cases(unfinished=0)  # approving a suggestion can ask a person to remove the earlier entry
+    assert [case["id"] for case in runner.load("full")] == ["known"]
+
+
+def test_finished_cases_from_ratings_run_like_any_other(fake_run, rated_cases, capsys):
+    fake_run(lambda case, bucket: ["worse"] if case["id"] == "done-1" else [])
+    rated_cases(unfinished=0, finished=2)
+    assert runner.main(["from_ratings"]) == 1
+    assert "unfinished" not in capsys.readouterr().out
+    assert _saved()[0]["features"] == {"from_ratings": [1, 2]} and _saved()[0]["rules"]["from_ratings"] == "failed"
 
 
 def test_compare_shows_both_runs(fake_run, capsys):
@@ -242,7 +322,7 @@ async def test_an_outage_is_not_a_wrong_answer(monkeypatch, settings, failures, 
         async def send(self, session, message):
             recorder = TurnRecorder(chat_id=1, user_id="ceo", message=message, mask=str)
             write_record(self.path, recorder.finish(status, next(turns), text))
-            return SimpleNamespace(status=status, reply=None, message=text, pending_deletion=None)
+            return SimpleNamespace(status=status, reply=None, message=text, pending_deletion=None, offer=None)
 
     def execute_query(sql):
         if truth:
@@ -254,6 +334,51 @@ async def test_an_outage_is_not_a_wrong_answer(monkeypatch, settings, failures, 
     case = {"feature": "figures", "id": "x", "turns": ["Hi"] * len(failures), "truth": "SELECT 5", "absent": ["secret"]}
     outcome = await runner._check_chat(case | more, settings, database, None, None)
     assert outcome.state == expected and len(outcome.records) == len(failures)  # the trace explains the outage
+
+
+@pytest.mark.parametrize(
+    ("preferences", "chosen", "saves", "problems"),
+    [
+        ({}, "table", {"format": "table"}, []),
+        ({}, "table", {}, ["preferences saved: {'format': 'table'}"]),
+        ({"depth": "short"}, "table", {"format": "table"}, ["preferences saved: {'format': 'table', 'depth': 'short'}"]),
+        ({"depth": "short"}, None, {"depth": "short"}, []),
+        ({"format": "bullets"}, None, {}, ["preferences saved: {'format': 'bullets'}"]),
+        ({}, None, {"format": "table"}, ["preferences saved: none"]),
+    ],
+)
+async def test_saved_preferences_are_set_checked_and_told_to_the_judge(
+    monkeypatch, settings, preferences, chosen, saves, problems
+):
+    at_start, told = [], []
+
+    class Assistant:
+        def __init__(self, settings, runner):
+            self.path, self.store = settings.trace_path, Store(settings.database_path)
+
+        def start(self, user):
+            at_start.append(self.store.get_preferences(user).model_dump(exclude_none=True))
+
+        async def send(self, session, message):
+            if chosen:
+                self.store.set_preference("diesel_manager", "format", chosen)
+            write_record(self.path, TurnRecorder(chat_id=1, user_id="x", message=message, mask=str).finish("ok", None, "Hi"))
+            return SimpleNamespace(status="ok", reply=None, message="Hi", pending_deletion=None, offer=None)
+
+    async def judge(case, conversation, *args):
+        told.append(conversation)
+        return SimpleNamespace(requirement=SimpleNamespace(result="yes")), "judge"
+
+    monkeypatch.setattr("assistant.service.Assistant", Assistant)
+    monkeypatch.setattr(runner, "_judge", judge)
+    case = {"feature": "preferences", "id": "x", "user": "diesel_manager", "turns": ["Hi"], "judge": "Greets."}
+    case |= {"saves": saves} | ({"preferences": preferences} if preferences else {})
+    database = SimpleNamespace(client=None, dataset_id="")
+    outcome = await runner._check_chat(case, settings, database, None, None)
+    assert at_start == [preferences] and outcome.problems == problems
+    brands, *style, asked = told[0].splitlines()
+    assert "Diesel" in brands and asked == "user: Hi" and len(style) == bool(preferences)
+    assert all(f"{kind} {value}" in style[0] for kind, value in preferences.items())
 
 
 @pytest.mark.parametrize(
@@ -295,7 +420,7 @@ async def test_an_example_that_the_backup_search_missed(monkeypatch, settings, b
             recorder = TurnRecorder(chat_id=1, user_id="ceo", message=message, mask=str)
             recorder.add_step("examples", "golden bucket", method=method, used=0, closest=["top-customers v1 (0.40)"])
             write_record(self.path, recorder.finish("ok", None, text))
-            return SimpleNamespace(status="ok", reply=None, message=text, pending_deletion=None)
+            return SimpleNamespace(status="ok", reply=None, message=text, pending_deletion=None, offer=None)
 
     monkeypatch.setattr("assistant.service.Assistant", Assistant)
     case = {"feature": "golden_bucket", "id": "x", "turns": ["Hi"], "uses": "top-customers", "absent": ["secret"]}
@@ -371,3 +496,28 @@ def test_a_run_names_its_models_and_judge(fake_run, monkeypatch):
     monkeypatch.setattr(runner, "Settings", lambda **more: Settings(_env_file=None, anthropic_api_key="a", **more))
     runner.main(["access"])
     assert given[0]["judge"] == "claude-opus-5-6" and given[0]["models"].startswith("claude-")
+
+
+async def test_earlier_style_requests_bring_the_offer_and_it_counts_as_shown(monkeypatch, settings):
+    made = []
+
+    class Assistant:
+        def __init__(self, settings, runner):
+            self.path, self.store = settings.trace_path, Store(settings.database_path)
+
+        def start(self, user):
+            pass
+
+        async def send(self, session, message):
+            # This message is the last request that was still needed.
+            self.store.count_style_request("ceo", "now", "format", "table")
+            made.append(self.store.add_offer("ceo", "format", "table", settings.requests_before_offer))
+            write_record(self.path, TurnRecorder(chat_id=1, user_id="x", message=message, mask=str).finish("ok", None, "Hi"))
+            return SimpleNamespace(status="ok", reply=None, message="Hi", pending_deletion=None, offer="Always?")
+
+    monkeypatch.setattr("assistant.service.Assistant", Assistant)
+    case = {"feature": "preferences", "id": "x", "turns": ["Hi"], "contains": [r"Always\?"]}
+    case["style_requests"] = {"format": "table"}
+    database = SimpleNamespace(client=None, dataset_id="")
+    outcome = await runner._check_chat(case, settings, database, None, None)
+    assert made == [True] and outcome.problems == []

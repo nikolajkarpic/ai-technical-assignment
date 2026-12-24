@@ -13,9 +13,9 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError
 from pydantic_ai import (
     Agent,
     ApprovalRequired,
@@ -48,7 +48,17 @@ from assistant.data.sql_guard import TABLES, ForbiddenQuery
 from assistant.data.warehouse import DatabaseDown, FixableQuery, QueryTimeout, Warehouse
 from assistant.golden.bucket import Trio
 from assistant.llm.models import classify_error, estimate_cost
-from assistant.models import FailureReason, QueryResult, Reply, Report, ReportInfo, Scope
+from assistant.models import (
+    AnswerFormat,
+    Depth,
+    FailureReason,
+    Preferences,
+    QueryResult,
+    Reply,
+    Report,
+    ReportInfo,
+    Scope,
+)
 from assistant.safety.masking import Masker
 from assistant.storage.store import Store
 from assistant.tracing.trace import TurnRecorder
@@ -120,6 +130,8 @@ class Deps(BaseModel):
     on_progress: Callable[[str], None]
     deadline: float  # time.monotonic() value at which queries must stop
     examples: list[Trio] = Field(default_factory=list)  # from the Golden Bucket, best first
+    # As saved when the turn began. Never changed during it, for the same reason as `_now`.
+    preferences: Preferences | None = Field(default_factory=Preferences)  # None: could not be read
 
     # Fixed for the turn: Claude rejects its earlier thinking when the instructions change between requests.
     _now: datetime = PrivateAttr(default_factory=lambda: datetime.now(UTC))
@@ -135,6 +147,9 @@ class Deps(BaseModel):
     _failure: FailureReason | None = PrivateAttr(None)
     _saved: list[ReportInfo] = PrivateAttr(default_factory=list)
     _to_delete: list[int] = PrivateAttr(default_factory=list)  # found, not confirmed
+    _changed_preferences: Preferences | None = PrivateAttr(None)  # what applies after a change in this turn
+    _changed_kinds: set[str] = PrivateAttr(default_factory=set)  # saved or reset in this turn
+    _style_requests: dict[str, str] = PrivateAttr(default_factory=dict)  # kind and value, for this answer only
 
     @property
     def saved(self) -> list[ReportInfo]:
@@ -145,6 +160,11 @@ class Deps(BaseModel):
     def query_worked(self) -> bool:
         """Whether a query has worked in this turn."""
         return self._query_worked
+
+    @property
+    def style_requests(self) -> dict[str, str]:
+        """The counted requests of this turn, without a kind that the user has also saved or reset in it."""
+        return {kind: value for kind, value in self._style_requests.items() if kind not in self._changed_kinds}
 
 
 class Outcome(BaseModel):
@@ -229,6 +249,12 @@ analyst = Agent(
 )
 
 
+def _style(preferences: Preferences | None) -> str:
+    if preferences is None:
+        return "could not be read, so use the standard style, and say so if the user asks about it"
+    return ", ".join(f"{kind} {value or 'not saved (standard)'}" for kind, value in preferences)
+
+
 @analyst.instructions
 def _session(ctx: RunContext[Deps]) -> str:
     scope, now = ctx.deps.scope, ctx.deps._now
@@ -241,9 +267,20 @@ def _session(ctx: RunContext[Deps]) -> str:
         f"- The current year is {now.year} and not finished. {now.year - 1} and all years before it are finished.",
         f"- User: {scope.name}",
         f"- Brands: {brands}",
+        # Otherwise a detailed report runs into the limit, and is then incomplete and not saved.
+        f"- At most {ctx.deps.settings.max_queries} queries can run for one message, corrections not counted. Plan for "
+        "that, also for a detailed report: choose the most useful ones, stop in time and write the reply. What you did "
+        "not look into and nobody asked for is a next step, not missing data.",
     ]
     if not scope.all_brands:
         lines.append("- All figures cover only these brands. Say so in your answer.")
+    lines += [
+        f"- The user's saved answer style: {_style(ctx.deps.preferences)}. This is current: ignore what earlier turns "
+        "say about it. Only a set_preference result for the current message is newer.",
+        "- What the current message asks for wins over the saved style. The saved style wins over the style of an "
+        "analyst example, and that wins over the standard style. This is about style only: always keep the period, the "
+        "definitions that matter, the brands covered and what is missing.",
+    ]
     return "\n".join(lines)
 
 
@@ -400,6 +437,63 @@ async def save_report(ctx: RunContext[Deps], title: str, text: str, version_of: 
         step.detail["report_id"] = info.report_id
     deps._saved.append(info)
     return info
+
+
+def _count_style_request(deps: Deps, kind: str, value: str) -> None:
+    """Count a style that differs from the saved one. A failure only delays the offer to save it."""
+    saved = deps._changed_preferences or deps.preferences
+    if saved is None or (getattr(saved, kind) or "standard") == value:  # nothing saved means standard
+        return
+    try:
+        deps.store.count_style_request(deps.scope.user_id, deps.recorder.turn_id, kind, value)
+        deps._style_requests[kind] = value
+    except sqlite3.Error as error:
+        logger.error("Counting a style request failed: %s", type(error).__name__)
+
+
+@analyst.tool(sequential=True)
+async def set_preference(
+    ctx: RunContext[Deps],
+    preference: Literal["format", "depth"],
+    value: Literal[AnswerFormat, Depth, "reset"],
+    lasting: bool,
+) -> str:
+    """Record how the user wants answers to look. Call it once for each preference. No other style can be saved.
+
+    Args:
+        preference: "format" or "depth".
+        value: For format: table, bullets or text. For depth: short, standard or detailed. "reset" forgets the saved one.
+        lasting: True to save it for all later answers, such as "always" or "from now on". False for this answer only.
+    """
+    # async without any await, as in save_report.
+    deps = ctx.deps
+    with deps.recorder.step("tool", "set_preference", preference=preference, value=value, lasting=lasting):
+        reset = value == "reset"
+        if reset and not lasting:
+            raise ModelRetry("A reset is always lasting. For this answer only, give the style the user wants instead.")
+        try:
+            Preferences.model_validate({} if reset else {preference: value})
+        except ValidationError:
+            raise ModelRetry(
+                "This value does not fit. format: table, bullets or text. depth: short, standard or detailed."
+            ) from None
+        if not lasting:
+            _count_style_request(deps, preference, value)
+            done = f"For this answer only: {preference} {value}. Nothing was saved."
+        else:
+            try:
+                deps._changed_preferences = deps.store.set_preference(
+                    deps.scope.user_id, preference, None if reset else value
+                )
+            except sqlite3.Error as error:
+                logger.error("Saving a preference failed: %s", type(error).__name__)
+                raise ToolFailed(
+                    f"The {preference} preference could not be changed. Tell the user that it was not saved, and still "
+                    "answer the rest of the message, in the style the user asked for."
+                ) from None
+            deps._changed_kinds.add(preference)
+            done = f"Reset: {preference}." if reset else f"Saved: {preference} {value}."
+    return f"{done} The saved style is now: {_style(deps._changed_preferences or deps.preferences)}."
 
 
 # Saved reports. The user always comes from the session, and the store looks only at that user's reports.
@@ -625,11 +719,23 @@ def _check_years(ctx: RunContext[Deps], text: str) -> None:
         )
 
 
+def _saves_preference(message: ModelMessage) -> bool:
+    """Whether a response saves a preference. A reply in the same response cannot know whether that worked."""
+    return any(
+        isinstance(part, ToolCallPart)
+        and part.tool_name == set_preference.__name__
+        and part.args_as_dict().get("lasting") is not False
+        for part in message.parts
+    )
+
+
 @analyst.output_validator
 def _check_reply(ctx: RunContext[Deps], reply: Reply) -> Reply:
     deps = ctx.deps
     if deps._to_delete:  # called together with the reply: the user must see the list, not a text about it
         raise ModelRetry("The user is asked to confirm the deletion first.")
+    if _saves_preference(ctx.messages[-1]) and not ctx.last_attempt:
+        raise ModelRetry("You replied before you saw the result of set_preference. Read it, then send your reply again.")
     shown = [reply.text, reply.title or "", reply.missing or "", *reply.choices]
     if kinds := sorted({kind for text in shown for kind in deps.masker.find_private(text)}):
         deps.recorder.add_step("check", "private data in the reply", kinds=kinds)

@@ -189,15 +189,17 @@ The model understands the request. Code finds the reports, asks for confirmation
 **User level: noticing patterns**
 
 - **R4.7** Single-answer style requests are counted. After 3 of the same kind (configurable), the
-  agent offers to make it the default, and saves it only if the user agrees. If the user declines, it
-  does not ask again for that preference.
+  agent offers to make it the default, and saves it only if the user agrees. It offers
+  this once per preference: if the user declines or ignores the offer, it does not ask again.
 
 **System level: ratings**
 
 - **R4.8** Users can rate an answer as good or bad, with an optional comment, in the CLI and the web
   chat. The rating is linked to the trace of the answer.
-- **R4.9** A good rating creates a suggested Golden Bucket trio, with figures and PII removed. It is
-  not used until it is approved (R1.11). In the prototype, a person approves it.
+- **R4.9** A good rating creates a suggested Golden Bucket trio with only the masked question and its SQL,
+  never the answer. It is not used until it is approved (R1.11). In the prototype, a person approves it
+  as a draft, writes the report part, marks it as approved on their own computer, runs the evaluation, and commits it only if
+  nothing got worse.
 - **R4.10** A bad rating creates a suggested evaluation case, which a person completes with the
   expected behavior.
 - **R4.11** One command lists the suggestions and approves or rejects them. It is separate from the

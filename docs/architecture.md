@@ -34,7 +34,7 @@ flowchart LR
     AG -->|"masked text"| VX
     AG -->|"SQL + user's JWT"| DS
     AG -->|"request + user's JWT"| RS
-    AG -->|"chats, preferences,<br/>trio search"| PG
+    AG -->|"chats, preferences,<br/>ratings, trio search"| PG
     DS -->|"limited, read-only query"| BQ
     RS --> PG
     JOB -->|"search index"| PG
@@ -58,8 +58,8 @@ passwords and keys to the services and is left out of the diagram to keep it rea
 
 ### Localhost (prototype)
 
-The CLI, web chat, Agent API, agent core, sample trios and Langfuse are built. Still planned: one Docker Compose setup for
-everything, preferences and ratings.
+The CLI, web chat, Agent API, agent core, sample trios, preferences, ratings and Langfuse are built. Still planned: one
+Docker Compose setup for everything.
 
 ```mermaid
 flowchart LR
@@ -74,7 +74,7 @@ flowchart LR
         end
         CORE["<b>Agent core</b> (Python)<br/>masking, check, analyst agent,<br/>all six tools"]
         CFG[/"Config file<br/>demo executives and brands"/]
-        DB[("SQLite<br/>chats, reports, preferences,<br/>ratings")]
+        DB[("SQLite<br/>chats, reports, preferences,<br/>ratings, suggestions")]
         GB[/"Six sample trios"/]
         LOG[/"Local trace file"/]
     end
@@ -90,7 +90,8 @@ flowchart LR
     CFG --> CORE
     CORE <--> DB
     CORE --> GB
-    CORE --> LOG
+    CORE <-->|"written, read for a rating"| LOG
+    CLI -->|"approve adds a draft"| GB
     CORE -.->|"masked traces"| LF
     CORE -->|"masked text"| LLM
     CORE -->|"limited, read-only query"| BQ
@@ -112,6 +113,7 @@ The browser talks only to the Next.js server, which signs a token that is valid 
 request on. The Agent API checks the token and runs each question in the background, so a reload does not lose it.
 Progress and the finished answer arrive as server-sent events. Questions in progress are kept in the memory of one
 API process. Several copies in production would need shared state, or all requests of a user on the same copy.
+A rating is sent with `POST /answers/{answer_id}/rating` (`good`, `bad` or none, and an optional comment).
 Details: `specs/005-agent-api-web-chat/decisions.md`.
 
 ### What replaces what
@@ -218,7 +220,7 @@ The analyst agent would then call the new agent as a tool, so the rest of the sy
 | `find_reports` | Search words, or this chat | List of titles | Own reports only |
 | `open_report` | Report number | Report text | Own reports only |
 | `delete_reports` | Search words, this chat, or report numbers | Deleted, cancelled or nothing found | Own reports only, confirmation |
-| `set_preference` | Preference, value, and whether it is lasting | Saved, reset or noted | Fixed list of values |
+| `set_preference` | Preference, value, and whether it is lasting | Saved, reset or noted | Fixed list of values, user from the session |
 
 - No tool accepts a user, brand or confirmation from the agent. Those come from the session.
 - Tables, columns, definitions, preferences and trios are given to the agent as context. They need no
@@ -307,9 +309,25 @@ The agent works out what the user means. Our code finds the reports, reads the a
 | What is remembered | How |
 |---|---|
 | Earlier messages in a chat | PydanticAI message history, saved as JSON in the database |
-| User preferences | `set_preference`, with a fixed list of values |
+| User preferences | `set_preference`, with a fixed list of values, saved per user |
 | Lessons from ratings | A rating creates a suggestion. New trios follow the approval flow in section 9, and a person approves every test question |
 | Expert knowledge | Golden Bucket, see section 9 |
+
+**Preferences.** `format` is `table`, `bullets` or `text`, and `depth` is `short`, `standard` or `detailed`. The tool and the
+database accept no other value. A lasting request is saved, and `reset` forgets it. Code reads the saved values for every
+message and states them in the session part of the instructions. What the current message asks for wins over the saved style,
+which wins over the style of an analyst example, and that over the standard style. They change style only.
+
+A request for one answer is only counted, if it differs from the saved style. After 3 of the same kind (a setting), code adds
+a fixed sentence below the answer that offers to always use that style. It is made once ever for each user and for `format`
+and `depth`, and saved only if the user agrees.
+
+**Ratings.** A reply can be rated good or bad, with an optional comment of at most 1,000 characters: in the CLI with `/good`
+and `/bad`, and in the web chat with two buttons. A question back, an error or a block message cannot be rated. The comment is
+masked before it is stored and never reaches a model. `trace` shows the rating of an answer and `stats` counts them.
+
+The new tables in SQLite are `preferences`, `style_requests`, `offers`, `ratings` and `suggestions`, and `messages` has a new
+column `can_rate`. Details: `specs/003-preferences-ratings/data-model.md`.
 
 **Considered and not used: the `Memory` feature of `pydantic-ai-harness`.** It is a notebook in which the
 agent writes free-text notes that are loaded into later chats. We judged it from its documentation and
@@ -464,10 +482,11 @@ trio themselves, it would be a hundred times more.
 | Part | Production (design only) | Prototype |
 |---|---|---|
 | Trios | Many thousands, in Cloud Storage with versions | Six samples written by us, in one file in Git |
+| Brand names | Replaced by placeholders before a trio goes live | An approved trio with a word from our brand list is not used, unless it lists the word in `not_brands` |
 | Search | Meaning and words combined, in PostgreSQL with pgvector | All six compared in memory by meaning, words as backup |
 | Limits | At most three, minimum similarity, no near-repeats | At most three, minimum similarity |
 | Gaps | Counted together, sent to analysts | Stored in SQLite, listed with a command |
-| New trios | Suggested from ratings, analysts and gaps, steps 1 to 6 | A good rating creates a suggestion, and a person approves or rejects it with a command (spec 003) |
+| New trios | Suggested from ratings, analysts and gaps, steps 1 to 6 | A good rating creates a suggestion. A person approves it as a draft, completes it, sets it to approved and runs the evaluation |
 | Evaluation with and without trios | For every group of new trios | For the whole bucket, with one command |
 | Recheck, switching off, retiring | Automatic, as above | By hand: change the status in the file |
 | Review screen for analysts | Yes | No |
@@ -477,13 +496,13 @@ trio themselves, it would be a hundred times more.
 ```mermaid
 flowchart TD
     ANS["Answer to an executive"] --> RATE{"Rating"}
-    RATE -->|good| T["Suggested trio"]
+    RATE -->|good| T["Suggested trio<br/>question and SQL"]
     RATE -->|bad| E["Suggested test question"]
 
     AN["Analysts write<br/>new trios"] --> FLOW
     T --> FLOW["<b>Approval flow of section 9</b><br/>checks, judge, evaluation<br/>— Local: evaluation by command"]
     FLOW -->|low risk| GB[("<b>Golden Bucket</b><br/>Cloud Storage, indexed<br/>in PostgreSQL<br/>— Local: file")]
-    FLOW -->|high risk| REV{"<b>Analyst approves?</b><br/>— Local: a person approves every<br/>suggestion with a command"}
+    FLOW -->|high risk| REV{"<b>Analyst approves?</b><br/>— Local: approve by command,<br/>then complete the draft or case"}
     E --> REV
     REV -->|no| X["Rejected"]
     REV -->|trio| GB
@@ -509,5 +528,18 @@ flowchart TD
 The assistant never changes its own instructions. People make every change to code, prompts, models, tone
 and shared definitions, and a person approves every test question. Only new examples that are low risk go
 live without a person deciding first, and analysts check a sample of them afterwards (section 9). In every
-case, the evaluation must pass before a change goes live. In the prototype, a person approves every
-suggestion with a command (spec 003).
+case, the evaluation must pass before a change goes live.
+
+**Built in the prototype.** A rating looks up the answer in the local trace file and takes only the masked question and the
+queries that worked. A good rating suggests an example, if a query worked. A bad one suggests a test question. The same
+question rated again adds to the open suggestion, and changing or removing the last rating withdraws it. Without the trace
+record, the rating is saved but suggests nothing. `python -m assistant suggestions` lists the open ones, with what to make
+general (brands, customer IDs, amounts of money), and approves or rejects them. Approval has two steps:
+
+1. `suggestions approve` adds a draft to `golden_bucket/trios.toml`, or an unfinished case to `evals/cases/from_ratings.toml`.
+   Neither is used.
+2. A person completes it. For a trio they set the status to approved on their own computer, run `python -m evals golden`, and
+   commit only if nothing got worse.
+
+**Design only:** the review screen for analysts, regular analysis of ratings, automatic approval and ratings as scores in
+Langfuse. In production, the question and queries of a rated answer come from a database and not from the local trace file.

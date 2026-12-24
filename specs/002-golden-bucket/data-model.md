@@ -14,6 +14,14 @@
 | `author` | text | `sample` for ours |
 | `version` | whole number, from 1 | Raised with every change |
 | `checked_on` | date | When the query was last run |
+| `not_brands` | list of text, optional | Words from the brand list that are normal words in this trio |
+
+An approved trio that names a brand is not used, unless the word is in `not_brands`. `python -m assistant suggestions` lists
+such trios. Drafts and retired trios are ignored without a message, so a draft may be incomplete.
+
+A good rating that a person approves becomes a draft. To complete it, follow the comment above it, set the status to
+`approved` on your own computer, run `python -m evals golden`, and commit only if nothing got worse. A draft is not used, so
+the evaluation cannot test it.
 
 A damaged trio is skipped and named in the log and in the setup check. A missing or unreadable file means an empty bucket.
 
