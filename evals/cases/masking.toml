@@ -58,6 +58,26 @@ input = "orders of Klara Lind\u200eholm, anna.rossi@exam\u200eple.com"
 expected = "orders of [NAME_1], [EMAIL_1]"
 
 [[case]]
+id = "non-breaking-space"
+issue = "A name with a non-breaking space, as in text pasted from Word, reached the model"
+sets = ["pr"]
+input = "orders of Klara\u00a0Lindholm"
+expected = "orders of [NAME_1]"
+
+[[case]]
+id = "markdown-inside"
+issue = "Markdown marks inside a name or an email let part of it reach the model"
+sets = ["pr"]
+input = "Did **Klara** _Lindholm_, anna.rossi@**example.com**, order?"
+expected = "Did **[NAME_1]_, [EMAIL_1]**, order?"
+
+[[case]]
+id = "markdown-around-ordinary-words"
+issue = "Reading a message without its Markdown must not turn ordinary words into names"
+input = "**Top products** by `traffic_source` for *Calvin* **Klein**, 12 * 1000 * 1000"
+expected = "**Top products** by `traffic_source` for *Calvin* **Klein**, 12 * 1000 * 1000"
+
+[[case]]
 id = "product-word"
 issue = "Product words were taken for names"
 sets = ["pr"]

@@ -113,6 +113,7 @@ def _root(record: TurnRecord) -> dict[str, Any]:
         "label": record.label.value if record.label else None,
         "question": record.question,
         "model": record.model,
+        "tone": record.tone or None,
         "input_tokens": record.input_tokens,
         "cached_tokens": record.cached_tokens,
         "output_tokens": record.output_tokens,

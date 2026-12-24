@@ -13,14 +13,14 @@ the client's answers take priority over this file.
 | R5 | Resilience & Graceful Error Handling | **Build** | Yes |
 | R6 | Quality Assurance | **Build** (small version) | Yes |
 | R7 | Observability | **Build** | Yes |
-| R8 | Agility (Persona Management) | Last, only if time allows | Yes |
+| R8 | Agility (Persona Management) | **Build** (small version) | Yes |
 | R9 | Web chat | **Build** (our addition) | Yes |
 | R10 | Docker setup and user guide | **Build** (our addition) | Yes |
 | R11 | Chat history | **Build** (our addition) | Yes |
 | R12 | Models and fallbacks | **Build** | Yes |
 
 The client requires R2, R3, R5 and R7 in the prototype. We also require small
-versions of R1, R4 and R6, and we added R9 to R11. The client's four come first.
+versions of R1, R4, R6 and R8, and we added R9 to R11. The client's four come first.
 
 ## R1. Hybrid Intelligence (build a small version, design the rest)
 
@@ -341,13 +341,19 @@ a retry.
 - **R7.11** Design only: dashboards and alerts, for example when more than 10% of answers fail within
   an hour.
 
-## R8. Agility: Persona Management (design; small version last, if time allows)
+## R8. Agility: Persona Management (build a small version)
 
-- **R8.1** Non-developers can change the tone of reports without a redeployment.
-- **R8.2** Changes are versioned and can be previewed and undone.
+- **R8.1** Non-developers can change the tone of answers and reports without a redeployment. There is one
+  company-wide tone, which only the CEO can change, and an optional personal tone that replaces it for
+  that user. Both are free text of up to 500 characters.
+- **R8.2** A change is live from the next message, without a staging step, approval or evaluation.
+  Company-wide changes are versioned, and any version can be restored. A preview is optional: it is not a
+  step before release.
 - **R8.3** A tone change can never weaken the safety rules in R2 and R3.
-- **R8.4** If built: the tone is loaded from Langfuse prompt management, with a built-in default when
-  Langfuse is not running.
+- **R8.4** The tone is stored in the assistant's own database (SQLite, PostgreSQL in production), not in
+  Langfuse. A built-in default is used when no tone is saved or it cannot be read.
+- **R8.5** Design only: a separate permission in the JWT for changing the company-wide tone. The prototype
+  lets a user with all brands change it.
 
 ## R9. Web chat (build, our addition)
 

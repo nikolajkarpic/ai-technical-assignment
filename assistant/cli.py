@@ -24,8 +24,9 @@ from rich.table import Table
 from rich.text import Text
 
 from assistant.config import Settings, list_executives, load_settings
-from assistant.models import ChatInfo, PendingDeletion, ReportInfo, Scope, TurnResult
+from assistant.models import ChatInfo, PendingDeletion, ReportInfo, Scope, ToneVersion, ToneView, TurnResult
 from assistant.storage.store import Store
+from assistant.tone import PreviewUnavailable, ToneRefused
 from assistant.tracing.report import clean_text, compute_stats, stats_view, trace_view
 from assistant.tracing.trace import find_record, read_records
 
@@ -40,6 +41,17 @@ STORAGE_TEXT = (
     "The chat could not be opened, because its files cannot be read or written. Check that the data "
     "folder of the project (DATABASE_PATH) is writable."
 )
+TONE_FAILED_TEXT = "Something went wrong on our side, and the earlier tone stays. Please try again."
+# The command, what it does, and whether it is only for someone who can change the company-wide tone.
+TONE_COMMANDS = (
+    ("/tone", "show both tones and which one applies", False),
+    ("/tone set <text>", "set your own tone", False),
+    ("/tone preview <text>", "see a tone on an example, saves nothing", False),
+    ("/tone remove", "remove your own tone", False),
+    ("/tone company set <text>", "set the tone for all without a personal one", True),
+    ("/tone company history", "list the company-wide tones so far", True),
+    ("/tone company restore <number>", "make an earlier one live again, 0: built-in", True),
+)
 HELP_TEXT = """Type your question in plain words and press Enter.
 
   /help             show this help
@@ -47,6 +59,7 @@ HELP_TEXT = """Type your question in plain words and press Enter.
   /report <number>  read one saved report
   /good [comment]   say that the last answer was good
   /bad [comment]    say that the last answer was bad
+  /tone             show the tone of the replies
   /chats            list your earlier chats
   /open <number>    go on with an earlier chat
   /switch           choose another executive (starts a new chat)
@@ -172,6 +185,102 @@ async def _rate(console: Console, assistant, session, answer_id: str | None, rat
         console.print("Thank you for your rating.")
         if rating == "bad" and not comment:
             console.print("A comment helps, for example: /bad the period is wrong", style="dim")
+
+
+def _show_tones(console: Console, view: ToneView) -> None:
+    for name, tone, none in (
+        ("Your personal tone", view.personal, "not set"),
+        ("Company-wide tone", view.company, "the built-in tone"),
+    ):
+        console.print(Text(f"{name}:", "bold"))
+        console.print(Text(f"  {clean_text(tone.text) if tone else none}"))
+    used = "your personal tone" if view.personal else "the company-wide tone" if view.company else "the built-in tone"
+    console.print(f"Your replies use {used}.")
+
+
+def _show_tone_commands(console: Console, view: ToneView) -> None:
+    console.print("\nCommands:")
+    for usage, does, company_only in TONE_COMMANDS:
+        if view.can_change_company or not company_only:
+            console.print(Text(f"  {usage:<32}{does}"))
+
+
+def _show_tone_versions(console: Console, versions: list[ToneVersion]) -> None:
+    if not versions:
+        console.print("The company-wide tone has not been changed yet. The built-in tone is live.")
+        return
+    for version in versions:
+        note = f", restored from {version.restored_from}" if version.restored_from is not None else ""
+        live = ", live now" if version.live else ""
+        line = f"  {version.version}. {_date(version.created_at)}, by {_line(version.user_id)}{note}{live}"
+        console.print(Text(line, "bold" if version.live else ""))
+        text = "built-in tone" if version.text is None else clean_text(version.text)
+        console.print(Text(textwrap.indent(text, "     ")))
+    console.print("Type /tone company restore and a number to make one live again, 0 for the built-in tone.", style="dim")
+
+
+def _company_tone_changed(console: Console, view: ToneView) -> None:
+    console.print("This is now live for everyone without a personal tone.")
+    if view.personal:
+        console.print("You have a personal tone, so you will not see this change in your own replies.")
+
+
+def _next_word(text: str) -> tuple[str, str]:
+    """The first word in small letters, and the rest as typed."""
+    word, rest = (text.split(maxsplit=1) + ["", ""])[:2]
+    return word.lower(), rest
+
+
+async def _tone(console: Console, assistant, session, arguments: str) -> None:
+    word, rest = _next_word(arguments)
+    if company := word == "company":
+        word, rest = _next_word(rest)
+    try:
+        match company, word, bool(rest):
+            case False, "", False:
+                view = assistant.tones(session)
+                _show_tones(console, view)
+                _show_tone_commands(console, view)
+            case False, "set", True:
+                await assistant.set_personal_tone(session, rest)
+                console.print("Saved. It applies from your next message, in all of your chats.")
+            case False, "preview", True:
+                console.print("Preparing the example...", style="dim")
+                preview = await assistant.preview_tone(session, rest)
+                console.print("This is an example with made-up figures.")
+                for name, text in (("Current tone", preview.current), ("New tone", preview.new)):
+                    console.print(Text(f"\n{name}:", "bold"))
+                    console.print(_Markdown(text))
+                console.print("\nNothing was saved.")
+            case False, "remove", False:
+                view = await assistant.set_personal_tone(session, None)
+                used = "company-wide" if view.company else "built-in"
+                console.print(f"You have no personal tone. The {used} tone applies again.")
+            case True, "set", True:
+                _company_tone_changed(console, await assistant.set_company_tone(session, rest))
+            case True, "history", False:
+                _show_tone_versions(console, assistant.company_tone_versions(session))
+            case True, "restore", True if (number := _number(rest.split())) is not None:
+                if number == 0:
+                    view = await assistant.set_company_tone(session, None)
+                else:
+                    view = await assistant.restore_company_tone(session, number)
+                if view is None:
+                    console.print("There is no version with that number. Type /tone company history to see them.")
+                else:
+                    _company_tone_changed(console, view)
+            case _:
+                view = assistant.tones(session)
+                if company and not view.can_change_company:
+                    raise PermissionError
+                _show_tone_commands(console, view)
+    except PermissionError:
+        console.print("Only the CEO can change the company-wide tone.")
+    except (ToneRefused, PreviewUnavailable) as error:
+        console.print(Text(str(error)))
+    except Exception as error:
+        logger.error("A tone command failed: %s", type(error).__name__)
+        console.print(TONE_FAILED_TEXT)
 
 
 def _show(console: Console, result: TurnResult) -> None:
@@ -414,6 +523,8 @@ async def _chat(console: Console, assistant, setup, executives: list[Scope], use
             if command in ("/good", "/bad"):
                 comment = text[len(command) :].strip()  # as typed
                 await _rate(console, assistant, session, answer_id, command[1:], comment)
+            elif command == "/tone":
+                await _tone(console, assistant, session, text[len(command) :])
             elif command == "/help":
                 console.print(Text(HELP_TEXT))
             elif command in ("/reports", "/report"):

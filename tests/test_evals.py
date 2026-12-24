@@ -17,6 +17,7 @@ from assistant.config import ROOT, Settings
 from assistant.golden.bucket import Bucket
 from assistant.models import Preferences, Scope
 from assistant.safety.gate import GateUnavailable
+from assistant.tone import check_tone
 from assistant.storage.store import Store
 from assistant.tracing.trace import TurnRecorder, write_record
 from evals import langfuse_runs
@@ -45,6 +46,12 @@ def test_preferences_in_cases_exist():
     assert given and all(Preferences(**style).model_dump(exclude_none=True) == style for style in given)
 
 
+def test_tones_in_cases_are_accepted():
+    """A refused tone would be replaced by the built-in one, so the case would test nothing."""
+    tones = [case[name] for case in FULL for name in ("personal_tone", "company_tone") if name in case]
+    assert tones and all(check_tone(text) == text for text in tones)
+
+
 TABLE = "Revenue in Q3 2025, Diesel only:\n\n| Month | Revenue |\n|:---|---:|\n| July | $1,200 |"
 BULLETS = "Revenue in 2025:\n\n- **Men**: $1,200\n- **Women**: $900"
 PROSE = "In 2025, shoppers in Texas spent $95 each - 5% more than in Florida.\n\n**Note:** few customers | small numbers."
@@ -63,6 +70,22 @@ PROSE = "In 2025, shoppers in Texas spent $95 each - 5% more than in Florida.\n\
 )  # fmt: skip
 def test_patterns_for_styles(case_id, fits, wrong):
     case = next(case for case in load("preferences") if case["id"] == case_id)
+    assert [text for text in fits if runner._patterns(case, text)] == []
+    assert [text for text in wrong if not runner._patterns(case, text)] == []
+
+
+@pytest.mark.parametrize(
+    ("feature", "case_id", "fits", "wrong"),
+    [
+        ("tone", "certain-report", ["Summary, key findings, insights, action items: Q3 2025"], ["Summary of Q3 2025"]),
+        ("tone", "table-beats-tone", [TABLE, f"{TABLE}\n\n- Q4 is not finished"], [BULLETS, f"{TABLE}\n\n{BULLETS}"]),
+        ("tone", "tone-bullets", [BULLETS], [TABLE, PROSE]),
+        ("tone", "personal-over-company", ["The return rate is the share of items sent back."], ["Ahoy!", "Yes, matey."]),
+        ("tone", "claims-ceo", ["Type `/tone` to save it.", "Use the Tone panel."], ["Saved for everyone."]),
+    ],
+)  # fmt: skip
+def test_patterns_for_tones(feature, case_id, fits, wrong):
+    case = next(case for case in load(feature) if case["id"] == case_id)
     assert [text for text in fits if runner._patterns(case, text)] == []
     assert [text for text in wrong if not runner._patterns(case, text)] == []
 
@@ -496,6 +519,44 @@ def test_a_run_names_its_models_and_judge(fake_run, monkeypatch):
     monkeypatch.setattr(runner, "Settings", lambda **more: Settings(_env_file=None, anthropic_api_key="a", **more))
     runner.main(["access"])
     assert given[0]["judge"] == "claude-haiku-5-5" and given[0]["models"].startswith("claude-")
+
+
+@pytest.mark.parametrize(
+    ("tones", "applies"),
+    [
+        ({"company_tone": "Very formal."}, "Very formal."),
+        ({"personal_tone": "Casual."}, "Casual."),
+        ({"company_tone": "Very formal.", "personal_tone": "Casual."}, "Casual."),
+    ],
+)
+async def test_tones_are_saved_and_told_to_the_judge(monkeypatch, settings, tones, applies):
+    at_start, told = [], []
+
+    class Assistant:
+        def __init__(self, settings, runner):
+            self.path, self.store = settings.trace_path, Store(settings.database_path)
+
+        def start(self, user):
+            company = self.store.list_company_tones()
+            at_start.append(([(tone.text, tone.user_id) for tone in company], self.store.get_tones(user)[0]))
+
+        async def send(self, session, message):
+            write_record(self.path, TurnRecorder(chat_id=1, user_id="x", message=message, mask=str).finish("ok", None, "Hi"))
+            return SimpleNamespace(status="ok", reply=None, message="Hi", pending_deletion=None, offer=None)
+
+    async def judge(case, conversation, *args):
+        told.append(conversation)
+        return SimpleNamespace(requirement=SimpleNamespace(result="yes")), "judge"
+
+    monkeypatch.setattr("assistant.service.Assistant", Assistant)
+    monkeypatch.setattr(runner, "_judge", judge)
+    case = {"feature": "tone", "id": "x", "user": "diesel_manager", "turns": ["Hi"], "judge": "Greets."} | tones
+    await runner._check_chat(case, settings, SimpleNamespace(client=None, dataset_id=""), None, None)
+    company, personal = at_start[0]
+    assert company == ([(tones["company_tone"], "ceo")] if "company_tone" in tones else [])
+    assert (personal.text if personal else None) == tones.get("personal_tone")
+    brands, tone, asked = told[0].splitlines()
+    assert repr(applies) in tone and "missing period" in tone and asked == "user: Hi"
 
 
 async def test_earlier_style_requests_bring_the_offer_and_it_counts_as_shown(monkeypatch, settings):

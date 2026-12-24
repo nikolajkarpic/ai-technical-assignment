@@ -27,14 +27,14 @@ flowchart LR
         BQ[("<b>BigQuery</b><br/>private columns blocked<br/>— Local: the public dataset")]
         PG[("<b>Cloud SQL</b><br/>PostgreSQL + pgvector<br/>— Local: one SQLite file")]
         GCS[("<b>Cloud Storage</b><br/>Golden Bucket trios<br/>— Local: one file")]
-        LF["<b>Langfuse on GKE</b><br/>traces, evaluation, tone<br/>— Local: Docker Compose"]
+        LF["<b>Langfuse on GKE</b><br/>traces, evaluation<br/>— Local: Docker Compose"]
         MON["<b>Cloud Monitoring</b><br/>logs and alerts<br/>— Local: trace file, stats command"]
     end
 
     AG -->|"masked text"| VX
     AG -->|"SQL + user's JWT"| DS
     AG -->|"request + user's JWT"| RS
-    AG -->|"chats, preferences,<br/>ratings, trio search"| PG
+    AG -->|"chats, preferences, tones,<br/>ratings, trio search"| PG
     DS -->|"limited, read-only query"| BQ
     RS --> PG
     JOB -->|"search index"| PG
@@ -58,7 +58,7 @@ passwords and keys to the services and is left out of the diagram to keep it rea
 
 ### Localhost (prototype)
 
-The CLI, web chat, Agent API, agent core, sample trios, preferences, ratings and Langfuse are built. Still planned: one
+The CLI, web chat, Agent API, agent core, sample trios, preferences, ratings, tones and Langfuse are built. Still planned: one
 Docker Compose setup for everything.
 
 ```mermaid
@@ -74,7 +74,7 @@ flowchart LR
         end
         CORE["<b>Agent core</b> (Python)<br/>masking, check, analyst agent,<br/>all six tools"]
         CFG[/"Config file<br/>demo executives and brands"/]
-        DB[("SQLite<br/>chats, reports, preferences,<br/>ratings, suggestions")]
+        DB[("SQLite<br/>chats, reports, preferences,<br/>tones, ratings, suggestions")]
         GB[/"Six sample trios"/]
         LOG[/"Local trace file"/]
     end
@@ -116,6 +116,10 @@ API process. Several copies in production would need shared state, or all reques
 A rating is sent with `POST /answers/{answer_id}/rating` (`good`, `bad` or none, and an optional comment).
 Details: `specs/005-agent-api-web-chat/decisions.md`.
 
+A tone is changed with `/tone` in the CLI or the Tone panel in the web chat. The panel uses `GET /tone`,
+`POST /tone/personal`, `POST /tone/company`, `GET /tone/company/versions`, `POST /tone/company/restore` and
+`POST /tone/preview`.
+
 ### What replaces what
 
 | Block | Production | Localhost substitute | What the substitute does not show |
@@ -125,7 +129,7 @@ Details: `specs/005-agent-api-web-chat/decisions.md`.
 | Tools | Two MCP servers on Cloud Run | Python functions inside the agent | Separate access rights for each server |
 | Models | Vertex AI | Claude and Gemini APIs with keys | Google Cloud identity instead of keys |
 | Sales data | Company data in BigQuery | The public BigQuery dataset | Column security, because we do not own the dataset |
-| Chats, reports, preferences, ratings | Cloud SQL for PostgreSQL | One SQLite file | Many users at once, backups |
+| Chats, reports, preferences, tones, ratings | Cloud SQL for PostgreSQL | One SQLite file | Many users at once, backups |
 | Golden Bucket | Cloud Storage, searched with pgvector | Six trios in a file, compared in memory | A large number of trios, automatic approval, review by analysts |
 | Traces and evaluation | Langfuse on GKE | Langfuse in Docker Compose, and a local file | High availability |
 | Alerts | Cloud Monitoring | `stats` and `trace` commands | Automatic alerts |
@@ -141,7 +145,7 @@ Chats, reports and traces are stored with PII masked in both versions.
 | **Cloud Run** for the agent and tools | Runs any container, scales with demand, no servers to manage | GKE: more to operate. Agent Engine: ties the agent to one platform |
 | **PydanticAI** | Typed tools, retries, fallbacks and approval are built in | LangGraph, see `framework-choice.md` |
 | **MCP tool servers** | A new tool can be added and given its own access rights without changing the agent | Tools inside the agent: simpler, used in the prototype |
-| **Cloud SQL, PostgreSQL + pgvector** | One database for chats, reports, preferences and trio search | A separate vector database: not needed for the expected number of trios |
+| **Cloud SQL, PostgreSQL + pgvector** | One database for chats, reports, preferences, tones and trio search | A separate vector database: not needed for the expected number of trios |
 | **Cloud Storage** for trios | Simple files with versions, and the search index can be rebuilt from them | Only in the database: harder to review and restore |
 | **Langfuse, self-hosted on GKE** | Traces, evaluation and versioned prompts in one tool. Self-hosted because even masked traces contain sales figures. GKE because Langfuse consists of several services, including ClickHouse | Langfuse Cloud: less work, but the data leaves the company's cloud |
 
@@ -162,7 +166,7 @@ flowchart TD
     ADV -->|off-topic| OFF[Count it,<br/>pause after 5 in a row]
     OFF --> STOPO([Polite refusal])
     ADV -->|cannot run| STOPE([Try again shortly])
-    ADV -->|allowed:<br/>rewritten question| CTX[Load preferences<br/>and up to 3 trios]
+    ADV -->|allowed:<br/>rewritten question| CTX[Load preferences, tone<br/>and up to 3 trios]
     CTX --> AG[[Analyst agent<br/>works with its tools]]
     AG --> OUT{PII in the answer?}
     OUT -->|yes| AG
@@ -188,6 +192,8 @@ a stored message and a trace.
 | **Adversarial check and rewriter** | Labels a message as allowed, off-topic or malicious, and rewrites allowed ones as a clear question | No | Before every message goes further |
 | **Analyst agent** | Understands the question, writes SQL, explains results, writes reports | Yes, six | Allowed messages |
 | **Judge** | Scores answers against a scale | No | Evaluation only |
+
+The preview of a tone makes one or two more model calls, without tools and data, only when a user asks for it.
 
 **Why only one agent.**
 
@@ -223,10 +229,10 @@ The analyst agent would then call the new agent as a tool, so the rest of the sy
 | `set_preference` | Preference, value, and whether it is lasting | Saved, reset or noted | Fixed list of values, user from the session |
 
 - No tool accepts a user, brand or confirmation from the agent. Those come from the session.
-- Tables, columns, definitions, preferences and trios are given to the agent as context. They need no
+- Tables, columns, definitions, preferences, the tone and trios are given to the agent as context. They need no
   tool, so the agent cannot forget to look them up.
-- Reopening chats and rating answers are done by the user in the interface or by a command. Suggestions
-  are approved outside the chat (section 9). The agent has no tools for any of these.
+- Reopening chats, rating answers and changing a tone are done by the user in the interface or by a
+  command. Suggestions are approved outside the chat (section 9). The agent has no tools for any of these.
 
 **Adding a capability** means adding one tool, for example `create_chart`, `send_email` or
 `search_web`. Tools that send something out would use the same confirmation as `delete_reports`.
@@ -310,13 +316,31 @@ The agent works out what the user means. Our code finds the reports, reads the a
 |---|---|
 | Earlier messages in a chat | PydanticAI message history, saved as JSON in the database |
 | User preferences | `set_preference`, with a fixed list of values, saved per user |
+| Tone of the replies | Free text, company-wide or personal, changed with `/tone` or the Tone panel |
 | Lessons from ratings | A rating creates a suggestion. New trios follow the approval flow in section 9, and a person approves every test question |
 | Expert knowledge | Golden Bucket, see section 9 |
 
 **Preferences.** `format` is `table`, `bullets` or `text`, and `depth` is `short`, `standard` or `detailed`. The tool and the
 database accept no other value. A lasting request is saved, and `reset` forgets it. Code reads the saved values for every
 message and states them in the session part of the instructions. What the current message asks for wins over the saved style,
-which wins over the style of an analyst example, and that over the standard style. They change style only.
+which wins over the tone, then the style of an analyst example, then the standard style. They change style only.
+
+**Tone.** The tone is how replies are worded, such as formal or warm. It applies to answers and reports. There is one
+company-wide tone, which only the CEO can change, and an optional personal tone that replaces it completely for that user.
+Both are free text of up to 500 characters. They are stored in the assistant's own database (SQLite, PostgreSQL in
+production), in `company_tones` and `personal_tones`, not in Langfuse. Every company-wide change is a new version that can be
+restored. A preview before saving is optional. A chat message never changes a saved tone.
+
+A change is live from the next message, without a staging step, approval or evaluation. This is acceptable because a tone
+affects wording only: access, privacy and deletion are enforced in code, the text is checked for private data and length,
+and the CEO can restore an earlier version at once. The evaluation tests sample tones during development. Known limits:
+
+- Everyone can read the company-wide tone, and replies may repeat it, so results do not belong in it.
+- Some ordinary words look like names, so a tone with them is refused.
+- A tone does not pass the adversarial check that chat messages pass. A personal tone reaches only its author.
+
+In the prototype, a user with all brands may change the company-wide tone. **Design only:** production uses a separate
+permission in the JWT. Details: `specs/007-tone-changes/decisions.md`.
 
 A request for one answer is only counted, if it differs from the saved style. After 3 of the same kind (a setting), code adds
 a fixed sentence below the answer that offers to always use that style. It is made once ever for each user and for `format`
@@ -510,8 +534,7 @@ flowchart TD
     GB --> LIVE["Live: used for<br/>the next answers"]
     GB -.->|"5% sample of<br/>automatic approvals"| REV
 
-    TONE["CEO's team<br/>edits the tone"] --> VER["<b>New version</b><br/>Langfuse prompts<br/>— Local: if time allows"]
-    CODE["Developers change<br/>code, prompt or model"] --> VER
+    CODE["Developers change<br/>code, prompt or model"] --> VER["<b>New version</b><br/>Langfuse prompts<br/>— Local: files in Git"]
     VER --> EV
     SET --> EV{"<b>Evaluation passes?</b><br/>code checks + LLM judge<br/>— Local: one command"}
     EV -->|yes| LIVE
@@ -520,15 +543,18 @@ flowchart TD
     classDef person fill:#fce8e6,stroke:#c5221f,color:#111
     classDef svc fill:#e8f0fe,stroke:#3367d6,color:#111
     classDef store fill:#e6f4ea,stroke:#188038,color:#111
-    class AN,TONE,CODE,REV person
+    class AN,CODE,REV person
     class FLOW,VER,EV svc
     class GB,SET store
 ```
 
-The assistant never changes its own instructions. People make every change to code, prompts, models, tone
+The assistant never changes its own instructions. People make every change to code, prompts, models
 and shared definitions, and a person approves every test question. Only new examples that are low risk go
 live without a person deciding first, and analysts check a sample of them afterwards (section 9). In every
-case, the evaluation must pass before a change goes live.
+one of these cases, the evaluation must pass before a change goes live.
+
+A tone is not part of this flow. Users change it themselves, and it is live at once, because it affects wording only and can
+be undone (section 8).
 
 **Built in the prototype.** A rating looks up the answer in the local trace file and takes only the masked question and the
 queries that worked. A good rating suggests an example, if a query worked. A bad one suggests a test question. The same

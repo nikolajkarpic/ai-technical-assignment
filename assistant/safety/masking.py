@@ -15,9 +15,15 @@ from assistant.safety.phrases import Key, Phrases, Span, brand_phrases, default_
 
 BRANDS_PATH = Path(__file__).with_name("brands.txt")
 
-# What Markdown does not show: a backslash before punctuation, and the marks for bold, code and strikethrough.
-_MARKUP = re.compile(r"\\([!-/:-@\[-`{-~])|[*`]+|~~")
+# What Markdown does not show: a backslash before punctuation, and the marks for bold, code, strikethrough and
+# emphasis. An underscore inside a word, as in order_items, is no mark.
+_MARKUP = re.compile(r"\\([!-/:-@\[-`{-~])|[*`]+|~~|(?<![^\W_])_+|_+(?![^\W_])")
 _PLACEHOLDER = re.compile(r"\[(NAME|EMAIL|PHONE|ADDRESS|LOCATION)(?:_(\d{1,6}))?\]")
+
+
+def as_shown(text: str) -> str:
+    """Without Markdown marks, which can split an email or a name: a\\@b.com, a@**b.com**."""
+    return _MARKUP.sub(r"\1", text)
 
 
 def mask_patterns(text: str) -> str:
@@ -46,17 +52,18 @@ class Masker:
         text = _clean(text)
         self.keep_numbers(text)
         for kind, find in FINDERS:
-            text = _replace(text, find(text), lambda raw, kind=kind: self._placeholder(kind, raw))
-        text = _replace(text, [span for span, _ in self._find_known(text)], lambda raw: self._placeholders[key(raw)])
-        names = find_names(text, self._brands, _placeholder_spans(text))
+            text = _replace(text, _find(text, find), lambda raw, kind=kind: self._placeholder(kind, raw))
+        known = _find(text, lambda seen: [span for span, _ in self._find_known(seen)])
+        text = _replace(text, known, lambda raw: self._placeholder("NAME", raw))  # known, so it keeps its kind
+        names = _find(text, lambda seen: find_names(seen, self._brands, _placeholder_spans(seen)))
         return _replace(text, names, lambda raw: self._placeholder("NAME", raw))
 
     def mask_known(self, text: str) -> str:
         """Only the values masked earlier in this session. Unlike `mask`, it learns no new ones, so it is safe for
         texts that the user did not write, such as traces: a false alarm there would block later answers."""
         text = _clean(text)
-        spans = [span for span, words in self._find_known(text) if words not in self._public]
-        return _replace(text, spans, lambda raw: self._placeholders[key(raw)])
+        spans = _find(text, lambda seen: [span for span, words in self._find_known(seen) if words not in self._public])
+        return _replace(text, spans, lambda raw: self._placeholders.get(key(as_shown(raw)), "[NAME]"))
 
     def keep_numbers(self, text: str) -> None:
         """Do not use the numbers of these placeholders for other values, as in a chat that is opened again."""
@@ -66,7 +73,7 @@ class Masker:
     def find_private(self, text: str) -> list[str]:
         """The kinds of private data in an answer, such as "email", never the values."""
         text = _clean(text)
-        if (shown := _MARKUP.sub(r"\1", text)) != text:  # also as Markdown shows it: a\@b.com, a@**b.com**
+        if (shown := as_shown(text)) != text:
             text += "\n\n" + shown
         kinds = {kind for kind, find in FINDERS if any(True for _ in find(text))}
         for _, words in self._find_known(text):
@@ -81,7 +88,7 @@ class Masker:
             self._public.update(words for _, words in self._known.find(_clean(text)) if self._kind(words) == "NAME")
 
     def _placeholder(self, kind: str, raw: str) -> str:
-        words = key(raw)
+        words = key(as_shown(raw))
         if words not in self._placeholders:
             self._counts[kind] = self._counts.get(kind, 0) + 1
             self._placeholders[words] = f"[{kind}_{self._counts[kind]}]"
@@ -106,8 +113,20 @@ class Masker:
 
 
 def _clean(text: str) -> str:
-    """Without invisible format characters, such as a zero-width space, which would split a name or an email."""
-    return "".join(c for c in unicodedata.normalize("NFC", text) if unicodedata.category(c) != "Cf")
+    """Without invisible format characters, such as a zero-width space, which would split a name or an email.
+    Special spaces, such as the non-breaking one in text pasted from Word, become ordinary ones."""
+    kinds = ((c, unicodedata.category(c)) for c in unicodedata.normalize("NFC", text))
+    return "".join(" " if kind == "Zs" else c for c, kind in kinds if kind != "Cf")
+
+
+def _find(text: str, find: Callable[[str], Iterable[Span]]) -> list[Span]:
+    """What `find` finds in the text as typed and as Markdown shows it, as positions in the text as typed."""
+    spans = list(find(text))
+    hidden = {i for m in _MARKUP.finditer(text) for i in range(*m.span()) if i != m.start(1)}
+    if hidden:
+        kept = [i for i in range(len(text)) if i not in hidden]
+        spans += [(kept[start], kept[end - 1] + 1) for start, end in find("".join(text[i] for i in kept))]
+    return spans
 
 
 def _placeholder_spans(text: str) -> list[Span]:

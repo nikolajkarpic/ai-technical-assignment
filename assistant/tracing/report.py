@@ -18,7 +18,7 @@ from rich.console import Group, RenderableType
 from rich.padding import Padding
 from rich.text import Text
 
-from assistant.models import Label, Step, TurnRecord
+from assistant.models import PREVIEW_STEP, Label, Step, TurnRecord
 
 # CSI, OSC and two-character escape sequences, in their 7-bit and 8-bit forms.
 _ESCAPES = re.compile(
@@ -119,6 +119,8 @@ def trace_view(record: TurnRecord, rating: tuple[str, str] | None = None) -> Ren
         ("estimated cost", _cost(record.cost_usd)),
         ("data scanned", _size(record.bytes_scanned)),
     ]
+    if record.tone:
+        header.append(("tone", record.tone))
     view: list[RenderableType] = [_line(name, value) for name, value in [*header, *_overview(record)]]
     view += [Text(), Text("message (masked)", "bold"), _block(record.message)]
     if record.question is not None:
@@ -245,14 +247,19 @@ def compute_stats(records: list[TurnRecord]) -> Stats:
     Median and 95th percentile (nearest rank) cover all turns. Queries per answered turn counts
     the queries of ok and partial turns only. A SQL correction is a failed query that the model followed
     with another one in the same turn.
+
+    A tone preview is not a turn: it only adds to the total tokens and cost, the retries and fallbacks
+    and the figures of each model.
     """
-    if not records:
+    every = records
+    records = [r for r in every if not any(s.kind == PREVIEW_STEP for s in r.steps)]
+    if not every:
         return Stats()
     statuses = Counter(r.status for r in records)
     judged = len(records) - statuses["refused"] - statuses["stopped"]
     succeeded = statuses["ok"] + statuses["partial"] + statuses["awaiting_confirmation"]
     durations = sorted(r.duration_ms for r in records)
-    kinds = Counter(s.kind for r in records for s in r.steps)
+    kinds = Counter(s.kind for r in every for s in r.steps)
     answered = [r for r in records if r.status in ("ok", "partial")]
     costs = sorted(r.cost_usd for r in records if r.cost_usd is not None)
     return Stats(
@@ -267,8 +274,8 @@ def compute_stats(records: list[TurnRecord]) -> Stats:
                 if r.status == "refused" or r.label not in (None, Label.allowed)
             )
         ),
-        median_ms=statistics.median(durations),
-        p95_ms=_p95(durations),
+        median_ms=statistics.median(durations) if durations else None,
+        p95_ms=_p95(durations) if durations else None,
         retries=kinds["retry"],
         fallbacks=kinds["fallback"],
         queries=kinds["query"],
@@ -278,24 +285,24 @@ def compute_stats(records: list[TurnRecord]) -> Stats:
             if answered
             else None
         ),
-        input_tokens=sum(r.input_tokens for r in records),
-        cached_tokens=sum(r.cached_tokens for r in records),
-        output_tokens=sum(r.output_tokens for r in records),
-        cost_usd=sum(costs) if costs else None,
+        input_tokens=sum(r.input_tokens for r in every),
+        cached_tokens=sum(r.cached_tokens for r in every),
+        output_tokens=sum(r.output_tokens for r in every),
+        cost_usd=sum(r.cost_usd or 0 for r in every) if any(r.cost_usd is not None for r in every) else None,
         unknown_cost_turns=len(records) - len(costs),
         bytes_scanned=sum(r.bytes_scanned for r in records),
         mean_cost_usd=statistics.mean(costs) if costs else None,
         p95_cost_usd=_p95(costs) if costs else None,
         mean_ms_by_kind=_mean_ms_by_kind(records),
         by_user=_by_user(records),
-        by_model=_by_model(records),
+        by_model=_by_model(every),
     )
 
 
 def stats_view(stats: Stats, ratings: dict[str, int] | None = None) -> RenderableType:
     """`ratings` are the numbers of good and bad ratings; None if they could not be read."""
     rated = [] if ratings is None else [("ratings", f"good {ratings['good']}, bad {ratings['bad']}")]
-    if not stats.turns:
+    if not stats.turns and not stats.by_model:  # tone previews alone have costs too
         return Group(Text("no turns recorded yet"), *(_line(name, value) for name, value in rated))
 
     def counts(values: dict[str, int]) -> str:

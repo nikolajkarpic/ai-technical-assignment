@@ -1,4 +1,4 @@
-"""Chats, reports, deletion requests, preferences, ratings, suggestions and safety counters in one SQLite file.
+"""Chats, reports, deletion requests, preferences, tones, ratings, suggestions and safety counters in one SQLite file.
 
 Every read and delete filters by `user_id` in the SQL itself, for the CEO too. Something that belongs to
 another user gives exactly the same result as something that does not exist.
@@ -28,6 +28,8 @@ from assistant.models import (
     ReportInfo,
     Scope,
     Suggestion,
+    Tone,
+    ToneVersion,
 )
 
 # AUTOINCREMENT: the number of a deleted report is never given to a new one.
@@ -35,6 +37,7 @@ from assistant.models import (
 # blocks.last_event_id is the user's newest safety event when the block started.
 # offers has one row for each user and kind, so a second offer is impossible.
 # suggestions.question_key is the question without capitals and punctuation.
+# company_tones rows are only added. The highest version is live, and a NULL text is the built-in tone.
 _STYLE_CHECK = """CHECK (
         (kind = 'format' AND value IN ('table', 'bullets', 'text'))
         OR (kind = 'depth' AND value IN ('short', 'standard', 'detailed'))
@@ -125,6 +128,18 @@ CREATE TABLE IF NOT EXISTS offers (
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, kind),
     {_STYLE_CHECK}
+);
+CREATE TABLE IF NOT EXISTS company_tones (
+    version INTEGER PRIMARY KEY AUTOINCREMENT,
+    text TEXT CHECK (length(text) BETWEEN 1 AND 500),
+    user_id TEXT NOT NULL,
+    restored_from INTEGER,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS personal_tones (
+    user_id TEXT NOT NULL PRIMARY KEY,
+    text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 500),
+    updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS suggestions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -242,6 +257,15 @@ def _require_chat(conn: sqlite3.Connection, user_id: str, chat_id: int) -> None:
 def _preferences(conn: sqlite3.Connection, user_id: str) -> Preferences:
     rows = conn.execute("SELECT kind, value FROM preferences WHERE user_id = ?", (user_id,))
     return Preferences(**{row["kind"]: row["value"] for row in rows})
+
+
+def _add_company_tone(
+    conn: sqlite3.Connection, user_id: str, text: str | None, restored_from: int | None = None
+) -> int:
+    return conn.execute(
+        "INSERT INTO company_tones (text, user_id, restored_from, created_at) VALUES (?, ?, ?, ?)",
+        (text, user_id, restored_from, _now()),
+    ).lastrowid
 
 
 def _suggest(conn: sqlite3.Connection, kind: Literal["example", "test"], question: str) -> int | None:
@@ -429,6 +453,57 @@ class Store:
                     (user_id, kind, value, _now()),
                 )
             return _preferences(conn, user_id)
+
+    # Tones. The texts are checked by the caller; the tables check only the length.
+
+    def get_tones(self, user_id: str) -> tuple[Tone | None, Tone | None]:
+        """The user's personal tone and the live company-wide one."""
+        with self._connect() as conn:
+            # One statement, so both come from the same moment.
+            rows = conn.execute(
+                """SELECT NULL AS version, text, updated_at FROM personal_tones WHERE user_id = ?
+                   UNION ALL
+                   SELECT * FROM (SELECT version, text, created_at FROM company_tones ORDER BY version DESC LIMIT 1)""",
+                (user_id,),
+            ).fetchall()
+        personal = company = None
+        for row in rows:
+            if row["version"] is None:
+                personal = Tone(**row)
+            elif row["text"] is not None:
+                company = Tone(**row)
+        return personal, company
+
+    def set_personal_tone(self, user_id: str, text: str | None) -> None:
+        """None removes it."""
+        with self._transaction() as conn:
+            if text is None:
+                conn.execute("DELETE FROM personal_tones WHERE user_id = ?", (user_id,))
+            else:
+                conn.execute(
+                    """INSERT INTO personal_tones (user_id, text, updated_at) VALUES (?, ?, ?)
+                       ON CONFLICT (user_id) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at""",
+                    (user_id, text, _now()),
+                )
+
+    def add_company_tone(self, user_id: str, text: str | None) -> int:
+        """A new live version. None goes back to the built-in tone."""
+        with self._transaction() as conn:
+            return _add_company_tone(conn, user_id, text)
+
+    def list_company_tones(self) -> list[ToneVersion]:
+        """Newest first."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM company_tones ORDER BY version DESC").fetchall()
+        return [ToneVersion(**row, live=not index) for index, row in enumerate(rows)]
+
+    def restore_company_tone(self, user_id: str, version: int) -> int | None:
+        """Add the text of an earlier version as a new one. None: no such version."""
+        if version >= 2**63:  # a typed number too large for SQLite
+            return None
+        with self._transaction() as conn:
+            row = conn.execute("SELECT text FROM company_tones WHERE version = ?", (version,)).fetchone()
+            return _add_company_tone(conn, user_id, row["text"], version) if row else None
 
     def count_style_request(
         self, user_id: str, turn_id: str, kind: Literal["format", "depth"], value: AnswerFormat | Depth

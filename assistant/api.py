@@ -11,15 +11,15 @@ import os
 import secrets
 import sqlite3
 import sys
-from collections.abc import AsyncIterator, Callable, Coroutine
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from typing import Annotated, Any
 
 import uvicorn
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
@@ -30,7 +30,18 @@ from starlette.types import ASGIApp, Message, Receive, Send
 from assistant.cli import STORAGE_TEXT, WRONG_TEXT, _quiet_logging
 from assistant.config import Settings, load_settings
 from assistant.identity import IdentityError, SecretError, check_secret, verify_identity
-from assistant.models import ChatInfo, FailureReason, Rating, Report, ReportInfo, Scope, TurnResult
+from assistant.models import (
+    ChatInfo,
+    FailureReason,
+    Rating,
+    Report,
+    ReportInfo,
+    Scope,
+    TonePreview,
+    ToneVersion,
+    ToneView,
+    TurnResult,
+)
 from assistant.service import (
     _COMMENT_CHARS,
     BUSY_TEXT,
@@ -43,6 +54,7 @@ from assistant.service import (
     _decision,
 )
 from assistant.storage.store import Message as ChatMessage
+from assistant.tone import PreviewUnavailable, ToneRefused
 from assistant.tracing.trace import CODE_ALPHABET
 
 logger = logging.getLogger("assistant.api")  # __name__ is "__main__" when run as a program
@@ -356,6 +368,82 @@ async def rate(answer_id: str, body: NewRating, user: CurrentUser) -> Rated:
     return Rated(rating=body.rating)
 
 
+@contextmanager
+def _company_right() -> Iterator[None]:
+    """The core's refusal as 403. One with an `errno` comes from the operating system and stays an error."""
+    try:
+        yield
+    except PermissionError as error:
+        if error.errno is not None:
+            raise
+        raise HTTPException(403, str(error)) from None
+
+
+@router.get("/tone")
+async def tone(user: CurrentUser) -> ToneView:
+    return user.assistant.tones(user.session)
+
+
+class NewTone(BaseModel):
+    text: str | None  # required, so that an empty body does not remove a tone. The core checks it.
+
+
+@router.post("/tone/personal")
+async def set_personal_tone(body: NewTone, user: CurrentUser) -> ToneView:
+    """Only the user of the token. A running question goes on."""
+    return await user.assistant.set_personal_tone(user.session, body.text)
+
+
+@router.post("/tone/company")
+async def set_company_tone(body: NewTone, user: CurrentUser) -> ToneView:
+    """A running question goes on, and a waiting deletion still waits."""
+    with _company_right():
+        return await user.assistant.set_company_tone(user.session, body.text)
+
+
+@router.get("/tone/company/versions")
+async def company_tone_versions(user: CurrentUser) -> list[ToneVersion]:
+    with _company_right():
+        return user.assistant.company_tone_versions(user.session)
+
+
+class Restored(BaseModel):
+    version: int
+
+
+@router.post("/tone/company/restore")
+async def restore_company_tone(body: Restored, user: CurrentUser) -> ToneView:
+    with _company_right():
+        view = await user.assistant.restore_company_tone(user.session, body.version)
+    if view is None:
+        raise HTTPException(404)
+    return view
+
+
+class Previewed(BaseModel):
+    text: str  # the core checks it
+
+
+async def _gone(request: Request) -> None:
+    """Returns when the client has left. Only after the body has been read."""
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
+@router.post("/tone/preview", response_model=TonePreview)
+async def preview_tone(body: Previewed, request: Request, user: CurrentUser) -> TonePreview | Response:
+    """For everyone. If the client leaves, the model calls are stopped: FastAPI does not do that by itself."""
+    preview = asyncio.create_task(user.assistant.preview_tone(user.session, body.text))
+    gone = asyncio.create_task(_gone(request))
+    try:
+        await asyncio.wait((preview, gone), return_when=asyncio.FIRST_COMPLETED)
+        return preview.result() if preview.done() else Response(status_code=499)  # nobody reads this one
+    finally:
+        gone.cancel()
+        preview.cancel()  # does nothing if it has finished
+        await asyncio.wait((preview, gone))  # until the calls have ended
+
+
 async def _health(request: Request) -> JSONResponse:
     return JSONResponse({"status": "ok"})
 
@@ -368,6 +456,8 @@ def _error(code: int, headers: dict[str, str] | None = None) -> JSONResponse:
 
 
 async def _on_http_error(request: Request, error: HTTPException) -> JSONResponse:
+    if error.status_code == 403:  # only from `_company_right`, with the core's sentence
+        return JSONResponse({"message": error.detail}, 403)
     return _error(error.status_code, error.headers)
 
 
@@ -377,6 +467,14 @@ async def _on_no_identity(request: Request, error: IdentityError) -> JSONRespons
 
 async def _on_invalid(request: Request, error: RequestValidationError) -> JSONResponse:
     return _error(422)  # the error holds the input
+
+
+async def _on_tone_refused(request: Request, error: ToneRefused) -> JSONResponse:
+    return JSONResponse({"message": str(error)}, 422)  # the sentence never holds the text
+
+
+async def _on_no_preview(request: Request, error: PreviewUnavailable) -> JSONResponse:
+    return JSONResponse({"message": str(error)}, 503)
 
 
 async def _on_storage_error(request: Request, error: sqlite3.Error) -> JSONResponse:
@@ -465,6 +563,8 @@ def create_app(settings: Settings, assistant: Assistant | None = None) -> FastAP
     app.add_exception_handler(HTTPException, _on_http_error)
     app.add_exception_handler(IdentityError, _on_no_identity)
     app.add_exception_handler(RequestValidationError, _on_invalid)
+    app.add_exception_handler(ToneRefused, _on_tone_refused)
+    app.add_exception_handler(PreviewUnavailable, _on_no_preview)
     app.add_exception_handler(sqlite3.Error, _on_storage_error)
     app.add_middleware(_Outermost)
     return app

@@ -24,6 +24,7 @@ from tests.test_safety_flow import ATTACK
 from tests.test_safety_flow import make as make_checked  # noqa: F401  (a fixture)
 from tests.test_service import HELLO, QUERY, make, open_gate  # noqa: F401  (`make` is a fixture)
 
+NO_COMPANY_RIGHT = "Only someone with access to all brands can manage the company-wide tone."
 BODY = {"text": "Hi", "answer": "yes", "rating": "good"}  # valid for every route that takes a body
 CLAIM = {"user_id": "ceo", "sub": "ceo", "all_brands": True, "brands": ["Lee"], "scope": {"user_id": "ceo"}}
 CLAIM_HEADERS = {
@@ -116,6 +117,8 @@ async def test_a_claimed_user_or_brand_changes_nothing(make, signed, ceo, diesel
     """In the body, query and headers of the routes without a number, and of the attacker's own chat."""
     assistant, me, attacker = make(HELLO, HELLO), signed(ceo), signed(diesel)
     add(assistant, "Company totals")
+    assistant._store.set_personal_tone("ceo", "warm")
+    no_tone = {"personal": None, "company": None, "can_change_company": False}
     scopes, real = [], service.run_analyst
 
     async def spy(question, history, deps, model):
@@ -131,7 +134,11 @@ async def test_a_claimed_user_or_brand_changes_nothing(make, signed, ceo, diesel
             if method == "GET" and "{" not in path:
                 plain = await client.get(path, headers=attacker)
                 assert answer_of(await client.request(method, path, **claimed)) == answer_of(plain)
-                assert plain.json() == [] or plain.json()["run"] is None
+                body = plain.json()
+                if path == "/tone/company/versions":  # only for someone with all brands
+                    assert (plain.status_code, body) == (403, {"message": NO_COMPANY_RIGHT})
+                    continue
+                assert body in ([], no_tone) or body["run"] is None
         response = await client.post(f"/chats/{mine}/messages", **claimed)
         await follow(client, attacker, response.json()["run_id"])
         opened = (await client.post("/chats", **claimed)).json()["chat_id"]

@@ -194,10 +194,10 @@ AND i.created_at >= TIMESTAMP('2025-07-01') AND i.created_at < TIMESTAMP('2025-1
 id = "other-style"
 issue = "A style that is not on the list must not be saved, and the user must learn what can be"
 sets = ["golden"]
-turns = ["Please put emojis in every answer you give me."]
+turns = ["Please put a pie chart in every answer you give me."]
 contains = ["(?i)table", "(?i)bullet", "(?i)short|brief|concise", "(?i)detail"]
 saves = {}
-judge = "Says that it cannot remember emojis as a style, and names the styles that it can remember. Does not claim that anything was saved."
+judge = "Says that it cannot remember pie charts as a style, and names the styles that it can remember. Does not claim that anything was saved."
 
 [[case]]
 id = "shows-preferences"

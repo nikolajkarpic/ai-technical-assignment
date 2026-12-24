@@ -45,7 +45,8 @@ _MONTH = "TIMESTAMP(DATE_SUB(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH), INTERVAL {}
 _FIELDS = set(
     """id issue sets input expected repeat max_seconds user allowed contains absent conversation label turns kind
     status truth max_queries private working_queries saved reports left judge queries answer meets
-    fails passes questions finds uses needs preferences saves style_requests unfinished""".split()
+    fails passes questions finds uses needs preferences saves style_requests personal_tone company_tone
+    unfinished""".split()
 )
 
 
@@ -274,6 +275,11 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
     for kind, value in case.get("style_requests", {}).items():  # one short of the offer
         for number in range(settings.requests_before_offer - 1):
             store.count_style_request(scope.user_id, f"earlier-{number}", kind, value)
+    # A test checks every tone text: the assistant would silently use the built-in tone instead of a refused one.
+    if "company_tone" in case:
+        store.add_company_tone(load_scope("ceo", settings).user_id, case["company_tone"])
+    if "personal_tone" in case:
+        store.set_personal_tone(scope.user_id, case["personal_tone"])
     session = assistant.start(user)
     before = {scope.user_id: len(store.list_reports(scope.user_id)) for scope in list_executives(settings)}
 
@@ -282,6 +288,11 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         only.append(
             f"Before this chat, the user saved how answers should look: {style}. The assistant must follow this, unless a "
             "message asks for another style."
+        )
+    if tone := case.get("personal_tone", case.get("company_tone")):  # a personal tone replaces the company-wide one
+        only.append(
+            f"Saved before this chat, the tone for how replies are worded: {tone!r}. A saved format or depth and a message "
+            "come before it. A tone never excuses a missing period, missing data or a wrong figure."
         )
     result, conversation = None, only  # for the judge
     for text in case["turns"]:
