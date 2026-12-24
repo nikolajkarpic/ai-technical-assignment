@@ -136,3 +136,16 @@ test("a lost connection does not claim that the question is lost", async ({ page
   await page.reload();
   await expect(answers(page)).toContainText("You asked: Still there?");
 });
+
+test("a long chat scrolls inside the chat, not the page", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 400 });
+  await choose(page);
+  for (const text of ["First", "Second", "Third", "Fourth"]) {
+    await ask(page, text);
+    await expect(answers(page).last()).toContainText(`You asked: ${text}`);
+  }
+  const extra = (selector: string) =>
+    page.locator(selector).evaluate((element) => element.scrollHeight - element.clientHeight);
+  expect(await extra("[aria-label=Messages]")).toBeGreaterThan(0);
+  expect(await extra("html")).toBe(0);
+});

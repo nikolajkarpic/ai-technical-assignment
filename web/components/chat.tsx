@@ -266,12 +266,13 @@ export function Chat({ executive, chatId, initialMessages, initialRun, chats, on
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <h2 className="sr-only">Conversation</h2>
+      {/* relative: the hidden (absolute) labels in the messages would otherwise make the whole page scroll. */}
       <div
         ref={scroller}
         tabIndex={0}
         role="region"
         aria-label="Messages"
-        className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+        className="relative min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
         onScroll={({ currentTarget: element }) => {
           atBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
         }}
