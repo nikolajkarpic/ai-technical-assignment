@@ -2,8 +2,28 @@
 
 ## Still open
 
-**No person has judged the 20 answers yet** (FR-019). Until then every run ends as "incomplete", because we do not know
-whether the judge is right. To do it: `python -m evals review`, then `python -m evals agreement`.
+**There is no usable judgment of the 20 answers by a person yet** (FR-019). Until then every run ends as "incomplete",
+because no person has confirmed that the judge is right. A first attempt by a person was not used: it accepted 6 of the 10
+answers with a planted fault, and it answered "no" to interpretation for 18 of 20. Some questions on the screen were unclear, for
+example when to use "not applicable". They should be made clearer first. After that, someone who has not seen the
+faults or the judge's results runs `python -m evals review` and `python -m evals agreement`.
+
+## Comparison of the judge with a second Claude model
+
+**This is Claude checking Claude. It does not replace the person and does not count in any result.** Claude Sonnet judged the
+20 answers without seeing the planted faults, the person's judgments or the results of the judge, `claude-opus-5-6`. Both had the
+same rules for the checks and scores.
+
+| Check or score | Agreement |
+|---|---|
+| Intent, support, interpretation | 20 of 20 each |
+| Completeness | 17 of 20, below the 90% that we ask for |
+| Clarity, usefulness (at most one point apart) | 20 of 20 each |
+
+- Both found every planted fault, in 10 of the 20 answers, and objected to none of the other 10.
+- In the three disagreements the judge was stricter: it said "no" because useful context was missing, although the question was
+  covered. All three answers have a planted fault of another kind, which both found.
+- Two models from the same family with the same rules can make the same mistakes.
 
 ## Full run with Claude
 
@@ -70,4 +90,5 @@ this document. There was no sixth round after those two fixes, only the tests an
 - Card numbers in a chat message are not masked. They are not on the client's list of private data.
 - The free Gemini limit of 20 requests a day does not cover a full run with Gemini as the judge.
 - 20 answers can show that a judge is wrong. They do not prove that it is right.
-- The judge is strict about completeness: it objected to several of the answers with a planted fault for a second reason.
+- The judge is strict about completeness: it objected to several of the answers with a planted fault for a second reason. See the
+  comparison above.
