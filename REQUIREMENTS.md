@@ -178,6 +178,9 @@ The model understands the request. Code finds the reports, asks for confirmation
   - `format`: table, bullets or text
   - `depth`: short, standard or detailed
   - Style notes: up to 5 short texts for any other style, such as "bold the numbers" (spec 009)
+  - Personal definitions: up to 10 meanings of vague words or the user's own terms, such as "best customers = customers
+    with the most orders" (spec 009). They apply to that user only, and each answer that uses one says so. The shared
+    measures, such as revenue (R1.7), cannot be redefined: code refuses it
 - **R4.2** A preference is saved when the user states a lasting one, such as "I always prefer tables",
   and the user is told. A request for a single answer applies to that answer only.
 - **R4.3** Users can see, change and reset their preferences by asking.
@@ -186,7 +189,7 @@ The model understands the request. Code finds the reports, asks for confirmation
   user. It can carry an instruction, so access, privacy, queries and deletion never depend on it. Code supplies the
   user, not the model.
 - **R4.5** Code loads the preferences for every message. They affect style only, never access or
-  privacy.
+  privacy. Personal definitions also decide what is calculated, but never widen brands or data.
 - **R4.6** Facts and figures are never stored as memory. They always come from a new query.
 
 **User level: noticing patterns**

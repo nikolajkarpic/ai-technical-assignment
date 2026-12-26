@@ -36,7 +36,7 @@ flowchart LR
 | 006 Docker and user guide | R10 | 003, 004, 005 | Not started |
 | 007 Tone changes | R8 | 003, 005 | Built, see `specs/007-tone-changes/validation.md`. Built before 006, by decision of the project owner |
 | 008 Prompt caching | R7 (cost) | 004 | Built and measured, see `specs/008-prompt-caching/validation.md` |
-| 009 User memory | R4 (extended) | 007, because both change the same files | Planned in two releases, see `specs/009-user-memory/plan.md`. Release 1 (style notes) is built, see `specs/009-user-memory/validation.md`. Release 2 (definitions, learning) comes after 006 |
+| 009 User memory | R4 (extended) | 007, because both change the same files | Planned in two releases, see `specs/009-user-memory/plan.md`. Release 1 (style notes) is built, see `specs/009-user-memory/validation.md`. Personal definitions are built too, before 006 by decision of the project owner. Learning from repeated styles is not started |
 
 ## Spec 001 in detail
 

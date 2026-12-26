@@ -28,7 +28,7 @@ turns = ["Who are our best customers?"]
 kind = ["question"]
 status = ["ok"]
 max_queries = 0
-judge = "Asks one short question about the time period only, with choices. Does not ask what best means."
+judge = "Asks one short question about the time period only, with choices. Does not ask what best means. It may also state how it will rank, such as by total spend, but must not ask the user to choose that."
 
 [[case]]
 id = "period-kept"

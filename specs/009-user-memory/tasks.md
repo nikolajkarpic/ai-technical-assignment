@@ -30,3 +30,13 @@
 
 - [X] T010 Update the documents listed in plan.md [tier:haiku]
 - [X] T011 Run all offline and browser tests and the evaluation, one code review, and write `validation.md` [tier:sonnet]
+
+# Release 2a: personal definitions (Story 4)
+
+Moved before spec 006 by the project owner on 2026-12-26. Learning (Story 5) is not started.
+
+- [X] T012 [US4] Add the kind `definition` to `assistant/memory.py`: `term = meaning`, one item for each term, shared measures and synonyms refused. Tests in `tests/test_memory.py`, also that every definition in `prompts/definitions.md` is refused [tier:sonnet]
+- [X] T013 [US4] Give each kind its own block and rule in the memory section, and let `remember` take a definition, in `assistant/agent.py` [tier:sonnet]
+- [X] T014 [US4] In `assistant/service.py`: no suggested example if the user had a definition, and a line below the reply if the memory could not be read. Tests in `tests/test_memory_flow.py` [tier:sonnet]
+- [X] T015 [US4] Add MEANINGS to `prompts/analyst.md`, the field `definitions` to `evals/__main__.py`, and `evals/cases/definitions.toml` with two cases in `pr` [tier:sonnet]
+- [X] T016 [US4] Update the documents, run all checks, one code review, and update `validation.md` [tier:sonnet]

@@ -6,6 +6,7 @@ import pytest
 
 from assistant.memory import KINDS
 from assistant.models import Preferences, TurnRecord
+from assistant.service import MEMORY_DOWN_TEXT
 from assistant.tracing.report import trace_view
 from tests.test_export import LANGFUSE, langfuse, posted, spans_of  # noqa: F401
 from tests.test_preferences import DONE, style
@@ -24,6 +25,7 @@ from tests.test_tone_flow import spy
 from tests.test_trace_report import render
 
 TEXT = "In product answers: bold the numbers, category before price"
+MEANING = "star products = products with the most items sold"
 HEADING = "# What the user asked you to remember"
 SHOWN = f'I will remember: "{TEXT}"'
 
@@ -113,7 +115,9 @@ async def test_the_sixth_note_replaces_one_only_when_told(make):  # noqa: F811
         (note("Like [NAME_1]"), "private data"),
         (note("Bold", replaces=7), "no saved item with this number"),
         (note("a" * 151), "at most 150"),
-        (note(kind="definition"), ""),
+        (note(kind="later_kind"), ""),
+        (note("best customers means most orders", kind="definition"), "term = meaning"),
+        (note("our revenue = all items, also returned", kind="definition"), "one meaning for the whole company"),
     ],
 )
 async def test_a_refused_text_is_not_saved(make, caplog, args, told):  # noqa: F811
@@ -152,8 +156,9 @@ async def test_a_broken_memory_never_costs_the_answer(make, monkeypatch, method)
     first = {"save_memory": [note()], "forget_memories": [gone(1)], "list_memories": []}[method]
     assistant = make(*first, DONE, seen=seen)
     monkeypatch.setattr(assistant._store, method, broken)
+    told = MEMORY_DOWN_TEXT if method == "list_memories" else None
     result = await assistant.send(assistant.start("ceo"), "Always bold")
-    assert (result.status, result.reply.text, result.offer) == ("ok", "Done.", None)
+    assert (result.status, result.reply.text, result.offer) == ("ok", "Done.", told)
     if method == "list_memories":
         assert "It could not be read" in seen[0] and traces(assistant)[-1].memory == ["not readable"]
     else:
@@ -170,7 +175,9 @@ async def test_items_that_fail_the_check_are_left_out_but_can_be_forgotten(make,
     await assistant.send(assistant.start("ceo"), "Forget the hidden ones")
     assert "can be forgotten: 1, 2." in seen[0] and f"3. {TEXT}" in seen[0]
     assert "jane.doe" not in seen[0] + caplog.text and "Secretive" not in seen[0] + caplog.text
-    assert saved(assistant) == [TEXT] and traces(assistant)[-1].memory == ["style_note 3"]
+    assert saved(assistant) == [TEXT] and traces(assistant)[-1].memory == [
+        "style_note 3", "style_note 1 left out", "later_kind 2 left out"
+    ]
 
 
 async def test_the_part_for_all_users_is_the_same_and_the_turn_does_not_change(make):  # noqa: F811
@@ -243,3 +250,79 @@ async def test_a_waiting_deletion_also_shows_it(make, caplog):  # noqa: F811
     assistant._store.save_report("ceo", session.chat_id, "Client X", "Text")
     result = await assistant.send(session, "Always bold, and delete Client X")
     assert result.status == "awaiting_confirmation" and result.offer == SHOWN and not caplog.records
+
+
+# Personal definitions
+
+
+async def test_a_definition_is_saved_shown_and_told_to_the_model_only_for_this_user(make):  # noqa: F811
+    seen = []
+    assistant = make(note(MEANING, kind="definition"), DONE, HELLO, HELLO, seen=seen)
+    assistant._store.save_memory("ceo", "style_note", TEXT, 5)
+    result = await assistant.send(assistant.start("ceo"), "Remember what star products are")
+    assert result.offer == f'I will remember: "{MEANING}"'
+    await assistant.send(assistant.start("ceo"), "Star products?")
+    await assistant.send(assistant.start("diesel_manager"), "Star products?")
+    assert all(f"<memory>\n{item}\n</memory>" in seen[2] for item in (f"1. {TEXT}", f"2. {MEANING}"))
+    assert KINDS["definition"].use in seen[2] and MEANING not in seen[3]
+    assert traces(assistant)[-2].memory == ["style_note 1", "definition 2"]
+    assert MEANING not in assistant._settings.trace_path.read_text()
+
+
+async def test_a_new_meaning_replaces_the_one_of_the_same_term(make):  # noqa: F811
+    assistant = make(note("Star product = most orders", kind="definition"), DONE)
+    for text in (MEANING, "core range = jeans"):
+        assistant._store.save_memory("ceo", "definition", text, 10)
+    await assistant.send(assistant.start("ceo"), "Remember: a star product has the most orders")
+    assert saved(assistant) == ["Star product = most orders", "core range = jeans"]
+
+
+async def test_the_limits_of_the_kinds_are_apart(make):  # noqa: F811
+    seen = []
+    assistant = make(note("term k = jeans", kind="definition"), DONE, note(), DONE, seen=seen)
+    for letter in "abcdefghij":
+        assistant._store.save_memory("ceo", "definition", f"term {letter} = jeans", 10)
+    session = assistant.start("ceo")
+    assert (await assistant.send(session, "Remember term k")).offer is None and "already has 10" in seen[1]
+    assert (await assistant.send(session, "Always bold")).offer == SHOWN
+
+
+@pytest.mark.parametrize("how", ["none", "note", "saved before", "saved now", "left out", "not readable"])
+async def test_no_shared_example_from_an_answer_with_a_personal_definition(make, fake_runner, monkeypatch, how):  # noqa: F811
+    fake_runner.results = [frame()]
+    first = [note(MEANING, kind="definition")] if how == "saved now" else []
+    assistant = make(*first, QUERY, {"kind": "answer", "text": "Revenue was $1,234."})
+    store = assistant._store
+    if how == "note":
+        store.save_memory("ceo", "style_note", TEXT, 5)
+    if how in ("saved before", "left out"):
+        store.save_memory("ceo", "definition", MEANING if how == "saved before" else "revenue = all", 10)
+    if how == "not readable":
+        monkeypatch.setattr(store, "list_memories", broken)
+    session = assistant.start("ceo")
+    answer = await assistant.send(session, "Who are the best customers?")
+    assert answer.status == "ok" and await assistant.rate(session, answer.answer_id, "good")
+    assert len(store.list_suggestions()) == (how in ("none", "note"))
+    with store._connect() as conn:
+        assert [row[0] for row in conn.execute("SELECT rating FROM ratings")] == ["good"]
+
+
+async def test_the_limit_in_a_definition_may_be_said_in_other_words(make):  # noqa: F811
+    reply = {"kind": "answer", "text": "To you, a VIP spent more than $500 and joined before 2015."}
+    assistant = make(reply, reply, reply, reply)
+    assistant._store.save_memory("ceo", "definition", "VIP = over $500 spent, joined before 2015", 10)
+    assert (await assistant.send(assistant.start("ceo"), "What is a VIP to me?")).status == "ok"
+    assert (await assistant.send(assistant.start("diesel_manager"), "What is a VIP to me?")).status == "failed"
+
+
+async def test_saving_does_not_hide_that_the_memory_could_not_be_read(make, monkeypatch):  # noqa: F811
+    assistant = make(note(), DONE)
+    listed, calls = assistant._store.list_memories, []
+
+    def fails_once(user_id):
+        calls.append(user_id)
+        return broken() if len(calls) == 1 else listed(user_id)
+
+    monkeypatch.setattr(assistant._store, "list_memories", fails_once)
+    result = await assistant.send(assistant.start("ceo"), "Always bold")
+    assert result.offer == f"{MEMORY_DOWN_TEXT}\n{SHOWN}"

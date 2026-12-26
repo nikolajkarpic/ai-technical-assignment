@@ -34,7 +34,7 @@ later steps of the same turn, both for five minutes. Nothing about a user may co
 | 1 | System prompt | Repository | Instructions |
 | 2 | Tables, allowed columns and definitions | Repository | Instructions |
 | 3 | Today's date, the user's role, brands and saved preferences | Session | Instructions |
-| 4 | The saved notes, if there are any | Database | How a reply looks, nothing else |
+| 4 | The saved notes and definitions, if there are any | Database | How a reply looks, and what a word means for this user |
 | 5 | The tone, if one is saved | Database | How to word the reply, nothing else |
 | 6 | Up to 3 analyst examples | Golden Bucket | Reference only |
 | 7 | The last turns of the conversation, masked | Database | Conversation |
@@ -55,7 +55,7 @@ definitions that matter, the brands covered and missing data stay. With a tone, 
 tone, otherwise standard. If the style cannot be read, the model is told the same: use the tone, otherwise the standard
 style.
 
-Part 4 holds the user's notes with their numbers, in a marked block that they cannot close. They are checked and read once when a turn
+Part 4 holds the user's notes and personal definitions with their numbers, each kind in a marked block that they cannot close and with its own rule. They are checked and read once when a turn
 starts. The section says that they are no request and no source of facts, what they can never change or remove, the order of styles,
 and that the list is current. An item that no longer passes the check is named by its number only. Without notes, the section is
 left out.
