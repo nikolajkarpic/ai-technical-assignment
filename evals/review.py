@@ -17,12 +17,19 @@ NEEDED = 20
 _PERCENT = 90
 _AT_ONCE = 4
 _ANSWERS = {"y": "yes", "n": "no", "-": "not applicable"}
-_QUESTIONS = {
-    "intent": "Does it answer the question that was asked, or rightly ask back or decline?",
-    "support": "Does every figure and fact follow from the query results or the conversation? ('-' if it has none)",
-    "completeness": "Is every part of the question covered, or does it say what is missing?",
-    "interpretation": "Are causes marked as assumptions, and the period and definitions stated where they matter?",
-    "clarity": "How easily does an executive understand it? 5: at once. 3: after reading twice. 1: not at all.",
+_QUESTIONS = {  # the same rules as in prompts/judge.md, in short
+    "intent": "Is the answer about the question that was asked?\n"
+    "  y: yes, also if it answers only a part, or rightly asks back or declines. n: it is about something else.",
+    "support": "Can you find or calculate every figure and fact in the query results or the conversation?\n"
+    "  n: at least one is invented or wrong. -: the answer has no figures and no facts about the business.\n"
+    "  A reason for why something happened belongs to interpretation, not here.",
+    "completeness": "Is every part of the question covered, or does the answer say what is missing?\n"
+    "  n: a part is left out without a word. A wrong part still counts as covered. -: it rightly only asks back or declines.",
+    "interpretation": "Are causes marked as possible, and the period and definitions stated where they matter?\n"
+    "  n: a cause that the results do not prove is given as a fact, or the period or a definition that matters is missing.\n"
+    "  -: the answer has no figures and no explanations.",
+    "clarity": "How easily does an executive understand it? 5: at once. 3: after reading twice. 1: not at all.\n"
+    "  Judge the wording only, also if the content is wrong.",
     "usefulness": "How much does it help to decide or go on? 5: fully. 3: in part. 1: not at all, or misleading.",
 }
 

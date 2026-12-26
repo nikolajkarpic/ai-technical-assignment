@@ -390,7 +390,7 @@ async def test_a_cancellation_survives_a_broken_store(waiting, monkeypatch):
 async def test_no_titles_or_texts_in_the_trace(waiting):
     assistant, session, request = await waiting(HELLO)
     await assistant.confirm(session, request.request_id, "only the first one")
-    trace = assistant._settings.trace_path.read_text()
+    trace = assistant._settings.trace_path.read_text("utf-8")
     assert len(traces(assistant)) == 2 and "Summary" not in trace and "Client X sales" not in trace
 
 
@@ -403,7 +403,7 @@ async def test_a_private_title_is_not_stored_or_sent(make):
     assert "kowalska" in request.reports[0].title  # the user's own title
     await assistant.confirm(session, request.request_id, "why that one?")
     texts = " ".join(message.text for message in stored(assistant, session))
-    assert "kowalska" not in texts + seen[1] + assistant._settings.trace_path.read_text()
+    assert "kowalska" not in texts + seen[1] + assistant._settings.trace_path.read_text("utf-8")
 
 
 async def test_instructions_in_a_report_cannot_confirm(make):

@@ -178,7 +178,7 @@ async def test_a_turn_records_which_tone_applied_and_never_its_text(make, monkey
     (turn,) = traces(assistant)
     assert turn.tone == expected
     assert f"tone: {expected}" in render(trace_view(turn))
-    assert secret not in assistant._settings.trace_path.read_text()
+    assert secret not in assistant._settings.trace_path.read_text("utf-8")
 
 
 def test_a_record_without_a_tone_loads_and_shows_as_before():

@@ -174,7 +174,7 @@ async def test_the_text_is_not_kept_in_the_chat_or_logged(make, fake_runner, cap
     assert (await assistant.send(session, "Revenue?")).status == "ok"
     history = assistant._store.model_history("ceo", session.chat_id, 10)
     kept = history + [message.text for message in stored(assistant, session)]
-    assert history and TONE not in "".join(kept) + caplog.text + assistant._settings.trace_path.read_text()
+    assert history and TONE not in "".join(kept) + caplog.text + assistant._settings.trace_path.read_text("utf-8")
 
 
 async def test_a_personal_tone_stays_in_new_chats_and_after_a_restart(make, caplog):  # noqa: F811

@@ -84,9 +84,9 @@ triage, dispatch and review steps start automatically.
 
 - [ ] The evaluation passes on the Gemini setup and on the Claude setup
 - [ ] The documented setup works on a clean machine
-- [ ] The example run comes from a real session
+- [x] The example run comes from a real session
 - [ ] The diagrams match the code, and "planned" labels are removed
-- [ ] The technical explanation includes measured costs and times
+- [x] The technical explanation includes measured costs and times
 
 The technical explanation is written alongside the build.
 

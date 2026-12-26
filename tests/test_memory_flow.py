@@ -52,7 +52,7 @@ async def test_saved_shown_and_used_after_a_restart_only_for_this_user(make):  #
     assert HEADING not in seen[0] and f"Saved as number 1: {TEXT!r}" in seen[1]
     [step] = [step for step in traces(assistant)[-1].steps if step.kind == "tool"]
     assert step.detail == {"kind_of_item": "style_note", "replaces": None, "item": 1}
-    assert TEXT not in assistant._settings.trace_path.read_text()
+    assert TEXT not in assistant._settings.trace_path.read_text("utf-8")
 
     seen = []
     restarted = make(HELLO, HELLO, seen=seen)
@@ -125,7 +125,7 @@ async def test_a_refused_text_is_not_saved(make, caplog, args, told):  # noqa: F
     assistant = make(args, DONE, seen=seen)
     result = await assistant.send(assistant.start("ceo"), "Always this")
     assert result.status == "ok" and result.offer is None and saved(assistant) == [] and told in seen[1]
-    assert "jane.doe" not in caplog.text + assistant._settings.trace_path.read_text()
+    assert "jane.doe" not in caplog.text + assistant._settings.trace_path.read_text("utf-8")
 
 
 async def test_forget_some_or_everything(make):  # noqa: F811
@@ -237,7 +237,7 @@ async def test_traces_and_the_export_name_the_items_without_their_text(make, pos
     (turn,), [request] = traces(assistant), posted
     assert turn.memory == ["style_note 1"] and "memory: style_note 1" in render(trace_view(turn))
     assert spans_of(request)["turn"][1]["observation.metadata.memory"] == "style_note 1"
-    assert TEXT.encode() not in request.body and TEXT not in assistant._settings.trace_path.read_text()
+    assert TEXT.encode() not in request.body and TEXT not in assistant._settings.trace_path.read_text("utf-8")
     old = turn.model_dump(mode="json")
     del old["memory"]
     assert TurnRecord.model_validate(old).memory == [] and "memory:" not in render(trace_view(TurnRecord.model_validate(old)))
@@ -266,7 +266,7 @@ async def test_a_definition_is_saved_shown_and_told_to_the_model_only_for_this_u
     assert all(f"<memory>\n{item}\n</memory>" in seen[2] for item in (f"1. {TEXT}", f"2. {MEANING}"))
     assert KINDS["definition"].use in seen[2] and MEANING not in seen[3]
     assert traces(assistant)[-2].memory == ["style_note 1", "definition 2"]
-    assert MEANING not in assistant._settings.trace_path.read_text()
+    assert MEANING not in assistant._settings.trace_path.read_text("utf-8")
 
 
 async def test_a_new_meaning_replaces_the_one_of_the_same_term(make):  # noqa: F811

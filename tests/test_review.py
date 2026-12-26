@@ -49,7 +49,7 @@ def test_the_person_can_stop_and_go_on(folder, monkeypatch, capsys):
     first = ["maybe", "y", "n", "-", "y", "9", "5", "3"]  # what is not allowed is asked again
     type_in(monkeypatch, [*first, "y", "q"])
     assert review.ask_person() == 0
-    saved = json.loads((folder / "person.json").read_text())
+    saved = json.loads((folder / "person.json").read_text("utf-8"))
     assert saved == {"a0": dict(zip(NAMES, ("yes", "no", "not applicable", "yes", 5, 3)))}
     assert "Saved so far: 1 of 20" in capsys.readouterr().out
     type_in(monkeypatch, ["y", "y", "y", "y", "4", "4"] * 19)
@@ -101,7 +101,7 @@ def test_a_judge_that_always_says_yes_does_not_count(folder):
 def test_not_compared_yet(folder, settings, capsys):
     assert review.reliable_criteria() == {}
     fill()
-    person = json.loads((folder / "person.json").read_text())
+    person = json.loads((folder / "person.json").read_text("utf-8"))
     person.pop("a7")
     review._write("person.json", person)
     assert review.reliable_criteria() == {}
@@ -116,7 +116,7 @@ def test_changed_instructions_need_a_new_comparison(folder):
 
 def test_a_changed_answer_needs_a_new_judgment(folder):
     fill()
-    answers = json.loads((folder / "answers.json").read_text())
+    answers = json.loads((folder / "answers.json").read_text("utf-8"))
     review._write("answers.json", [answers[0] | {"id": "new"}, *answers[1:]])
     assert review.reliable_criteria() == {}
 

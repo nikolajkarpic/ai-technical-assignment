@@ -1,5 +1,6 @@
 """The `langfuse` command, without Docker."""
 
+import os
 import shlex
 import subprocess
 from types import SimpleNamespace
@@ -38,19 +39,19 @@ CREATED = "LANGFUSE_PUBLIC_KEY=pk-lf-1\nLANGFUSE_SECRET_KEY=sk-lf-1\nLANGFUSE_LO
 
 def test_start_saves_the_secrets_that_docker_created_once(docker, capsys):
     assert cli.main(["langfuse"]) == 0
-    out, first = capsys.readouterr().out, docker.env.read_text()
-    assert docker.env.stat().st_mode & 0o777 == 0o600
+    out, first = capsys.readouterr().out, docker.env.read_text("utf-8")
+    assert os.name == "nt" or docker.env.stat().st_mode & 0o777 == 0o600  # Windows has no such rights
     start = ["docker", "compose", "-f", str(langfuse_setup.COMPOSE_FILE), "up", "-d", "--wait"]
     assert docker.commands[0] == start and docker.commands[1][-2:] == ["cat", "/secrets/langfuse.env"]
     for part in ("http://localhost:3100", "developer@example.com", f"LANGFUSE_LOGIN_PASSWORD in {docker.env}"):
         assert part in out
-    assert "sk-lf-1" not in out and langfuse_setup.EMAIL in langfuse_setup.COMPOSE_FILE.read_text()
+    assert "sk-lf-1" not in out and langfuse_setup.EMAIL in langfuse_setup.COMPOSE_FILE.read_text("utf-8")
     settings = Settings(_env_file=docker.env)
     assert settings.langfuse_base_url == "http://localhost:3100"
     assert settings.langfuse_public_key == "pk-lf-1" and settings.langfuse_secret_key
 
     assert cli.main(["langfuse"]) == 0
-    assert docker.env.read_text() == first
+    assert docker.env.read_text("utf-8") == first
     assert ["--env-file", str(docker.env)] == docker.commands[2][2:4]
 
 
@@ -71,13 +72,14 @@ def test_a_port_that_was_changed_later_is_shown(docker, monkeypatch, capsys):
 
 
 def test_a_file_with_other_keys_is_kept_and_explained(docker, capsys):
-    docker.env.write_text("LANGFUSE_SECRET_KEY=sk-lf-old\n")
+    docker.env.write_text("LANGFUSE_SECRET_KEY=sk-lf-old\n", "utf-8")
     assert cli.main(["langfuse"]) == 1
     out = capsys.readouterr().out
     assert "other keys" in out and "is running:" not in out and "sk-lf" not in out
-    assert docker.env.read_text() == "LANGFUSE_SECRET_KEY=sk-lf-old\n"
+    assert docker.env.read_text("utf-8") == "LANGFUSE_SECRET_KEY=sk-lf-old\n"
 
 
+@pytest.mark.skipif(not hasattr(os, "fchown"), reason="there is no sudo on Windows")
 def test_with_sudo_the_file_belongs_to_the_user(docker, monkeypatch):
     owners = []
     monkeypatch.setenv("SUDO_UID", "1000")
@@ -86,6 +88,7 @@ def test_with_sudo_the_file_belongs_to_the_user(docker, monkeypatch):
     assert cli.main(["langfuse"]) == 0 and owners == [(1000, 1001)]
 
 
+@pytest.mark.skipif(not hasattr(os, "fchown"), reason="there is no sudo on Windows")
 def test_a_file_that_could_not_be_written_is_not_kept(docker, monkeypatch):
     def full(*args):
         raise OSError("disk full")

@@ -246,14 +246,16 @@ a retry.
 **Problems with the model service**
 
 - **R5.7** Temporary errors (`ModelRateLimitError`, `ModelUnavailableError`, `ModelServerError`,
-  `ModelConnectionError`, `ModelEmptyResponseError`) are retried with increasing waits through
-  `RetryOnModelErrors`.
+  `ModelConnectionError`, `ModelEmptyResponseError`) are retried once after a short wait, by a small wrapper
+  around each model in `assistant/llm/models.py`. PydanticAI's `RetryOnModelErrors` is not used, because around a
+  `FallbackModel` it cannot retry one model before the next one takes over.
 - **R5.8** If the errors continue, `FallbackModel` moves to the next model in the configured list. The
   trace records which model answered. The user is not told.
 - **R5.9** If every model fails (`FallbackExceptionGroup`), the user gets a clear message.
 - **R5.10** Configuration errors, such as a wrong key (`ModelAuthenticationError`) or model name
   (`ModelNotFoundError`), are reported clearly at startup.
-- **R5.11** A service that keeps failing is skipped for a minute (circuit breaker, our code).
+- **R5.11** A service that keeps failing is skipped for a minute, and a model that hung for 5 minutes (circuit
+  breaker, our code).
 
 **Limits**
 

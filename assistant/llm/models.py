@@ -63,6 +63,7 @@ _TEMPORARY = (
 _MAX_RETRY_AFTER_S = 2.0  # a provider asking for more is left for the next model
 BREAKER_FAILURES = 3
 BREAKER_SECONDS = 60.0
+HANG_SECONDS = 300.0  # after a timeout: trying a hanging model again costs its whole time limit
 _KEY_CHECK_S = 5
 
 _clock = time.monotonic  # tests replace it
@@ -182,9 +183,10 @@ class _Guarded(WrapperModel):
             return
         breaker = _breakers.setdefault(name, [0, 0.0])
         # A hanging model has already cost a whole time limit, and one question makes several requests.
-        breaker[0] += BREAKER_FAILURES if isinstance(error, ModelRequestTimeout) else 1
+        hangs = isinstance(error, ModelRequestTimeout)
+        breaker[0] += BREAKER_FAILURES if hangs else 1
         if breaker[0] >= BREAKER_FAILURES:
-            breaker[1] = _clock() + BREAKER_SECONDS
+            breaker[1] = _clock() + (HANG_SECONDS if hangs else BREAKER_SECONDS)
             logger.warning("Model %s hangs or keeps failing, skipping it for a while", name)
 
 

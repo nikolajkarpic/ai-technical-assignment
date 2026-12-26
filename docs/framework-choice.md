@@ -9,6 +9,11 @@ with many branches. PydanticAI provides most of what the prototype requirements 
 features, so there is less code of our own to write, test and explain. LangGraph is strongest when
 the flow itself is complex, and here it is not.
 
+## Experience
+
+I have two years of experience in AI development, and have worked with PydanticAI for about one of them. I chose it for this agent
+because it fits what the agent needs: typed tools, confirmation before deleting, limited retries and a fallback between models.
+
 ## Requirement by requirement
 
 | Prototype requirement | With PydanticAI | With LangGraph |

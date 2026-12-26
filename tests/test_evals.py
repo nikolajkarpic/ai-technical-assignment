@@ -167,7 +167,7 @@ def fake_run(monkeypatch, tmp_path):
 
 
 def _saved() -> list[dict]:
-    return [json.loads(line) for line in runner.RESULTS.read_text().splitlines()]
+    return [json.loads(line) for line in runner.RESULTS.read_text("utf-8").splitlines()]
 
 
 @pytest.fixture
@@ -176,10 +176,10 @@ def rated_cases(monkeypatch, tmp_path):
 
     def write(unfinished, finished=0):
         case = '[[case]]\nid = "{}"\nissue = "Rated bad"\nuser = "ceo"\nturns = ["Hi"]\n'
-        (tmp_path / "access.toml").write_text(case.format("known"))
+        (tmp_path / "access.toml").write_text(case.format("known"), "utf-8")
         rated = [case.format(f"open-{n}") + "unfinished = true\n" for n in range(unfinished)]
         rated += [case.format(f"done-{n}") for n in range(finished)]
-        (tmp_path / "from_ratings.toml").write_text("\n".join(rated))
+        (tmp_path / "from_ratings.toml").write_text("\n".join(rated), "utf-8")
         monkeypatch.setattr(runner, "CASES", tmp_path)
 
     return write

@@ -101,7 +101,8 @@ Demo executives (made up, approach confirmed by the client), defined by brand in
 - User identity and product scope come from the session, never from chat text or model output.
 - Deletion goes through PydanticAI tool approval and removes only the reports that were shown.
 - Use PydanticAI's error types: `ModelRetry` for what the model can fix, `ToolFailed` for what it
-  cannot (including broken rules), `RetryOnModelErrors` and `FallbackModel` for model errors.
+  cannot (including broken rules), and `FallbackModel` for model errors, with our own retry wrapper in
+  `assistant/llm/models.py` (not `RetryOnModelErrors`, see R5.7).
 - Every loop has a limit; every external call has a timeout; every query has a bytes-billed cap.
 - No PII or credentials in model input, output, logs, traces or fixtures.
 - Langfuse is optional at runtime: always write traces to a local file too, and never let a tracing

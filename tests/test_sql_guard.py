@@ -12,7 +12,7 @@ from assistant.models import Scope
 DATASET = "bigquery-public-data.thelook_ecommerce"
 REAL = "`bigquery-public-data`.`thelook_ecommerce`."
 TABLES = ["products", "order_items", "orders", "users"]
-EXAMPLES = re.findall(r"```sql\n(.*?)```", (ROOT / "prompts/definitions.md").read_text(), re.S)
+EXAMPLES = re.findall(r"```sql\n(.*?)```", (ROOT / "prompts/definitions.md").read_text("utf-8"), re.S)
 
 BARRIER = " LIMIT 9223372036854775807"  # keeps the query's own filters from running before ours
 DIESEL_TABLES = (

@@ -165,7 +165,7 @@ class _Database:
         frame = self._runner.execute_query(sql)
         # Texts are masked as for the assistant. The SQL guard already keeps private columns out.
         rows = frame.head(_JUDGE_ROWS).map(lambda value: mask_patterns(value) if isinstance(value, str) else value)
-        rows, cut = rows.to_csv(index=False), ""
+        rows, cut = rows.to_csv(index=False, lineterminator="\n"), ""
         if len(frame) > _JUDGE_ROWS:
             cut = f"Only the first {_JUDGE_ROWS} of {len(frame)} rows are shown. The assistant saw no other rows.\n"
         # Without the limited tables that our code puts in front.

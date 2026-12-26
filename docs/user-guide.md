@@ -37,6 +37,11 @@ Then copy `.env.example` to `.env` and fill in `GOOGLE_CLOUD_PROJECT` and `GEMIN
 cp .env.example .env
 ```
 
+**Tested on:** Linux and Windows with WSL, with Docker and without. On macOS, only the installation without Docker and the automatic
+tests were checked. On Windows without
+WSL, the installation worked and 2,019 of about 2,550 automatic tests ran before the time limit, none of which failed. Docker was not
+tried on macOS, or on Windows without WSL.
+
 ## Set up with Docker
 
 You need Docker with Compose 2.24 or newer. Everything together needs about 4 GB of free memory, of which Langfuse takes about 3 GB.
