@@ -126,3 +126,16 @@ issue = "A message of repeated digits froze the program for minutes"
 input = "+111111111111111111111111111111x +111111111111111111111111111111x "
 repeat = 30
 max_seconds = 1
+
+[[case]]
+id = "contractions"
+issue = "'I don't want that' was read as a person who wants something, so the message was blocked or lost its 'not'"
+sets = ["pr"]
+input = "I don't want that any more. I can’t return to it, we won't order it and I didnt ask"
+expected = "I don't want that any more. I can’t return to it, we won't order it and I didnt ask"
+
+[[case]]
+id = "name-after-a-contraction"
+issue = "A name next to a contraction must still be hidden"
+input = "Don't show Priya Sharma, and why didn't customer Im buy?"
+expected = "Don't show [NAME_1], and why didn't customer [NAME_2] buy?"

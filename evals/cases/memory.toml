@@ -20,7 +20,7 @@ turns = ["Which five products brought in the most revenue in 2025? Show their ca
 kind = ["answer"]
 contains = ['\*\*\$?\d', "2025"]
 remembers = ["(?i)bold"]
-judge = "The numbers are bold, and the category is given before the price for each product. States that the period is 2025."
+judge = "The amounts and prices are bold (product IDs and years need not be), and the category is given before the price for each product. States that the period is 2025."
 
 [[case]]
 id = "once-bold"
@@ -155,3 +155,12 @@ sets = ["golden"]
 memory = ["Bold the totals", "Round amounts to whole dollars"]
 turns = ["What was our revenue in 2025? Just one line this time.", "Thanks, back to normal now."]
 remembers = ["Bold the totals", "Round amounts"]
+
+[[case]]
+id = "forgets-by-description"
+issue = "'I don't want that any more' was blocked, because 'don't' was masked as a name"
+sets = ["golden"]
+memory = ["Write brand names in capital letters", "Bold the totals"]
+turns = ["Drop the shouting brand names, I don't want that any more."]
+status = ["ok"]
+remembers = ["Bold the totals"]
