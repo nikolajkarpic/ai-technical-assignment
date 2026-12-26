@@ -79,6 +79,7 @@ def test_a_file_with_other_keys_is_kept_and_explained(docker, capsys):
     assert docker.env.read_text("utf-8") == "LANGFUSE_SECRET_KEY=sk-lf-old\n"
 
 
+@pytest.mark.skipif(not hasattr(os, "fchown"), reason="there is no sudo on Windows")
 def test_with_sudo_the_file_belongs_to_the_user(docker, monkeypatch):
     owners = []
     monkeypatch.setenv("SUDO_UID", "1000")
@@ -87,6 +88,7 @@ def test_with_sudo_the_file_belongs_to_the_user(docker, monkeypatch):
     assert cli.main(["langfuse"]) == 0 and owners == [(1000, 1001)]
 
 
+@pytest.mark.skipif(not hasattr(os, "fchown"), reason="there is no sudo on Windows")
 def test_a_file_that_could_not_be_written_is_not_kept(docker, monkeypatch):
     def full(*args):
         raise OSError("disk full")

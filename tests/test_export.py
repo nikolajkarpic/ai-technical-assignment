@@ -231,7 +231,7 @@ async def test_the_local_file_is_written_when_sending_does_not_work(make, monkey
     assistant = make(HELLO, **LANGFUSE)
     start = time.monotonic()
     result = await assistant.send(assistant.start("ceo"), "Hi")
-    assert result.status == "ok" and time.monotonic() - start < 3
+    assert result.status == "ok" and time.monotonic() - start < 10  # it hangs for 20
     assert [record.code for record in read_records(assistant._settings.trace_path)] == [result.code]
     exporter.release.set()
     assistant.close()

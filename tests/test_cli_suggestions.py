@@ -62,7 +62,7 @@ def test_approve_and_reject(run, suggest, bucket_file):  # noqa: F811
     assert code == 0 and "trios.toml" in out
     assert "set its status to approved, run the evaluation (python -m evals golden)" in words(out)
     code, out, _ = run(argv=("suggestions", "approve", "2"))
-    assert code == 0 and "from_ratings.toml" in out and "unfinished" in out
+    assert code == 0 and "from_ratings.toml" in out.replace("\n", "") and "unfinished" in out  # a long path is wrapped
     before = bucket_file.read_bytes(), decide.CASES_FILE.read_bytes()
     code, out, _ = run(argv=("suggestions", "reject", "3"))
     assert code == 0 and "Suggestion 3 was rejected" in out
