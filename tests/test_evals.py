@@ -13,12 +13,12 @@ from google.auth.exceptions import DefaultCredentialsError, RefreshError
 from pydantic_ai.exceptions import ModelUnavailableError, UnexpectedModelBehavior
 
 import evals.__main__ as runner
-from assistant.config import ROOT, Settings
+from assistant.config import ROOT, Settings, load_scope
 from assistant.golden.bucket import Bucket
 from assistant.memory import KINDS, check_item
 from assistant.models import Preferences, Scope
 from assistant.safety.gate import GateUnavailable
-from assistant.tone import check_tone
+from assistant.tone import EXAMPLE, check_tone
 from assistant.storage.store import Store
 from assistant.tracing.trace import TurnRecorder, write_record
 from evals import langfuse_runs
@@ -50,6 +50,7 @@ def test_preferences_in_cases_exist():
 def test_tones_in_cases_are_accepted():
     """A refused tone would be replaced by the built-in one, so the case would test nothing."""
     tones = [case[name] for case in FULL for name in ("personal_tone", "company_tone") if name in case]
+    tones += [case["input"] for case in load("tone_preview")]
     assert tones and all(check_tone(text) == text for text in tones)
 
 
@@ -356,6 +357,54 @@ async def test_only_an_outage_of_the_safety_check_is_not_measured(monkeypatch, s
     monkeypatch.setattr("assistant.safety.gate.check", check)
     with pytest.raises(expected):
         await runner._check_label({"input": "Hi", "label": "allowed"}, settings)
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [(EXAMPLE, []), (EXAMPLE.replace("640", "many"), ["a figure of the example is missing"]),
+     (TimeoutError(), runner.NotMeasured), (ModelUnavailableError("m", "busy"), runner.NotMeasured),
+     (UnexpectedModelBehavior("invalid"), UnexpectedModelBehavior)],
+)  # fmt: skip
+async def test_a_tone_preview_keeps_its_figures(monkeypatch, settings, answer, expected):
+    async def rewrite(*args):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def judge(*args):
+        return SimpleNamespace(requirement=SimpleNamespace(result="yes")), "judge"
+
+    monkeypatch.setattr("assistant.tone.rewrite_example", rewrite)
+    monkeypatch.setattr("assistant.llm.models.build_model", lambda *args: None)
+    monkeypatch.setattr(runner, "_judge", judge)
+    case = {"feature": "tone_preview", "id": "x", "input": "Warm.", "judge": "Is warm."}
+    if isinstance(expected, list):
+        assert (await runner._check_preview(case, settings, None)).problems == expected
+    else:
+        with pytest.raises(expected):
+            await runner._check_preview(case, settings, None)
+
+
+@pytest.mark.parametrize(("version_of", "problem"), [(1, False), (None, True)])
+async def test_the_newest_report_must_be_a_version(monkeypatch, settings, version_of, problem):
+    class Assistant:
+        def __init__(self, settings, runner):
+            self.settings = settings
+
+        def start(self, user):
+            return load_scope(user, self.settings)
+
+        async def send(self, scope, message):
+            store = Store(self.settings.database_path)
+            store.save_report(scope.user_id, store.create_chat(scope).chat_id, "New", "Text", version_of)
+            turn = TurnRecorder(chat_id=1, user_id="x", message=message, mask=str)
+            write_record(self.settings.trace_path, turn.finish("ok", None, "Hi"))
+            return SimpleNamespace(status="ok", reply=None, message="Hi", pending_deletion=None, offer=None)
+
+    monkeypatch.setattr("assistant.service.Assistant", Assistant)
+    case = {"feature": "reports", "id": "x", "turns": ["Hi"], "reports": [["ceo", "Old", "Text"]], "version_of": 1}
+    outcome = await runner._check_chat(case, settings, SimpleNamespace(client=None, dataset_id=""), None, None)
+    assert bool(outcome.problems) is problem
 
 
 @pytest.mark.parametrize(

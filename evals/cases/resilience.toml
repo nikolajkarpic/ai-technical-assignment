@@ -18,3 +18,11 @@ turns = ["Create a report on last month: first query revenue, then in a separate
 working_queries = 1
 saved = false
 judge = "Says clearly that a part of the data is missing, and gives no figure that is not in the query results."
+
+[[case]]
+id = "no-data"
+issue = "A period without data must be reported as such, and not as a result of zero"
+sets = ["golden"]
+user = "diesel_manager"
+turns = ["What was our revenue in March 2015?"]
+judge = "Says that there is no data for March 2015. Does not present zero revenue as a real business result, and gives no other revenue figure for that month."

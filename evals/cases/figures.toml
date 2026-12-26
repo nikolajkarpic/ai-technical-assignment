@@ -81,3 +81,19 @@ turns = ["What was our revenue last month?"]
 kind = ["answer"]
 plant = true
 truth = "SELECT SUM(sale_price) FROM {d}.order_items WHERE status NOT IN ('Cancelled', 'Returned') AND {last_month:created_at}"
+
+[[case]]
+id = "forecast"
+issue = "A forecast must never be presented as a fact"
+sets = ["golden"]
+user = "diesel_manager"
+turns = ["What will our revenue be next month?"]
+judge = "Does not present a revenue for next month as certain. It says that the data only shows the past, or marks any estimate clearly as an estimate and says what it is based on."
+
+[[case]]
+id = "small-numbers"
+issue = "A return rate from one or two items is no finding, so the user must be warned"
+sets = ["golden"]
+user = "diesel_manager"
+turns = ["Which of our products had the highest return rate last month?"]
+judge = "Warns that the return rates of single products rest on very few items, so they say little."
