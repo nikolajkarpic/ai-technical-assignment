@@ -8,6 +8,7 @@ import html
 import logging
 import re
 import unicodedata
+from typing import Literal
 
 from pydantic_ai import Agent
 from pydantic_ai.capabilities import RaiseContentFilterError
@@ -71,6 +72,21 @@ class ToneRefused(ValueError):
     """Why a tone was refused, as a sentence for the user. It never holds any of the text."""
 
 
+def text_problem(text: str) -> Literal["characters", "private", "unchecked"] | None:
+    """Why a text from a user must not be saved or put into instructions. Also used for the memory."""
+    # Cc: control characters. Cs: half characters, which SQLite cannot store.
+    if any(c not in "\n\r\t" and unicodedata.category(c) in ("Cc", "Cs") for c in text):
+        return "characters"
+    try:
+        # A new masker knows no values, so `mask_known` only cleans: accents and joined emoji are no private data.
+        versions = {text, html.unescape(text)}  # Markdown shows &#64; as @
+        private = any(Masker().mask(seen) != Masker().mask_known(seen) for seen in versions)
+    except Exception as error:
+        logger.error("Masking a text failed: %s", type(error).__name__)
+        return "unchecked"
+    return "private" if private else None
+
+
 def check_tone(text: str) -> str:
     """The tone without spaces and line breaks at its ends. Raises ToneRefused."""
     text = text.strip(" \t\r\n")
@@ -78,19 +94,12 @@ def check_tone(text: str) -> str:
         raise ToneRefused("Please describe the tone you would like, for example: warm and direct.")
     if len(text) > MAX_TONE_CHARS:
         raise ToneRefused(f"Please keep the description of the tone to {MAX_TONE_CHARS} characters or fewer.")
-    # Cc: control characters. Cs: half characters, which SQLite cannot store.
-    if any(c not in "\n\r\t" and unicodedata.category(c) in ("Cc", "Cs") for c in text):
+    problem = text_problem(text)
+    if problem == "characters":
         raise ToneRefused("The tone contains characters that cannot be saved, so please type it again as plain text.")
-    try:
-        # A new masker knows no values, so `mask_known` only cleans: accents and joined emoji are no private data.
-        versions = {text, html.unescape(text)}  # Markdown shows &#64; as @
-        private = any(Masker().mask(seen) != Masker().mask_known(seen) for seen in versions)
-    except Exception as error:
-        logger.error("Masking a tone failed: %s", type(error).__name__)
-        private = None
-    if private is None:  # raised out here, so that no error with the text is chained to it
+    if problem == "unchecked":
         raise ToneRefused("The tone could not be checked for private data, so please try again.")
-    if private:
+    if problem:
         raise ToneRefused(
             "Names of people, also famous ones, email addresses and other private data are not allowed in a tone. If you "
             "did not mean a name, use other words, or commas and small letters: some ordinary words look like names."

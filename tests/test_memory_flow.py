@@ -1,0 +1,216 @@
+"""Style notes from the message to the next chat: saved by the tool, shown by code, told to the model."""
+
+import logging
+
+import pytest
+
+from assistant.memory import KINDS
+from assistant.models import Preferences, TurnRecord
+from assistant.tracing.report import trace_view
+from tests.test_export import LANGFUSE, langfuse, posted, spans_of  # noqa: F401
+from tests.test_preferences import DONE, style
+from tests.test_service import (  # noqa: F401
+    HELLO,
+    broken,
+    keys,
+    make,
+    no_waits,
+    stored,
+    traces,
+)
+from tests.test_tone_flow import spy
+from tests.test_trace_report import render
+
+TEXT = "In product answers: bold the numbers, category before price"
+HEADING = "# What the user asked you to remember"
+SHOWN = f'I will remember: "{TEXT}"'
+
+
+def note(text=TEXT, **changes):
+    return ("remember", {"kind": "style_note", "text": text} | changes)
+
+
+def gone(*items, everything=False):
+    return ("forget", {"items": list(items), "everything": everything})
+
+
+def saved(assistant, user_id="ceo"):
+    return [item.text for item in assistant._store.list_memories(user_id)]
+
+
+async def test_saved_shown_and_used_after_a_restart_only_for_this_user(make):  # noqa: F811
+    seen = []
+    assistant = make(note(), DONE, seen=seen)
+    session = assistant.start("ceo")
+    result = await assistant.send(session, "Always bold the numbers")
+    assert (result.status, result.reply.text, result.offer) == ("ok", "Done.", SHOWN)
+    assert stored(assistant, session)[-1].text == f"Done.\n\n{SHOWN}"
+    assert HEADING not in seen[0] and f"Saved as number 1: {TEXT!r}" in seen[1]
+    [step] = [step for step in traces(assistant)[-1].steps if step.kind == "tool"]
+    assert step.detail == {"kind_of_item": "style_note", "replaces": None, "item": 1}
+    assert TEXT not in assistant._settings.trace_path.read_text()
+
+    seen = []
+    restarted = make(HELLO, HELLO, seen=seen)
+    assert (await restarted.send(restarted.start("ceo"), "Hello")).offer is None
+    await restarted.send(restarted.start("diesel_manager"), "Hello")
+    assert HEADING in seen[0] and f"<memory>\n1. {TEXT}\n</memory>" in seen[0] and KINDS["style_note"].use in seen[0]
+    assert HEADING not in seen[1] and TEXT not in seen[1]
+
+
+@pytest.mark.parametrize(
+    "end",
+    [{"kind": "question", "text": "Which period?"}, {"kind": "declined", "text": "I cannot."},
+     {"kind": "answer", "text": "Part.", "missing": "The rest."}],
+)
+async def test_what_was_saved_is_shown_after_every_kind_of_reply(make, end):  # noqa: F811
+    assistant = make(note(), end)
+    assert (await assistant.send(assistant.start("ceo"), "Always bold")).offer == SHOWN
+
+
+async def test_what_was_saved_is_shown_when_the_answer_fails(make):  # noqa: F811
+    bad = {"kind": "answer", "text": "Write to jane.doe@example.com"}
+    assistant = make(note(), bad, bad, bad)
+    session = assistant.start("ceo")
+    result = await assistant.send(session, "Always bold")
+    assert (result.status, result.offer) == ("failed", SHOWN) and SHOWN in stored(assistant, session)[-1].text
+
+
+async def test_a_saved_note_goes_before_an_offer_which_is_not_lost(make):  # noqa: F811
+    once = style("table", lasting=False)
+    assistant = make([once, note()], DONE, once, DONE)
+    for number in range(2):
+        assistant._store.count_style_request("ceo", f"earlier {number}", "format", "table")
+    assert (await assistant.send(assistant.start("ceo"), "A table, and always bold")).offer == SHOWN
+    assert "tables" in (await assistant.send(assistant.start("ceo"), "A table")).offer
+
+
+async def test_a_reply_next_to_the_call_is_sent_again(make):  # noqa: F811
+    seen = []
+    assistant = make([note(), ("reply", {"kind": "answer", "text": "Too early."})], DONE, seen=seen)
+    result = await assistant.send(assistant.start("ceo"), "Always bold")
+    assert result.reply.text == "Done." and "before you saw the result of remember" in seen[1]
+
+
+async def test_the_sixth_note_replaces_one_only_when_told(make):  # noqa: F811
+    seen = []
+    assistant = make(note("Sixth"), DONE, note("Sixth", replaces=2), DONE, seen=seen)
+    for number in range(1, 6):
+        assistant._store.save_memory("ceo", "style_note", f"Note {number}", 5)
+    session = assistant.start("ceo")
+    assert (await assistant.send(session, "Always sixth")).offer is None
+    assert "Not saved" in seen[1] and "5. Note 5" in seen[1] and "Sixth" not in saved(assistant)
+    assert (await assistant.send(session, "Replace the second")).offer == 'I will remember: "Sixth"'
+    assert saved(assistant) == ["Note 1", "Sixth", "Note 3", "Note 4", "Note 5"]
+
+
+@pytest.mark.parametrize(
+    ("args", "told"),
+    [
+        (note("Mail jane.doe@example.com"), "private data"),
+        (note("Like [NAME_1]"), "private data"),
+        (note("Bold", replaces=7), "no saved item with this number"),
+        (note("a" * 151), "at most 150"),
+        (note(kind="definition"), ""),
+    ],
+)
+async def test_a_refused_text_is_not_saved(make, caplog, args, told):  # noqa: F811
+    seen = []
+    assistant = make(args, DONE, seen=seen)
+    result = await assistant.send(assistant.start("ceo"), "Always this")
+    assert result.status == "ok" and result.offer is None and saved(assistant) == [] and told in seen[1]
+    assert "jane.doe" not in caplog.text + assistant._settings.trace_path.read_text()
+
+
+async def test_forget_some_or_everything(make):  # noqa: F811
+    seen = []
+    assistant = make(gone(1, 9), DONE, gone(), gone(everything=True), DONE, HELLO, seen=seen)
+    for text in ("One", "Two"):
+        assistant._store.save_memory("ceo", "style_note", text, 5)
+    assistant._store.save_memory("diesel_manager", "style_note", "Theirs", 5)
+    assistant._store.set_preference("ceo", "format", "table")
+    session = assistant.start("ceo")
+    await assistant.send(session, "Forget the first")
+    assert "Forgotten: 1. Not found: 9." in seen[1] and saved(assistant) == ["Two"]
+    assert (await assistant.send(session, "Forget everything")).status == "ok"
+    assert saved(assistant) == [] and assistant._store.get_preferences("ceo") == Preferences()
+    assert saved(assistant, "diesel_manager") == ["Theirs"]
+    await assistant.send(session, "Hello")
+    assert HEADING not in seen[-1]
+
+
+async def test_saved_and_forgotten_in_one_message_is_not_announced(make):  # noqa: F811
+    assistant = make(note(), gone(1), DONE)
+    assert (await assistant.send(assistant.start("ceo"), "Bold. No, forget it")).offer is None
+
+
+@pytest.mark.parametrize("method", ["save_memory", "forget_memories", "list_memories"])
+async def test_a_broken_memory_never_costs_the_answer(make, monkeypatch, method):  # noqa: F811
+    seen = []
+    first = {"save_memory": [note()], "forget_memories": [gone(1)], "list_memories": []}[method]
+    assistant = make(*first, DONE, seen=seen)
+    monkeypatch.setattr(assistant._store, method, broken)
+    result = await assistant.send(assistant.start("ceo"), "Always bold")
+    assert (result.status, result.reply.text, result.offer) == ("ok", "Done.", None)
+    if method == "list_memories":
+        assert "It could not be read" in seen[0] and traces(assistant)[-1].memory == ["not readable"]
+    else:
+        assert "Tell the user" in seen[1]
+
+
+async def test_items_that_fail_the_check_are_left_out_but_can_be_forgotten(make, caplog):  # noqa: F811
+    seen = []
+    assistant = make(gone(1, 2), DONE, seen=seen)
+    store = assistant._store
+    store.save_memory("ceo", "style_note", "Mail jane.doe@example.com", 5)
+    store.save_memory("ceo", "later_kind", "Secretive", 5)
+    store.save_memory("ceo", "style_note", TEXT, 5)
+    await assistant.send(assistant.start("ceo"), "Forget the hidden ones")
+    assert "can be forgotten: 1, 2." in seen[0] and f"3. {TEXT}" in seen[0]
+    assert "jane.doe" not in seen[0] + caplog.text and "Secretive" not in seen[0] + caplog.text
+    assert saved(assistant) == [TEXT] and traces(assistant)[-1].memory == ["style_note 3"]
+
+
+async def test_the_part_for_all_users_is_the_same_and_the_turn_does_not_change(make):  # noqa: F811
+    assistant = make()
+    session = assistant.start("ceo")
+    sent = spy(assistant, ("reply", HELLO), note(), ("reply", DONE), ("reply", HELLO))
+    for text in ("Hello", "Always bold", "Hello"):
+        await assistant.send(session, text)
+    static = [
+        [part.content for part in info.model_request_parameters.instruction_parts if not part.dynamic] for info in sent
+    ]
+    assert static[0] and all(parts == static[0] for parts in static)
+    assert sent[1].instructions == sent[2].instructions and TEXT in sent[3].instructions
+
+
+async def test_a_note_with_an_amount_can_be_listed_but_is_no_source_of_figures(make):  # noqa: F811
+    amount = "Bold amounts over $1,000"
+    listed, invented = ({"kind": "answer", "text": text} for text in (f"I remember: {amount}", "Revenue was $1,000."))
+    assistant = make(listed, invented, invented, invented)
+    assistant._store.save_memory("ceo", "style_note", amount, 5)
+    assert (await assistant.send(assistant.start("ceo"), "What do you remember?")).reply.text == listed["text"]
+    assert (await assistant.send(assistant.start("ceo"), "Revenue?")).status == "failed"
+
+
+async def test_traces_and_the_export_name_the_items_without_their_text(make, posted):  # noqa: F811
+    assistant = make(HELLO, **LANGFUSE)
+    assistant._store.save_memory("ceo", "style_note", TEXT, 5)
+    await assistant.send(assistant.start("ceo"), "Hi")
+    assistant.close()
+    (turn,), [request] = traces(assistant), posted
+    assert turn.memory == ["style_note 1"] and "memory: style_note 1" in render(trace_view(turn))
+    assert spans_of(request)["turn"][1]["observation.metadata.memory"] == "style_note 1"
+    assert TEXT.encode() not in request.body and TEXT not in assistant._settings.trace_path.read_text()
+    old = turn.model_dump(mode="json")
+    del old["memory"]
+    assert TurnRecord.model_validate(old).memory == [] and "memory:" not in render(trace_view(TurnRecord.model_validate(old)))
+
+
+async def test_a_waiting_deletion_also_shows_it(make, caplog):  # noqa: F811
+    caplog.set_level(logging.ERROR)
+    assistant = make(note(), ("delete_reports", {"text": "Client X"}))
+    session = assistant.start("ceo")
+    assistant._store.save_report("ceo", session.chat_id, "Client X", "Text")
+    result = await assistant.send(session, "Always bold, and delete Client X")
+    assert result.status == "awaiting_confirmation" and result.offer == SHOWN and not caplog.records

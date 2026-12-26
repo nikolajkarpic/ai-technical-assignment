@@ -177,11 +177,14 @@ The model understands the request. Code finds the reports, asks for confirmation
 - **R4.1** The agent remembers how each user likes answers, across chats:
   - `format`: table, bullets or text
   - `depth`: short, standard or detailed
+  - Style notes: up to 5 short texts for any other style, such as "bold the numbers" (spec 009)
 - **R4.2** A preference is saved when the user states a lasting one, such as "I always prefer tables",
   and the user is told. A request for a single answer applies to that answer only.
 - **R4.3** Users can see, change and reset their preferences by asking.
-- **R4.4** Only values from the fixed list are accepted, so that a saved preference can never carry an
-  instruction. Code supplies the user, not the model.
+- **R4.4** For `format` and `depth`, only values from the fixed list are accepted. A style note is free text of at most
+  150 characters, checked for private data before it is saved and before each use, and code shows its exact text to the
+  user. It can carry an instruction, so access, privacy, queries and deletion never depend on it. Code supplies the
+  user, not the model.
 - **R4.5** Code loads the preferences for every message. They affect style only, never access or
   privacy.
 - **R4.6** Facts and figures are never stored as memory. They always come from a new query.

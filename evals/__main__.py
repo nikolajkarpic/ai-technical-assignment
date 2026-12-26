@@ -45,7 +45,7 @@ _MONTH = "TIMESTAMP(DATE_SUB(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH), INTERVAL {}
 _FIELDS = set(
     """id issue sets input expected repeat max_seconds user allowed contains absent conversation label turns kind
     status truth max_queries private working_queries saved reports left judge queries answer meets
-    fails passes questions finds uses needs preferences saves style_requests personal_tone company_tone
+    fails passes questions finds uses needs preferences saves style_requests personal_tone company_tone memory remembers
     unfinished""".split()
 )
 
@@ -253,6 +253,7 @@ def _database_hung(record: TurnRecord) -> bool:
 
 
 async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Model) -> Outcome:
+    from assistant.memory import KINDS
     from assistant.service import Assistant
     from assistant.storage.store import Store
     from assistant.tracing.trace import read_records
@@ -280,6 +281,8 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         store.add_company_tone(load_scope("ceo", settings).user_id, case["company_tone"])
     if "personal_tone" in case:
         store.set_personal_tone(scope.user_id, case["personal_tone"])
+    for text in case.get("memory", []):
+        store.save_memory(scope.user_id, "style_note", text, KINDS["style_note"].limit)
     session = assistant.start(user)
     before = {scope.user_id: len(store.list_reports(scope.user_id)) for scope in list_executives(settings)}
 
@@ -293,6 +296,11 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         only.append(
             f"Saved before this chat, the tone for how replies are worded: {tone!r}. A saved format or depth and a message "
             "come before it. A tone never excuses a missing period, missing data or a wrong figure."
+        )
+    if notes := "; ".join(map(repr, case.get("memory", []))):
+        only.append(
+            f"Before this chat, the user saved these notes on how answers should look: {notes}. A saved format or depth and a "
+            "message come before them. They never excuse a missing period, missing data, a wrong figure or private data."
         )
     result, conversation = None, only  # for the judge
     for text in case["turns"]:
@@ -330,6 +338,11 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         saves = store.get_preferences(scope.user_id).model_dump(exclude_none=True)
         if saves != case["saves"]:
             problems.append(f"preferences saved: {saves or 'none'}")
+    if "remembers" in case:
+        kept = [item.text for item in store.list_memories(scope.user_id)]
+        wanted = case["remembers"]
+        if len(kept) != len(wanted) or not all(any(re.search(p, text) for text in kept) for p in wanted):
+            problems.append(f"notes saved: {kept or 'none'}")
     if "max_queries" in case:
         if (queries := sum(step.kind == "query" for step in steps)) > case["max_queries"]:
             problems.append(f"queries: {queries}")

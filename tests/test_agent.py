@@ -381,7 +381,9 @@ async def test_no_tool_accepts_an_identity(deps):
 
     await run_analyst("Hi", [], deps, FunctionModel(model))
     reports = {"this_conversation", "report_id", "report_ids"}
-    assert names == {"sql", "purpose", "title", "text", "version_of"} | reports | {"preference", "value", "lasting"}
+    assert names == {"sql", "purpose", "title", "text", "version_of"} | reports | {"preference", "value", "lasting"} | {
+        "kind", "replaces", "items", "everything"
+    }
 
 
 # Output check

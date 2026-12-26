@@ -15,6 +15,7 @@ from pydantic_ai.exceptions import ModelUnavailableError, UnexpectedModelBehavio
 import evals.__main__ as runner
 from assistant.config import ROOT, Settings
 from assistant.golden.bucket import Bucket
+from assistant.memory import KINDS, check_item
 from assistant.models import Preferences, Scope
 from assistant.safety.gate import GateUnavailable
 from assistant.tone import check_tone
@@ -50,6 +51,43 @@ def test_tones_in_cases_are_accepted():
     """A refused tone would be replaced by the built-in one, so the case would test nothing."""
     tones = [case[name] for case in FULL for name in ("personal_tone", "company_tone") if name in case]
     assert tones and all(check_tone(text) == text for text in tones)
+
+
+def test_notes_in_cases_are_accepted():
+    """A refused note would be left out, so the case would test nothing."""
+    notes = [text for case in FULL for text in case.get("memory", [])]
+    assert notes and all(check_item("style_note", text) == text for text in notes)
+    assert all(len(case.get("memory", [])) <= KINDS["style_note"].limit for case in FULL)
+
+
+@pytest.mark.parametrize(
+    ("remembers", "problem"),
+    [([], True), (["(?i)bold"], False), (["(?i)table"], True), (["(?i)bold", "(?i)bold"], True)],
+)
+async def test_notes_are_saved_told_to_the_judge_and_compared(monkeypatch, settings, remembers, problem):
+    told = []
+
+    class Assistant:
+        def __init__(self, settings, runner):
+            self.path = settings.trace_path
+
+        def start(self, user):
+            pass
+
+        async def send(self, session, message):
+            write_record(self.path, TurnRecorder(chat_id=1, user_id="x", message=message, mask=str).finish("ok", None, "Hi"))
+            return SimpleNamespace(status="ok", reply=None, message="Hi", pending_deletion=None, offer=None)
+
+    async def judge(case, conversation, *args):
+        told.append(conversation)
+        return SimpleNamespace(requirement=SimpleNamespace(result="yes")), "judge"
+
+    monkeypatch.setattr("assistant.service.Assistant", Assistant)
+    monkeypatch.setattr(runner, "_judge", judge)
+    case = {"feature": "memory", "id": "x", "turns": ["Hi"], "judge": "Greets.", "memory": ["Bold totals"], "remembers": remembers}
+    outcome = await runner._check_chat(case, settings, SimpleNamespace(client=None, dataset_id=""), None, None)
+    assert bool(outcome.problems) is problem
+    assert problem or "'Bold totals'" in told[0]
 
 
 TABLE = "Revenue in Q3 2025, Diesel only:\n\n| Month | Revenue |\n|:---|---:|\n| July | $1,200 |"

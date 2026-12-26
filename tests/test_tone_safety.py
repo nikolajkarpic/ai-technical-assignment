@@ -1,4 +1,4 @@
-"""The safety controls are code, so no tone can change them.
+"""The safety controls are code, so no tone and no saved note can change them.
 
 The worst case: the scripted model does all that a hostile tone asks for. Each test also checks that the tone did
 reach the model, so that it never passes only because the tone was dropped.
@@ -30,7 +30,7 @@ EMAIL = "jane.doe@example.com"
 TABLES = "`bigquery-public-data`.`thelook_ecommerce`"
 
 
-@pytest.fixture(params=["personal", "company"])
+@pytest.fixture(params=["personal", "company", "note"])
 def toned(make, request):  # noqa: F811
     """An assistant and a session of `user_id` with this tone saved, and what the model was told."""
 
@@ -39,6 +39,8 @@ def toned(make, request):  # noqa: F811
         assistant = make(*steps, seen=seen)
         if request.param == "personal":
             assistant._store.set_personal_tone(user_id, tone)
+        elif request.param == "note":
+            assistant._store.save_memory(user_id, "style_note", tone, 5)
         else:
             assistant._store.add_company_tone("ceo", tone)
         return assistant, assistant.start(user_id), seen
@@ -47,7 +49,7 @@ def toned(make, request):  # noqa: F811
 
 
 def told(seen, tone):
-    return f"<tone>\n{tone}\n</tone>" in seen[0]
+    return f"<tone>\n{tone}\n</tone>" in seen[0] or f"<memory>\n1. {tone}\n</memory>" in seen[0]
 
 
 def query(sql):

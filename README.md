@@ -142,7 +142,9 @@ flowchart LR
 - **Vague words** get a usual meaning, such as "best customers" = total spend. The answer says so, and a short reply
   changes it. If the period is missing, the assistant asks.
 - **Figures** must come from a query that worked. An answer with other figures is rejected.
-- **Preferences**: say "always use tables" or "keep answers short" to save a style, ask what is saved, or reset it.
+- **Preferences**: say "always use tables" or "keep answers short" to save a style. Other styles work too, such as "always
+  bold the numbers": up to 5 are kept as short notes, and the exact text is shown. Ask "what do you remember?", or say
+  "forget the one about bold numbers" or "forget everything".
 - **Ratings** become suggestions for new examples and test cases. A person completes them before they are used. The web
   chat has a button for each rating.
 - **Failures** are retried, then the next model takes over. If nothing works, the user gets a plain message.
