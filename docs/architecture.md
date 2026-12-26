@@ -227,6 +227,8 @@ The analyst agent would then call the new agent as a tool, so the rest of the sy
 | `open_report` | Report number | Report text | Own reports only |
 | `delete_reports` | Search words, this chat, or report numbers | Deleted, cancelled or nothing found | Own reports only, confirmation |
 | `set_preference` | Preference, value, and whether it is lasting | Saved, reset or noted | Fixed list of values, user from the session |
+| `remember` | Kind, text, and the item it replaces | The saved text, or the full list | Known kinds, text check, limits, user from the session. Code shows the saved text |
+| `forget` | Item numbers, or everything | What is gone | Own items only |
 
 - No tool accepts a user, brand or confirmation from the agent. Those come from the session.
 - Tables, columns, definitions, preferences, the tone and trios are given to the agent as context. They need no
@@ -316,6 +318,7 @@ The agent works out what the user means. Our code finds the reports, reads the a
 |---|---|
 | Earlier messages in a chat | PydanticAI message history, saved as JSON in the database |
 | User preferences | `set_preference`, with a fixed list of values, saved per user |
+| Style notes | `remember` and `forget`, up to 5 short texts for each user |
 | Tone of the replies | Free text, company-wide or personal, changed with `/tone` or the Tone panel |
 | Lessons from ratings | A rating creates a suggestion. New trios follow the approval flow in section 9, and a person approves every test question |
 | Expert knowledge | Golden Bucket, see section 9 |
@@ -323,7 +326,16 @@ The agent works out what the user means. Our code finds the reports, reads the a
 **Preferences.** `format` is `table`, `bullets` or `text`, and `depth` is `short`, `standard` or `detailed`. The tool and the
 database accept no other value. A lasting request is saved, and `reset` forgets it. Code reads the saved values for every
 message and states them in the session part of the instructions. What the current message asks for wins over the saved style,
-which wins over the tone, then the style of an analyst example, then the standard style. They change style only.
+which wins over the saved notes, then the tone, then the style of an analyst example, then the standard style. They change style
+only.
+
+**Memory.** Other lasting styles, such as "bold the numbers, category before price", are saved as short notes in the table
+`memories`. Every item has a kind, and one list in `assistant/memory.py` gives each kind its limits and its rule. A later kind is a
+new entry there, without a change to storage, viewing, forgetting or limits. Today there is one kind, the style note: at most 5 for each
+user, with 150 characters. Personal definitions and learning from repeated styles are planned, not built. Known limits: code cannot
+tell every style from an instruction, so a harmful note is held back by the controls on queries, brands, private data and deletion,
+and the rest by the instructions and the evaluation. Some ordinary words look like names, so a note with them is refused. Details:
+`specs/009-user-memory/decisions.md`.
 
 **Tone.** The tone is how replies are worded, such as formal or warm. It applies to answers and reports. There is one
 company-wide tone, which only the CEO can change, and an optional personal tone that replaces it completely for that user.
@@ -361,9 +373,9 @@ did not test it. We do not use it because:
 - The agent would write its own lessons, without the checks, evaluation and analysts of section 9.
 - A harmful instruction saved as a note would return in every later chat.
 
-It would make sense if executives want the assistant to remember open-ended things, such as an upcoming
-board meeting. It would then need separate notes per user, PII masking, and a way to view and delete
-the notes.
+Our own memory above is narrower: few and short items of known kinds, saved only when the user asks, checked, shown word for word
+by code, and easy to list and forget. The harness feature would make sense if executives want the assistant to remember
+open-ended things, such as an upcoming board meeting.
 
 ## 9. The Golden Bucket
 

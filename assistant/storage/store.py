@@ -1,4 +1,4 @@
-"""Chats, reports, deletion requests, preferences, tones, ratings, suggestions and safety counters in one SQLite file.
+"""Chats, reports, deletion requests, preferences, memory, tones, ratings, suggestions and safety counters in one SQLite file.
 
 Every read and delete filters by `user_id` in the SQL itself, for the CEO too. Something that belongs to
 another user gives exactly the same result as something that does not exist.
@@ -21,6 +21,7 @@ from assistant.models import (
     ChatInfo,
     Depth,
     Label,
+    MemoryItem,
     PendingDeletion,
     Preferences,
     Rating,
@@ -37,6 +38,7 @@ from assistant.models import (
 # blocks.last_event_id is the user's newest safety event when the block started.
 # offers has one row for each user and kind, so a second offer is impossible.
 # suggestions.question_key is the question without capitals and punctuation.
+# memories.kind has no check: a new kind needs no migration, and the core does not use one that it does not know.
 # company_tones rows are only added. The highest version is live, and a NULL text is the built-in tone.
 _STYLE_CHECK = """CHECK (
         (kind = 'format' AND value IN ('table', 'bullets', 'text'))
@@ -111,6 +113,14 @@ CREATE TABLE IF NOT EXISTS preferences (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, kind),
     {_STYLE_CHECK}
+);
+CREATE TABLE IF NOT EXISTS memories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL CHECK (text != ''),
+    updated_at TEXT NOT NULL,
+    UNIQUE (user_id, kind, text)
 );
 CREATE TABLE IF NOT EXISTS style_requests (
     turn_id TEXT NOT NULL,
@@ -257,6 +267,11 @@ def _require_chat(conn: sqlite3.Connection, user_id: str, chat_id: int) -> None:
 def _preferences(conn: sqlite3.Connection, user_id: str) -> Preferences:
     rows = conn.execute("SELECT kind, value FROM preferences WHERE user_id = ?", (user_id,))
     return Preferences(**{row["kind"]: row["value"] for row in rows})
+
+
+def _memories(conn: sqlite3.Connection, user_id: str) -> list[MemoryItem]:
+    rows = conn.execute("SELECT id, kind, text, updated_at FROM memories WHERE user_id = ? ORDER BY id", (user_id,))
+    return [MemoryItem(**row) for row in rows]
 
 
 def _add_company_tone(
@@ -453,6 +468,51 @@ class Store:
                     (user_id, kind, value, _now()),
                 )
             return _preferences(conn, user_id)
+
+    # Memory. The texts are checked by the caller.
+
+    def list_memories(self, user_id: str) -> list[MemoryItem]:
+        with self._connect() as conn:
+            return _memories(conn, user_id)
+
+    def save_memory(
+        self, user_id: str, kind: str, text: str, limit: int, replaces: int | None = None
+    ) -> MemoryItem | None:
+        """Save a text, or put it in the place of `replaces`. A text that is already there is not saved twice.
+
+        None: the user already has `limit` items of this kind. Raises LookupError if `replaces` is not an item of
+        this user and kind.
+        """
+        mine = "user_id = ? AND kind = ?"
+        with self._transaction() as conn:
+            if replaces is not None:
+                if not 0 < replaces < 2**63 or not conn.execute(  # a number too large for SQLite
+                    f"SELECT 1 FROM memories WHERE {mine} AND id = ?", (user_id, kind, replaces)
+                ).fetchone():
+                    raise LookupError("no such item")
+                conn.execute(f"DELETE FROM memories WHERE {mine} AND text = ? AND id != ?", (user_id, kind, text, replaces))
+                conn.execute("UPDATE memories SET text = ?, updated_at = ? WHERE id = ?", (text, _now(), replaces))
+            elif not conn.execute(f"SELECT 1 FROM memories WHERE {mine} AND text = ?", (user_id, kind, text)).fetchone():
+                if conn.execute(f"SELECT COUNT(*) FROM memories WHERE {mine}", (user_id, kind)).fetchone()[0] >= limit:
+                    return None
+                conn.execute(
+                    "INSERT INTO memories (user_id, kind, text, updated_at) VALUES (?, ?, ?, ?)",
+                    (user_id, kind, text, _now()),
+                )
+            return next(item for item in _memories(conn, user_id) if (item.kind, item.text) == (kind, text))
+
+    def forget_memories(self, user_id: str, ids: Sequence[int]) -> list[int]:
+        """Returns the numbers that were the user's and are gone now."""
+        with self._transaction() as conn:
+            gone = [item.id for item in _memories(conn, user_id) if item.id in ids]
+            conn.executemany("DELETE FROM memories WHERE user_id = ? AND id = ?", [(user_id, id) for id in gone])
+            return gone
+
+    def forget_everything(self, user_id: str) -> None:
+        """All items, the saved format and depth, and the counted style requests. Offers already made stay made."""
+        with self._transaction() as conn:
+            for table in ("memories", "preferences", "style_requests"):
+                conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
 
     # Tones. The texts are checked by the caller; the tables check only the length.
 

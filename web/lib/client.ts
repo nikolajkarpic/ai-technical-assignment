@@ -36,7 +36,7 @@ export type TurnResult = {
   code: string | null;
   saved_report_id: number | null;
   answer_id: string | null; // set only if the answer can be rated
-  offer: string | null; // a sentence to show below the answer; a stored message has it in its text
+  offer: string | null; // to show below every kind of reply, also what was saved to the memory; a stored message has it in its text
 };
 
 export type Tone = { text: string; updated_at: string; version: number | null };

@@ -33,7 +33,7 @@ Chat agent with a CLI and a simple web app that lets non-technical retail execut
 - Build: safety and PII masking, confirmed deletion of saved reports, resilience, observability,
   a small Golden Bucket (six sample trios in a file, retrieved per question), and a small
   evaluation set with code checks and an LLM judge
-- Also build: chat history, saved preferences (format and depth) with pattern detection, answer
+- Also build: chat history, saved preferences (format, depth and style notes) with pattern detection, answer
   ratings that create suggestions for a person to approve, web chat with a demo executive switcher,
   Docker Compose setup, a user guide and tone changes (company-wide and personal)
 - Order: follow `docs/build-plan.md`. The client's four requirements work in the CLI before anything else

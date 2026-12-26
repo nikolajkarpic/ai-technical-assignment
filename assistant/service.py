@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from typing import Any
 
 from pydantic_ai import capture_run_messages
 from pydantic_ai.exceptions import ContentFilterError
@@ -44,11 +45,13 @@ from assistant.config import Settings, export_google_env, list_executives, load_
 from assistant.data.warehouse import DatabaseDown, Warehouse
 from assistant.golden.bucket import Bucket, Search
 from assistant.llm.models import NoModelAvailable, build_model, check_keys, classify_error
+from assistant.memory import MemoryRefused, check_item
 from assistant.models import (
     ChatInfo,
     FailureReason,
     GateResult,
     Label,
+    MemoryItem,
     PREVIEW_STEP,
     PendingDeletion,
     Preferences,
@@ -791,6 +794,7 @@ class Assistant:
             examples=[match.trio for match in search.matches],
             preferences=self._preferences(session),
             tone=await self._tone(session, turn.recorder),
+            **await self._memory(session, turn.recorder),
         )
         try:
             outcome = await run_analyst(question, self._history(session), turn.deps, self._main_model)
@@ -814,6 +818,31 @@ class Assistant:
         except Exception as error:
             logger.error("Reading the preferences failed: %s", type(error).__name__)
             return None
+
+    async def _memory(self, session: Session, recorder: TurnRecorder) -> dict[str, Any]:
+        """What the user asked to remember, for Deps. A failure costs the memory, never the answer.
+
+        Checked again: the database may hold a text or a kind that is refused today.
+        """
+
+        def read() -> tuple[list[MemoryItem], list[int]]:
+            usable, unusable = [], []
+            for item in self._store.list_memories(session.scope.user_id):
+                try:
+                    usable.append(item.model_copy(update={"text": check_item(item.kind, item.text)}))
+                except MemoryRefused:
+                    logger.warning("Item %d of the memory was left out", item.id)
+                    unusable.append(item.id)
+            return usable, unusable
+
+        try:
+            usable, unusable = await asyncio.to_thread(read)
+        except Exception as error:
+            logger.error("Reading the memory failed: %s", type(error).__name__)
+            recorder.set(memory=["not readable"])
+            return {"memory": None}
+        recorder.set(memory=[f"{item.kind} {item.id}" for item in usable])
+        return {"memory": usable, "unusable": unusable}
 
     async def _tone(self, session: Session, recorder: TurnRecorder) -> Tone | None:
         """The personal tone, else the company-wide one. A failure costs the tone, never the answer: then None."""
@@ -1063,7 +1092,7 @@ class Assistant:
             status, shown = "partial" if reply.missing else "ok", _as_text(reply)
             history = end.messages
             can_rate = reply.kind != "question"
-            if status == "ok" and reply.kind in ("answer", "report"):
+            if status == "ok" and reply.kind in ("answer", "report") and not turn.deps.remembered:
                 offer = self._offer(session, turn)
         else:
             status, failure = end.status, end.failure
@@ -1072,7 +1101,11 @@ class Assistant:
                 history = [ModelRequest.user_text_prompt(REFUSED_MESSAGE), ModelResponse(parts=[TextPart(shown)])]
                 can_rate = failure is None  # not the text of a block that starts with this message
         text = shown
-        if offer:  # shown even if the messages cannot be stored: it is never made again
+        if turn.deps and turn.deps.remembered:
+            # By code and after every kind of end: the user always sees exactly what was saved. An offer waits.
+            offer = "\n".join(f'I will remember: "{saved}"' for saved in turn.deps.remembered)
+            text = f"{shown}\n\n{offer}"
+        elif offer:  # shown even if the messages cannot be stored: it is never made again
             text, history = f"{shown}\n\n{offer}", _with_offer(history, offer)
         rateable = turn.message is not None and self._store_messages(session, turn, text, status, history, can_rate)
         self._write_trace(turn.recorder, status, failure, traced or shown)

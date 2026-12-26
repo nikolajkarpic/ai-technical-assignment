@@ -12,6 +12,7 @@ The scripted models decide by words in the message, never by call order. The fir
     save         one query, then saves a report with the tool and answers "Done.", with "slow" after about 6 seconds
     report       a report, which the core saves; every one has a new title
     table        one query, then a Markdown table
+    memorize     saves the note "Bold the totals" (with "pie": and declines the rest), forget removes everything
     column       asks for a table for this answer only (set_preference), then as "table"
     slow         one query, then an answer after about 6 seconds
     choices      a question with 3 choices; none of them is a keyword
@@ -111,6 +112,8 @@ def _main_model(slow_s: float) -> FunctionModel:
             example = question.partition("<text>\n")[2].removesuffix("\n</text>")
             return ModelResponse(parts=[TextPart(f"Said this way: {tone}\n\n{example}")])
         if _said("delete all", question):
+            if _said("memorize", question) and "remember" not in done:
+                return call("remember", {"kind": "style_note", "text": "Bold the totals"})
             if _said("save", question) and "save_report" not in done:
                 return keep()
             if "find_reports" not in done:
@@ -136,6 +139,12 @@ def _main_model(slow_s: float) -> FunctionModel:
                 return reply(TABLE)
             await asyncio.sleep(slow_s)
             return reply("The slow answer is ready.")
+        if _said("memorize", question):
+            if "remember" not in done:
+                return call("remember", {"kind": "style_note", "text": "Bold the totals"})
+            return reply("I cannot show pie charts.", "declined") if _said("pie", question) else reply("Noted.")
+        if _said("forget", question):
+            return reply("Gone.") if "forget" in done else call("forget", {"items": [], "everything": True})
         if _said("choices", question):
             return reply("Which period do you mean?", "question", choices=CHOICES)
         if _said("script", question):

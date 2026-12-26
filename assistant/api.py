@@ -105,7 +105,7 @@ class Run:
         if last is None or last.event != "result" or self.session._waiting is not None:
             return
         if (offered := last.data["result"]).pending_deletion is not None:
-            outcome = outcome.model_copy(update={"saved_report_id": offered.saved_report_id})
+            outcome = outcome.model_copy(update={"saved_report_id": offered.saved_report_id, "offer": offered.offer})
             self.events[-1] = ServerSentEvent(event="result", data={**last.data, "result": outcome})
 
     async def answer(self, assistant: Assistant, turn: Coroutine[Any, Any, TurnResult]) -> None:

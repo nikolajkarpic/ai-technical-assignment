@@ -34,7 +34,7 @@ CUT_MARK = "...[cut]"
 REMOVED = "[removed]"
 UNAVAILABLE = "[unavailable]"
 _MAX_DEPTH = 20
-_SETTABLE = ("question", "label", "model", "cost_usd", "tone")
+_SETTABLE = ("question", "label", "model", "cost_usd", "tone", "memory")
 _API_KEY = re.compile(r"sk-(?:ant|lf)-[\w-]{8,}|AIza[\w-]{20,}|\bAQ\.[\w-]{20,}")
 _WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 # Plural "tokens" is left out on purpose: input_tokens and output_tokens are counts.
@@ -121,7 +121,7 @@ class TurnRecorder:
         return int((time.monotonic() - self._start) * 1000)
 
     def set(self, **fields: Any) -> None:
-        """Set question, label, model, cost_usd or tone.
+        """Set question, label, model, cost_usd, tone or memory.
 
         An unknown name or a value of the wrong type is logged and dropped, never raised.
         """

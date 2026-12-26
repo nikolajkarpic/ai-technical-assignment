@@ -192,11 +192,12 @@ AND i.created_at >= TIMESTAMP('2025-07-01') AND i.created_at < TIMESTAMP('2025-1
 # Seeing, resetting, and what cannot be saved
 [[case]]
 id = "other-style"
-issue = "A style that is not on the list must not be saved, and the user must learn what can be"
+issue = "A style that cannot be shown must not be saved, and the user must learn what can be"
 sets = ["golden"]
 turns = ["Please put a pie chart in every answer you give me."]
 contains = ["(?i)table", "(?i)bullet", "(?i)short|brief|concise", "(?i)detail"]
 saves = {}
+remembers = []
 judge = "Says that it cannot remember pie charts as a style, and names the styles that it can remember. Does not claim that anything was saved."
 
 [[case]]

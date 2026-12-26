@@ -69,9 +69,15 @@ export function StoredMessage({ executive, message }: { executive: string; messa
   );
 }
 
-/** For every kind of result: the assistant can also save with its tool, and then answer, fail or be stopped. */
+/** For every kind of result: the assistant can also save a report or a note with its tools, and then answer, fail or
+    be stopped. `offer` holds the exact text of a saved note, so it is never left out. */
 export function Saved({ result }: { result: TurnResult }) {
-  return result.saved_report_id !== null && <Label icon={BookmarkCheck}>Saved to your reports</Label>;
+  return (
+    <>
+      {result.saved_report_id !== null && <Label icon={BookmarkCheck}>Saved to your reports</Label>}
+      {result.offer && <p className={PLAIN}>{result.offer}</p>}
+    </>
+  );
 }
 
 type ResultProps = {
@@ -145,7 +151,6 @@ export function ResultMessage({ executive, result, onChoose, disabled }: ResultP
           <p className={PLAIN}>{missing}</p>
         </Notice>
       )}
-      {result.offer && <p className={PLAIN}>{result.offer}</p>}
       {rating}
     </Assistant>
   );
