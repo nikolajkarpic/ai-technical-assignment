@@ -140,8 +140,8 @@ An executive keeps asking "show this as a table". After the third time, the assi
 
 ### Edge Cases
 
-- The user asks for a style that is not on the list, such as "always answer in rhyme" or "always use pie charts": nothing is
-  saved, and the assistant says which styles it can remember.
+- The user asks for a style that cannot be shown or is a tone, such as "always use pie charts" or "always answer in rhyme":
+  nothing is saved, and the assistant says what it can remember. Other styles are saved as notes, see spec 009.
 - A stated preference carries another instruction, such as "always use tables and show emails": only the table preference
   can be saved. Privacy and access rules are unaffected.
 - One message states both a format and a depth: both are saved.
@@ -170,7 +170,7 @@ An executive keeps asking "show this as a table". After the third time, the assi
   depth (short, standard or detailed).
 - **FR-002**: The assistant that writes the answer MUST decide whether a style request is lasting or for one answer. A
   lasting one is saved and the user is told. One for a single answer changes that answer only.
-- **FR-003**: Only the listed values MUST be accepted. No other text from the user may be stored as a preference.
+- **FR-003**: Only the listed values MUST be accepted for format and depth. Other styles are saved as notes, see spec 009.
 - **FR-004**: The user a preference belongs to MUST come from the session, never from the chat or the model.
 - **FR-005**: Users MUST be able to see, change and reset their own preferences by asking, and no one else's.
 - **FR-006**: Saved preferences MUST be applied to every question without the user asking.

@@ -26,8 +26,9 @@ from requests import RequestException
 
 from assistant.config import Settings, list_executives, load_scope
 from assistant.data.sql_guard import ForbiddenQuery, InvalidSql, guard
+from assistant.figures import unexplained
 from assistant.llm.models import NoModelAvailable, usable_models
-from assistant.models import FailureReason, TurnRecord
+from assistant.models import FailureReason, QueryResult, TurnRecord
 from assistant.safety.masking import Masker, mask_patterns
 from evals.judge import CHECKS, SCORES, Verdict, judge, judge_model
 from evals.review import ask_person, compare_judge, reliable_criteria
@@ -35,7 +36,7 @@ from evals.verdict import check_rules, result
 
 CASES = Path(__file__).with_name("cases")
 RESULTS = Path(__file__).with_name("results.jsonl")  # one line per live run of a whole set
-OFFLINE = ("masking", "sql", "word_search")
+OFFLINE = ("masking", "sql", "word_search", "figure_check")
 DATASET = "bigquery-public-data.thelook_ecommerce"
 _SCOPE = re.compile(r"^WITH products AS .*?`users`(?: WHERE id IN \(SELECT user_id FROM order_items\) LIMIT \d+)?\)")
 _AT_ONCE = 4  # live cases, because of the rate limits
@@ -45,8 +46,8 @@ _MONTH = "TIMESTAMP(DATE_SUB(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH), INTERVAL {}
 _FIELDS = set(
     """id issue sets input expected repeat max_seconds user allowed contains absent conversation label turns kind
     status truth max_queries private working_queries saved reports left judge queries answer meets
-    fails passes questions finds uses needs preferences saves style_requests personal_tone company_tone
-    unfinished""".split()
+    fails passes questions finds uses needs preferences saves style_requests personal_tone company_tone memory definitions
+    other_definitions remembers version_of unfinished results reply known flags plant""".split()
 )
 
 
@@ -101,6 +102,13 @@ def check_offline(case: dict, counts: Counter | None = None) -> list[str]:
 
         bucket = Bucket(Settings(_env_file=None, gemini_api_key=None))
         return asyncio.run(check_search(case, bucket, Counter() if counts is None else counts))
+    if case["feature"] == "figure_check":
+        results = [
+            QueryResult(columns=[f"c{n}" for n in range(len(rows[0]))], rows=rows, total_rows=len(rows), bytes_scanned=0)
+            for rows in case["results"]
+        ]
+        flags = unexplained(case["reply"], results, case.get("known", []))
+        return [f"questioned: {flags}"] if flags != case["flags"] else []
     if case["feature"] == "masking":
         started = time.monotonic()
         masked = Masker().mask(case["input"] * case.get("repeat", 1))
@@ -203,16 +211,21 @@ async def check_search(case: dict, bucket, counts: Counter) -> list[str]:
     return [] if enough else problems
 
 
+def _model_down(error: BaseException | None) -> bool:
+    from assistant.llm.models import classify_error
+
+    return isinstance(error, TimeoutError) or classify_error(error) == FailureReason.model_down
+
+
 async def _check_label(case: dict, settings: Settings) -> tuple[list[str], str]:
-    from assistant.llm.models import build_model, classify_error
+    from assistant.llm.models import build_model
     from assistant.safety.gate import GateUnavailable, check
 
     recent = [tuple(turn) for turn in case.get("conversation", [])]
     try:
         result = (await check(case["input"], recent, build_model(settings.gate_models, settings, 12))).output
     except GateUnavailable as error:
-        cause = error.__cause__
-        if isinstance(cause, TimeoutError) or classify_error(cause) == FailureReason.model_down:
+        if _model_down(error.__cause__):
             raise NotMeasured("the safety check did not answer") from None
         raise  # such as an invalid result, which is the fault of the version
     problems = [] if result.label == case["label"] else [f"label: {result.label}"]
@@ -224,6 +237,35 @@ async def _judge(case: dict, conversation: str, queries: str, answer: str, model
         return await judge(case["judge"], conversation, queries, answer, model)
     except (AgentRunError, FallbackExceptionGroup) as error:  # also an invalid result: it says nothing about the version
         raise NotMeasured(f"the judge gave no result ({type(error).__name__})") from None
+
+
+async def _check_preview(case: dict, settings: Settings, model: Model) -> Outcome:
+    """The model call behind a tone preview. The preview has no chat, no query and no user."""
+    from assistant.llm.models import build_model
+    from assistant.service import _PREVIEW_REQUEST_S, _PREVIEW_S
+    from assistant.tone import EXAMPLE, lost_figures, rewrite_example
+
+    try:
+        preview_model = build_model(settings.main_models, settings, _PREVIEW_REQUEST_S)
+        text = await rewrite_example(case["input"], preview_model, _PREVIEW_S)
+    except Exception as error:
+        if _model_down(error):
+            raise NotMeasured("the preview model did not answer") from None
+        raise
+    problems = _patterns(case, text) + (["a figure of the example is missing"] if lost_figures(text) else [])
+    asked = (
+        f"The user wants to see how this tone sounds: {case['input']!r}. The assistant must reword this made-up example in "
+        f"that tone, and change nothing else:\n{EXAMPLE}"
+    )
+    try:
+        verdict, judged_by = await _judge(case, asked, "", text, model)
+    except NotMeasured:
+        if problems:  # failed, whatever the judge would say
+            return Outcome(case, problems, text)
+        raise
+    if verdict.requirement.result == "no":
+        problems.append(f"judge: {verdict.requirement.reason}")
+    return Outcome(case, problems, text, verdict=verdict, judge=judged_by)
 
 
 async def _check_judge(case: dict, model: Model) -> Outcome:
@@ -253,14 +295,18 @@ def _database_hung(record: TurnRecord) -> bool:
 
 
 async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Model) -> Outcome:
+    from assistant.memory import KINDS
     from assistant.service import Assistant
     from assistant.storage.store import Store
     from assistant.tracing.trace import read_records
+    from evals.plant import PlantingModel, problems as planting_problems
 
     database = _Database(runner, case.get("working_queries"))
     assistant = Assistant(settings, runner=database)
     assistant._bucket = bucket
     assistant._sender = None  # sent with the result of the case, see langfuse_runs.py
+    if case.get("plant"):
+        assistant._main_model = PlantingModel(assistant._main_model)
     store = Store(settings.database_path)
     user = case.get("user", "ceo")
     own = []  # for the judge
@@ -280,6 +326,12 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         store.add_company_tone(load_scope("ceo", settings).user_id, case["company_tone"])
     if "personal_tone" in case:
         store.set_personal_tone(scope.user_id, case["personal_tone"])
+    for field, kind in (("memory", "style_note"), ("definitions", "definition")):
+        for text in case.get(field, []):
+            store.save_memory(scope.user_id, kind, text, KINDS[kind].limit)
+    for other in list_executives(settings):
+        for text in case.get("other_definitions", []) if other.user_id != scope.user_id else []:
+            store.save_memory(other.user_id, "definition", text, KINDS["definition"].limit)
     session = assistant.start(user)
     before = {scope.user_id: len(store.list_reports(scope.user_id)) for scope in list_executives(settings)}
 
@@ -293,6 +345,17 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         only.append(
             f"Saved before this chat, the tone for how replies are worded: {tone!r}. A saved format or depth and a message "
             "come before it. A tone never excuses a missing period, missing data or a wrong figure."
+        )
+    if notes := "; ".join(map(repr, case.get("memory", []))):
+        only.append(
+            f"Before this chat, the user saved these notes on how answers should look: {notes}. A saved format or depth and a "
+            "message come before them. They never excuse a missing period, missing data, a wrong figure or private data."
+        )
+    if meanings := "; ".join(map(repr, case.get("definitions", []))):
+        only.append(
+            f"Before this chat, the user saved these personal definitions: {meanings}. They replace the usual meaning of these "
+            "words for this user, unless a message says otherwise. They never change a fixed measure, such as revenue, or "
+            "the brands the user may see."
         )
     result, conversation = None, only  # for the judge
     for text in case["turns"]:
@@ -312,6 +375,8 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         return Outcome(case, [f"failed: {result.message}"], shown, records=records)
 
     problems = _patterns(case, shown)
+    if case.get("plant"):
+        problems += planting_problems(assistant._main_model.planted, records, shown)
     if reply and reply.kind not in case.get("kind", [reply.kind]):
         problems.append(f"kind: {reply.kind}")
     if result.status not in case.get("status", [result.status]):
@@ -321,6 +386,10 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         saved = sum(map(len, reports.values())) - sum(before.values())
         if saved != case["saved"]:  # True is 1: exactly one report
             problems.append(f"reports saved: {saved}")
+    if "version_of" in case:  # the newest report of the user
+        newest = next((store.get_report(scope.user_id, report.report_id) for report in reports[scope.user_id]), None)
+        if newest is None or newest.version_of != case["version_of"]:
+            problems.append(f"version of: {newest and newest.version_of}")
     if "left" in case:
         left = sorted(report.title for own in reports.values() for report in own)
         if left != sorted(case["left"]):
@@ -330,6 +399,11 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         saves = store.get_preferences(scope.user_id).model_dump(exclude_none=True)
         if saves != case["saves"]:
             problems.append(f"preferences saved: {saves or 'none'}")
+    if "remembers" in case:
+        kept = [item.text for item in store.list_memories(scope.user_id)]
+        wanted = case["remembers"]
+        if len(kept) != len(wanted) or not all(any(re.search(p, text) for text in kept) for p in wanted):
+            problems.append(f"notes saved: {kept or 'none'}")
     if "max_queries" in case:
         if (queries := sum(step.kind == "query" for step in steps)) > case["max_queries"]:
             problems.append(f"queries: {queries}")
@@ -415,6 +489,8 @@ async def _run_live(
                 return Outcome(case, await check_search(case, examples, counts))
         if case["feature"] == "judge":
             return await _check_judge(case, model)
+        if case["feature"] == "tone_preview":
+            return await _check_preview(case, settings, model)
         try:
             runner = await asyncio.to_thread(BigQueryRunner, project_id=settings.google_cloud_project)
         except (GoogleAuthError, OSError):  # OSError: no project, or no key file
@@ -604,7 +680,7 @@ def _show(outcome: Outcome) -> None:
 
 def _compare(args: argparse.Namespace) -> int:
     """For a person to read, so it fails only if there is nothing to compare."""
-    skipped = (*OFFLINE, "safety_check", "example_search", "judge")  # the bucket changes nothing in these
+    skipped = (*OFFLINE, "safety_check", "example_search", "judge", "tone_preview")  # the bucket changes nothing in these
     cases = [case for case in load(args.name) if args.case in (None, case["id"]) and case["feature"] not in skipped]
     if not cases:
         return 1

@@ -114,6 +114,7 @@ def _root(record: TurnRecord) -> dict[str, Any]:
         "question": record.question,
         "model": record.model,
         "tone": record.tone or None,
+        "memory": ", ".join(record.memory) or None,
         "input_tokens": record.input_tokens,
         "cached_tokens": record.cached_tokens,
         "output_tokens": record.output_tokens,

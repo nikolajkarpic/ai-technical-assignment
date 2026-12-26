@@ -352,7 +352,7 @@ async def test_save_report_refuses_private_data(deps):
 async def test_save_report_refuses_invented_figures(deps, fake_runner):
     seen = []
     call = ("save_report", {"title": "T", "text": "Revenue was $4.3 million."})
-    fake_runner.results = [frame()]
+    fake_runner.results = [frame(4_310_000.0)]
     outcome = await ask(deps, call, QUERY, call, SORRY, seen=seen)
     assert "no query has worked" in seen[1] and len(outcome.saved) == 1
 
@@ -381,7 +381,9 @@ async def test_no_tool_accepts_an_identity(deps):
 
     await run_analyst("Hi", [], deps, FunctionModel(model))
     reports = {"this_conversation", "report_id", "report_ids"}
-    assert names == {"sql", "purpose", "title", "text", "version_of"} | reports | {"preference", "value", "lasting"}
+    assert names == {"sql", "purpose", "title", "text", "version_of"} | reports | {"preference", "value", "lasting"} | {
+        "kind", "replaces", "items", "everything"
+    }
 
 
 # Output check
@@ -495,6 +497,56 @@ async def test_what_counts_as_a_figure(deps, text, kind):
 async def test_harmless_numbers_need_no_query(deps, text):
     question = "Did customer 48213 spend more than $5,000?"
     assert (await ask(deps, {"kind": "answer", "text": text}, question=question)).reply.text == text
+
+
+WRONG = {"kind": "answer", "text": "Revenue was $9,876."}
+
+
+async def test_a_figure_that_no_result_has_is_corrected(deps, fake_runner):
+    fake_runner.results = [frame()]
+    seen = []
+    outcome = await ask(deps, QUERY, WRONG, ANSWER, seen=seen)
+    assert "not in any query result: $9,876." in seen[2]
+    assert outcome.reply.text == ANSWER["text"] and "9,876" not in dumped(outcome)
+    [check] = [step for step in record(deps).steps if step.kind == "check"]
+    assert (check.name, check.detail) == ("figures not in the results", {"figures": ["$9,876"]})
+
+
+async def test_an_unexplained_figure_is_questioned_only_once(deps, fake_runner):
+    fake_runner.results = [frame()]
+    outcome = await ask(deps, QUERY, WRONG, WRONG)
+    assert (outcome.reply.text, outcome.failure) == (WRONG["text"], None)
+
+
+async def test_a_result_of_an_earlier_turn_explains_a_figure(make_deps, diesel, fake_runner):
+    fake_runner.results = [frame()]
+    first = await ask(make_deps(diesel), QUERY, SORRY)
+    seen = []
+    await ask(make_deps(diesel), ANSWER, history=first.messages, seen=seen)
+    assert len(seen) == 1
+    later = await ask(make_deps(diesel), WRONG, ANSWER, history=first.messages)
+    assert later.reply.text == ANSWER["text"]
+
+
+async def test_an_outage_while_questioning_a_figure_keeps_the_answer(deps, fake_runner):
+    fake_runner.results = [frame()]
+    steps = [ToolCallPart(*QUERY), ToolCallPart("reply", WRONG)]
+
+    def model(messages, info):
+        if not steps:
+            raise ModelHTTPError(503, "scripted")
+        return ModelResponse(parts=[steps.pop(0)])
+
+    outcome = await run_analyst("Revenue?", [], deps, FunctionModel(model))
+    assert outcome.reply.text == WRONG["text"]
+
+
+async def test_an_unexplained_figure_is_questioned_before_it_is_saved(deps, fake_runner):
+    fake_runner.results = [frame()]
+    wrong, right = (("save_report", {"title": "T", "text": f"Revenue was {n}."}) for n in ("$9,876", "$1,234"))
+    outcome = await ask(deps, QUERY, wrong, right, SORRY)
+    [saved] = outcome.saved
+    assert deps.store.get_report(deps.scope.user_id, saved.report_id).text == "Revenue was $1,234."
 
 
 async def test_choices_may_have_limits(deps):
@@ -690,7 +742,7 @@ async def test_model_failure_after_a_query(deps, fake_runner):
 async def test_trace(deps, fake_runner):
     fake_runner.results = [pd.DataFrame({"city": ["Belgrade-row"], "n": [98765]})]
     fake_runner.dry_runs = [4321]
-    await ask(deps, QUERY, ANSWER)
+    await ask(deps, QUERY, SORRY)
     trace = record(deps)
     assert [step.kind for step in trace.steps] == ["model", "query", "model"]
     assert trace.steps[1].detail == {"sql": SQL, "rows": 1, "truncated": False, "bytes_scanned": 4321}

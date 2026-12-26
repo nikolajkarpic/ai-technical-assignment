@@ -240,3 +240,16 @@ async def test_a_blocked_user_cannot_confirm(waiting):
         assert result["status"] == "refused" and result["message"] != NOT_WAITING_TEXT
         assert len(left(page.assistant)) == 3 and (await page.result())["message"] == result["message"]
         assert (await page.answer("yes"))["message"] == NOT_WAITING_TEXT
+
+
+async def test_a_saved_note_stays_when_its_list_is_cancelled(make, signed, ceo):  # noqa: F811
+    assistant = make(("remember", {"kind": "style_note", "text": "Bold the totals"}), DELETE)
+    add(assistant, "Client X")
+    async with serve(assistant) as (app, client):
+        page = Page(assistant, app, client, signed(ceo))
+        page.chat_id = await new_chat(client, page.headers)
+        shown = (await page.ask())["offer"]
+        assert "Bold the totals" in shown
+        await new_chat(client, page.headers)
+        result = await page.result()
+        assert (result["message"], result["offer"]) == (CANCELLED_TEXT, shown)

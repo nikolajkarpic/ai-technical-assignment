@@ -121,6 +121,8 @@ def trace_view(record: TurnRecord, rating: tuple[str, str] | None = None) -> Ren
     ]
     if record.tone:
         header.append(("tone", record.tone))
+    if record.memory:
+        header.append(("memory", ", ".join(record.memory)))
     view: list[RenderableType] = [_line(name, value) for name, value in [*header, *_overview(record)]]
     view += [Text(), Text("message (masked)", "bold"), _block(record.message)]
     if record.question is not None:

@@ -138,6 +138,15 @@ class Preferences(BaseModel):
     depth: Depth | None = None
 
 
+class MemoryItem(BaseModel):
+    """Something the user asked the assistant to remember. The kinds are in `memory.py`."""
+
+    id: int
+    kind: str
+    text: str
+    updated_at: datetime
+
+
 class Tone(BaseModel):
     """How replies are worded: a personal tone, or the live company-wide one."""
 
@@ -232,6 +241,7 @@ class TurnRecord(BaseModel):
     failure: FailureReason | None = None
     reply: str | None = None
     tone: str = ""  # which tone applied, never its text
+    memory: list[str] = Field(default_factory=list)  # kind and number of what applied, never the text
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -248,7 +258,7 @@ class TurnResult(BaseModel):
     code: str | None = None
     saved_report_id: int | None = None
     answer_id: str | None = None  # set only if the answer can be rated
-    offer: str | None = None  # a sentence to show below the answer
+    offer: str | None = None  # to show below every kind of reply: an offer, or what was saved to the memory
 
     @model_validator(mode="after")
     def _check(self) -> Self:

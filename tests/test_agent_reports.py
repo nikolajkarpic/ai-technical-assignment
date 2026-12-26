@@ -57,6 +57,8 @@ async def test_no_tool_accepts_an_identity_or_a_confirmation(deps):
         "open_report": {"report_id"},
         "delete_reports": {"text", "this_conversation", "report_ids"},
         "set_preference": {"preference", "value", "lasting"},
+        "remember": {"kind", "text", "replaces"},
+        "forget": {"items", "everything"},
     }
 
 

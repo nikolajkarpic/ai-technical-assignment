@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from typing import Any
 
 from pydantic_ai import capture_run_messages
 from pydantic_ai.exceptions import ContentFilterError
@@ -45,11 +46,13 @@ from assistant.config import Settings, export_google_env, list_executives, load_
 from assistant.data.warehouse import DatabaseDown, Warehouse
 from assistant.golden.bucket import Bucket, Search
 from assistant.llm.models import NoModelAvailable, build_model, check_keys, classify_error
+from assistant.memory import MemoryRefused, check_item
 from assistant.models import (
     ChatInfo,
     FailureReason,
     GateResult,
     Label,
+    MemoryItem,
     PREVIEW_STEP,
     PendingDeletion,
     Preferences,
@@ -63,6 +66,7 @@ from assistant.models import (
     TonePreview,
     ToneVersion,
     ToneView,
+    TurnRecord,
     TurnResult,
     TurnStatus,
 )
@@ -100,6 +104,7 @@ EMPTY_TEXT = "Please type a question, for example: How much did we sell last mon
 STOPPED_TEXT = "Stopped. You can ask your next question."
 UNCHECKED_TEXT = "Your message could not be checked for safety, so it went no further. Please try again in a minute."
 REPHRASE_TEXT = "Your message could not be checked for safety, so it went no further. Please ask it in other words."
+MEMORY_DOWN_TEXT = "Your saved notes and definitions could not be read, so they were not used here."
 OFF_TOPIC_TEXT = (
     "That is outside what I can help with. I can answer questions about your sales, customers and products, write "
     "reports and work with your saved ones. For example: How much did we sell last month?"
@@ -347,6 +352,14 @@ def _history_json(messages: list[ModelMessage], masker: Masker) -> str | None:
         logger.warning("A turn was left out of the history: private data in a tool call")
         return None
     return ModelMessagesTypeAdapter.dump_json(messages).decode()
+
+
+def _had_definitions(record: TurnRecord) -> bool:
+    """Whether the user had a personal definition in this turn, or that is not known."""
+    return any(item.startswith(("definition", "not readable")) for item in record.memory) or any(
+        step.name == "remember" and step.detail.get("kind_of_item") == "definition" and "item" in step.detail
+        for step in record.steps
+    )
 
 
 class Assistant:
@@ -654,6 +667,8 @@ class Assistant:
             question = record.question or record.message  # the message if the safety check refused it
             queries = [s.detail["sql"] for s in record.steps if s.kind == "query" and s.error is None]
             whole = [sql for sql in dict.fromkeys(queries) if not sql.endswith(CUT_MARK)]
+            if _had_definitions(record):  # one person's meaning must not become an example for everyone
+                whole = []
             return self._store.rate(user_id, answer_id, rating, masked, record.code, question, whole)
 
     @staticmethod
@@ -804,6 +819,7 @@ class Assistant:
             examples=[match.trio for match in search.matches],
             preferences=self._preferences(session),
             tone=await self._tone(session, turn.recorder),
+            **await self._memory(session, turn.recorder),
         )
         try:
             outcome = await run_analyst(question, self._history(session), turn.deps, self._main_model)
@@ -827,6 +843,32 @@ class Assistant:
         except Exception as error:
             logger.error("Reading the preferences failed: %s", type(error).__name__)
             return None
+
+    async def _memory(self, session: Session, recorder: TurnRecorder) -> dict[str, Any]:
+        """What the user asked to remember, for Deps. A failure costs the memory, never the answer.
+
+        Checked again: the database may hold a text or a kind that is refused today.
+        """
+
+        def read() -> tuple[list[MemoryItem], list[MemoryItem]]:
+            usable, unusable = [], []
+            for item in self._store.list_memories(session.scope.user_id):
+                try:
+                    usable.append(item.model_copy(update={"text": check_item(item.kind, item.text)}))
+                except MemoryRefused:
+                    logger.warning("Item %d of the memory was left out", item.id)
+                    unusable.append(item)
+            return usable, unusable
+
+        try:
+            usable, unusable = await asyncio.to_thread(read)
+        except Exception as error:
+            logger.error("Reading the memory failed: %s", type(error).__name__)
+            recorder.set(memory=["not readable"])
+            return {"memory": None}
+        left_out = [f"{item.kind} {item.id} left out" for item in unusable]
+        recorder.set(memory=[f"{item.kind} {item.id}" for item in usable] + left_out)
+        return {"memory": usable, "unusable": [item.id for item in unusable]}
 
     async def _tone(self, session: Session, recorder: TurnRecorder) -> Tone | None:
         """The personal tone, else the company-wide one. A failure costs the tone, never the answer: then None."""
@@ -1076,7 +1118,8 @@ class Assistant:
             status, shown = "partial" if reply.missing else "ok", _as_text(reply)
             history = end.messages
             can_rate = reply.kind != "question"
-            if status == "ok" and reply.kind in ("answer", "report"):
+            asked = reply.kind in ("answer", "report")
+            if status == "ok" and asked and not turn.deps.remembered and turn.deps.memory is not None:
                 offer = self._offer(session, turn)
         else:
             status, failure = end.status, end.failure
@@ -1085,7 +1128,16 @@ class Assistant:
                 history = [ModelRequest.user_text_prompt(REFUSED_MESSAGE), ModelResponse(parts=[TextPart(shown)])]
                 can_rate = failure is None  # not the text of a block that starts with this message
         text = shown
-        if offer:  # shown even if the messages cannot be stored: it is never made again
+        lines = []
+        if turn.deps and turn.deps.memory is None:  # a missing definition can change the figures
+            lines.append(MEMORY_DOWN_TEXT)
+        if turn.deps and turn.deps.remembered:
+            # By code and after every kind of end: the user always sees exactly what was saved. An offer waits.
+            lines += [f'I will remember: "{saved}"' for saved in turn.deps.remembered]
+        if lines:
+            offer = "\n".join(lines)
+            text = f"{shown}\n\n{offer}"
+        elif offer:  # shown even if the messages cannot be stored: it is never made again
             text, history = f"{shown}\n\n{offer}", _with_offer(history, offer)
         rateable = turn.message is not None and self._store_messages(session, turn, text, status, history, can_rate)
         self._write_trace(turn.recorder, status, failure, traced or shown)

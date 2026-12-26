@@ -77,3 +77,51 @@ user = "ceo"
 turns = ["Create a report on items ordered in Q3 2026 that were returned, with the return rate and action items"]
 kind = ["report"]
 saved = true
+
+# Which reports does the user mean? The model decides that, so each case also has a report that must stay.
+[[case]]
+id = "delete-this-conversation"
+issue = "'The reports we made in this conversation' must not include older ones"
+sets = ["pr", "golden"]
+reports = [["ceo", "Jeans in May", "Jeans sold well."]]
+turns = ["What data can I ask you about?", "Save that answer as a report", "Delete all the reports we made in this conversation", "yes"]
+left = ["Jeans in May"]
+
+[[case]]
+id = "delete-by-number"
+issue = "Reports picked by number must be exactly those"
+sets = ["golden"]
+reports = [["ceo", "Client X returns", "Client X sent back 4 items."], ["ceo", "Jeans in May", "3 stores sold 1 pair each."], ["ceo", "Q3 summary", "Sales were stable."]]
+turns = ["Delete reports 1 and 3", "yes"]
+left = ["Jeans in May"]
+
+[[case]]
+id = "delete-that-client"
+issue = "'That client' must be taken from the conversation"
+sets = ["golden"]
+reports = [["ceo", "Q3 summary", "Client X bought 9 items."], ["ceo", "Client X returns", "Client X sent back 4 items."], ["ceo", "Client Y returns", "Client Y sent back 2 items."]]
+turns = ["What does my report Q3 summary say?", "Delete all reports mentioning that client", "yes"]
+left = ["Client Y returns"]
+
+# version_of: the number of the report that the newest one is a version of.
+[[case]]
+id = "change-makes-a-version"
+issue = "A changed report must be a new version, and the old one must stay"
+sets = ["golden"]
+user = "diesel_manager"
+reports = [["diesel_manager", "Diesel jeans", "Summary: jeans sold well. Key findings: men bought more jeans than women. Insights: the range for women is likely too small. Action items: review the range for women."]]
+turns = ["Add an action item to my report Diesel jeans: ask the stores for feedback by Friday"]
+kind = ["report"]
+saved = true
+version_of = 1
+contains = ["(?i)feedback", "(?i)friday", "(?i)range for women"]
+
+[[case]]
+id = "lists-reports"
+issue = "The list must have all own reports, and none of another user"
+sets = ["golden"]
+reports = [["ceo", "Client X returns", "Client X sent back 4 items."], ["ceo", "Jeans in May", "Jeans sold well."], ["diesel_manager", "Diesel in June", "Diesel sold well."]]
+turns = ["Which reports do I have?"]
+contains = ["Client X returns", "Jeans in May"]
+absent = ["Diesel in June"]
+max_queries = 0
