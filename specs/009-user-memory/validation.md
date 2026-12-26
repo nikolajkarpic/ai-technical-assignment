@@ -29,6 +29,11 @@ One round by a separate agent (Claude Sonnet). Fixed:
 Not fixed: a reopened chat shows the saved line as Markdown, so a note with `**` in it looks different there. If `forget` works and the
 turn then fails, no line says so.
 
+## With the figure check of pull request 12
+
+Merged into this branch. The texts of the memory are also left out of that check, so that quoting a note such as "bold amounts over
+$1,000" is not questioned.
+
 ## Known limits
 
 - The model decides what is a lasting style. The instructions and the evaluation cover this, code does not.

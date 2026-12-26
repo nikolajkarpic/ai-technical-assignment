@@ -11,7 +11,9 @@ from tests.test_export import LANGFUSE, langfuse, posted, spans_of  # noqa: F401
 from tests.test_preferences import DONE, style
 from tests.test_service import (  # noqa: F401
     HELLO,
+    QUERY,
     broken,
+    frame,
     keys,
     make,
     no_waits,
@@ -208,6 +210,16 @@ async def test_every_note_can_be_listed(make, notes, listed):  # noqa: F811
         assistant._store.save_memory("ceo", "style_note", text, 5)
     result = await assistant.send(assistant.start("ceo"), "What do you remember?")
     assert (result.status, result.reply.text) == ("ok", listed)
+
+
+async def test_a_quoted_note_is_not_questioned_next_to_figures(make, fake_runner):  # noqa: F811
+    fake_runner.results = [frame()]
+    amount = "Bold amounts over $987,000"
+    assistant = make(QUERY, {"kind": "answer", "text": f"Revenue was **$1,234**. I follow your note: {amount}"})
+    assistant._store.save_memory("ceo", "style_note", amount, 5)
+    result = await assistant.send(assistant.start("ceo"), "Revenue?")
+    assert result.status == "ok" and amount in result.reply.text
+    assert not [step for step in traces(assistant)[-1].steps if step.kind == "check"]
 
 
 async def test_traces_and_the_export_name_the_items_without_their_text(make, posted):  # noqa: F811

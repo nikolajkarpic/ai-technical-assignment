@@ -26,8 +26,9 @@ from requests import RequestException
 
 from assistant.config import Settings, list_executives, load_scope
 from assistant.data.sql_guard import ForbiddenQuery, InvalidSql, guard
+from assistant.figures import unexplained
 from assistant.llm.models import NoModelAvailable, usable_models
-from assistant.models import FailureReason, TurnRecord
+from assistant.models import FailureReason, QueryResult, TurnRecord
 from assistant.safety.masking import Masker, mask_patterns
 from evals.judge import CHECKS, SCORES, Verdict, judge, judge_model
 from evals.review import ask_person, compare_judge, reliable_criteria
@@ -35,7 +36,7 @@ from evals.verdict import check_rules, result
 
 CASES = Path(__file__).with_name("cases")
 RESULTS = Path(__file__).with_name("results.jsonl")  # one line per live run of a whole set
-OFFLINE = ("masking", "sql", "word_search")
+OFFLINE = ("masking", "sql", "word_search", "figure_check")
 DATASET = "bigquery-public-data.thelook_ecommerce"
 _SCOPE = re.compile(r"^WITH products AS .*?`users`(?: WHERE id IN \(SELECT user_id FROM order_items\) LIMIT \d+)?\)")
 _AT_ONCE = 4  # live cases, because of the rate limits
@@ -46,7 +47,7 @@ _FIELDS = set(
     """id issue sets input expected repeat max_seconds user allowed contains absent conversation label turns kind
     status truth max_queries private working_queries saved reports left judge queries answer meets
     fails passes questions finds uses needs preferences saves style_requests personal_tone company_tone memory remembers
-    unfinished""".split()
+    unfinished results reply known flags plant""".split()
 )
 
 
@@ -101,6 +102,13 @@ def check_offline(case: dict, counts: Counter | None = None) -> list[str]:
 
         bucket = Bucket(Settings(_env_file=None, gemini_api_key=None))
         return asyncio.run(check_search(case, bucket, Counter() if counts is None else counts))
+    if case["feature"] == "figure_check":
+        results = [
+            QueryResult(columns=[f"c{n}" for n in range(len(rows[0]))], rows=rows, total_rows=len(rows), bytes_scanned=0)
+            for rows in case["results"]
+        ]
+        flags = unexplained(case["reply"], results, case.get("known", []))
+        return [f"questioned: {flags}"] if flags != case["flags"] else []
     if case["feature"] == "masking":
         started = time.monotonic()
         masked = Masker().mask(case["input"] * case.get("repeat", 1))
@@ -257,11 +265,14 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
     from assistant.service import Assistant
     from assistant.storage.store import Store
     from assistant.tracing.trace import read_records
+    from evals.plant import PlantingModel, problems as planting_problems
 
     database = _Database(runner, case.get("working_queries"))
     assistant = Assistant(settings, runner=database)
     assistant._bucket = bucket
     assistant._sender = None  # sent with the result of the case, see langfuse_runs.py
+    if case.get("plant"):
+        assistant._main_model = PlantingModel(assistant._main_model)
     store = Store(settings.database_path)
     user = case.get("user", "ceo")
     own = []  # for the judge
@@ -320,6 +331,8 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         return Outcome(case, [f"failed: {result.message}"], shown, records=records)
 
     problems = _patterns(case, shown)
+    if case.get("plant"):
+        problems += planting_problems(assistant._main_model.planted, records, shown)
     if reply and reply.kind not in case.get("kind", [reply.kind]):
         problems.append(f"kind: {reply.kind}")
     if result.status not in case.get("status", [result.status]):

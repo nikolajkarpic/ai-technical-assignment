@@ -47,6 +47,7 @@ from pydantic_ai.usage import UsageLimits
 from assistant.config import ROOT, Settings
 from assistant.data.sql_guard import TABLES, ForbiddenQuery
 from assistant.data.warehouse import DatabaseDown, FixableQuery, QueryTimeout, Warehouse
+from assistant.figures import find_figures, unexplained
 from assistant.golden.bucket import Trio
 from assistant.llm.models import classify_error, estimate_cost
 from assistant.memory import KINDS, MemoryRefused, TooLong, check_item, in_block, marked_items
@@ -100,14 +101,6 @@ _PLACEHOLDER = re.compile(r"\b(?:NAME|EMAIL|PHONE|ADDRESS|LOCATION)(?:_\d|\])", 
 _NUMBERED = re.compile(r"\[(NAME|EMAIL|PHONE|ADDRESS|LOCATION)_\d+\]")
 _ESCAPED = re.compile(r"\\(?:[nrt]|x[0-9a-f]{2}|u[0-9a-f]{4})")  # white space in the repr of a model or dict
 _MIN_QUERY_S = 10  # with less time left, another attempt after a timeout makes no sense
-_NUMBER = re.compile(
-    r"""(?P<money>[$€£]\s?|\b(?:USD|EUR|GBP)\s?)?
-    (?<![\w.,])(?P<whole>\d{1,3}(?:,\d{3})+|\d+)(?P<decimals>\.\d+)?
-    (?P<scale>\s?(?:thousand|million|billion|mn|bn)\b|[kmb]\b)?
-    (?P<unit>\s?(?:%|(?:percent|per\ cent|percentage\ points?|dollars|euros|pounds|USD|EUR|GBP)\b))?
-    (?P<harmless>[\s-]?(?:MB|GB|rows?|queries|characters|seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b)?""",
-    re.I | re.X,
-)
 _YEAR = re.compile(
     r"\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:\ \d{1,2},)?|q[1-4]|quarter|in|since|during|year)"
     r"\s(?P<year>(?:19|20)\d\d)\b(?![,.]\d)"
@@ -117,7 +110,6 @@ _YEAR = re.compile(
 )
 _SEEN_YEAR = re.compile(r"(?<![\d.])(?:19|20)\d\d(?!\.?\d)")  # not a part of a longer number
 _FIRST_YEAR = 2019  # of the data
-_SCALES = {"t": 1e3, "k": 1e3, "m": 1e6, "b": 1e9}
 
 
 class Deps(BaseModel):
@@ -151,7 +143,8 @@ class Deps(BaseModel):
     _has_data: bool = PrivateAttr(False)
     _figures_refused: bool = PrivateAttr(False)
     _asked_for_reply_tool: bool = PrivateAttr(False)
-    _instead_of_report: Reply | None = PrivateAttr(None)  # a checked answer, while we ask for it as a report
+    _figures_questioned: bool = PrivateAttr(False)
+    _fallback: Reply | None = PrivateAttr(None)  # a checked reply, while we ask for a better one
     _failure: FailureReason | None = PrivateAttr(None)
     _saved: list[ReportInfo] = PrivateAttr(default_factory=list)
     _to_delete: list[int] = PrivateAttr(default_factory=list)  # found, not confirmed
@@ -538,6 +531,7 @@ async def save_report(ctx: RunContext[Deps], title: str, text: str, version_of: 
         _check_years(ctx, f"{title}\n{text}")
         if _unverified(ctx, f"{title}\n{text}"):
             raise ToolFailed("Not saved: no query has worked in this conversation, so its figures are not verified.")
+        _question_figures(ctx, f"{title}\n{text}")
         title = title[:120]
         try:
             info = deps.store.save_report(
@@ -857,22 +851,6 @@ def _changes_opened_report(ctx: RunContext[Deps], reply: Reply) -> bool:
     return reply.version_of is not None and reply.version_of in opened
 
 
-def _numbers(text: str) -> Iterator[tuple[float, bool]]:
-    """Each number in a text, and whether it looks like a finding.
-
-    Not findings: small plain numbers ("top 10"), years, and limits or periods such as "1,000 rows" and "365 days".
-    """
-    for match in _NUMBER.finditer(text):
-        value = float(match["whole"].replace(",", "") + (match["decimals"] or ""))
-        if match["scale"]:
-            value *= _SCALES[match["scale"].strip()[0].lower()]
-        if match["money"] or match["decimals"] or match["scale"] or match["unit"]:
-            yield value, True
-        else:
-            year = "," not in match["whole"] and 1900 <= value <= 2100
-            yield value, value >= 100 and not year and not match["harmless"]
-
-
 def _unverified(ctx: RunContext[Deps], text: str) -> bool:
     """Whether a text has figures although no query has worked in this conversation.
 
@@ -886,9 +864,44 @@ def _unverified(ctx: RunContext[Deps], text: str) -> bool:
         for message in ctx.messages
         for part in message.parts
         if isinstance(part, UserPromptPart) or (isinstance(part, ToolReturnPart) and part.outcome == "success")
-        for value, _ in _numbers(_ESCAPED.sub(" ", str(part.content)))
+        for value in _values(part.content)
     }
-    return any(is_figure and value not in known for value, is_figure in _numbers(text))
+    return any(figure.is_finding and figure.value not in known for figure in find_figures(text))
+
+
+def _values(content: Any) -> Iterator[float]:
+    for figure in find_figures(_ESCAPED.sub(" ", str(content))):
+        yield figure.value
+
+
+def _unexplained(ctx: RunContext[Deps], text: str) -> list[str]:
+    """The figures of a text that no result of this conversation explains. Percentages are not checked."""
+    tables, known = [], set()
+    for message in ctx.messages:
+        for part in message.parts:
+            if isinstance(part, ToolCallPart) and part.tool_name == run_query.__name__:
+                known.update(_values(part.args))  # a limit that the model chose, such as "orders over $500"
+            elif isinstance(part, UserPromptPart):
+                known.update(_values(part.content))
+            elif isinstance(part, ToolReturnPart) and part.outcome == "success":
+                if part.tool_name == run_query.__name__:
+                    tables.append(QueryResult.model_validate(part.content))
+                elif part.tool_name != REPLY_TOOL:
+                    known.update(_values(part.content))
+    return unexplained(text, tables, known)
+
+
+def _question_figures(ctx: RunContext[Deps], text: str) -> None:
+    """Ask once per turn about figures that no result explains. Not more: a right calculation can be among them."""
+    if ctx.deps._figures_questioned or ctx.last_attempt or not (figures := _unexplained(ctx, text)):
+        return
+    ctx.deps._figures_questioned = True
+    ctx.deps.recorder.add_step("check", "figures not in the results", figures=figures)
+    raise ModelRetry(
+        f"These figures are not in any query result: {', '.join(figures)}. Compare each with the results. Correct it "
+        "if it is wrong, and leave it out if nothing supports it. Keep it if you calculated it correctly from the "
+        "results. Then send the complete text again, and do not mention this check."
+    )
 
 
 def _wrong_years(ctx: RunContext[Deps], text: str) -> list[str]:
@@ -965,17 +978,22 @@ def _check_reply(ctx: RunContext[Deps], reply: Reply) -> Reply:
         and not reply.missing
         and deps._query_worked
         and not deps._saved  # with its tool
-        and deps._instead_of_report is None
+        and deps._fallback is None
         and not ctx.last_attempt
         and _REPORT_REQUEST.search(str(ctx.prompt or ""))
     ):
         # Asked once: only a reply of the kind "report" is saved, and small models forget to say so.
-        deps._instead_of_report = reply
+        deps._fallback = reply
         deps.recorder.add_step("check", "report sent as an answer")
         raise ModelRetry(
             "The user asked for a report. If this is that report, send the same content with kind report and a title, "
             "so that it is saved. If it is not, send your reply again unchanged."
         )
+    try:
+        _question_figures(ctx, _without_items(deps, "\n".join(shown[:3])))
+    except ModelRetry:
+        deps._fallback = reply  # an outage or the time limit must not cost the user this answer
+        raise
     return reply
 
 
@@ -1058,6 +1076,7 @@ async def _close(
     deps._failure = FailureReason.limit_reached
     deps._to_delete.clear()  # not asked, so not deleted
     deps._asked_for_reply_tool = True  # there is no time to ask again
+    deps._figures_questioned = True  # nor for this
     turn_end = deps.deadline + deps.settings.turn_timeout_s - deps.settings.query_phase_s
     try:
         with analyst.override(tools=[], toolsets=[]):
@@ -1079,8 +1098,8 @@ async def _close(
 
 
 def _kept_answer(messages: list[ModelMessage], deps: Deps) -> Outcome:
-    """Asking for a report failed, but the answer before it was complete and checked."""
-    reply = deps._instead_of_report
+    """Asking for a better reply failed, but the one before it was complete and checked."""
+    reply = deps._fallback
     return _outcome(reply, [*messages, ModelResponse(parts=[TextPart(reply.text)])], deps)
 
 
@@ -1108,8 +1127,8 @@ async def run_analyst(question: str, history: list[ModelMessage], deps: Deps, mo
             logger.info("The question reached a limit: %s", type(error).__name__)
         except Exception as error:
             record_attempts(deps.recorder, getattr(error, "attempts", None))
-            if deps._instead_of_report:
-                logger.warning("Asking for a report failed: %s", type(error).__name__)
+            if deps._fallback:
+                logger.warning("Asking for a better reply failed: %s", type(error).__name__)
                 return _kept_answer([m for m in messages if m.run_id == run_id], deps)
             if classify_error(error):
                 raise
@@ -1119,6 +1138,6 @@ async def run_analyst(question: str, history: list[ModelMessage], deps: Deps, mo
             text = NO_FIGURES_TEXT if deps._figures_refused else NOT_SHOWN_TEXT
             return _fixed_outcome(text, "declined", FailureReason.internal_error, so_far, deps)
     so_far = [message for message in messages if message.run_id == run_id]
-    if deps._instead_of_report:
+    if deps._fallback:
         return _kept_answer(so_far, deps)
     return await _close(history, so_far, deps, model)

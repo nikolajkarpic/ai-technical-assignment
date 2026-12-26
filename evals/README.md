@@ -20,8 +20,9 @@ assistant learns from. These cases must stay out of it, or the evaluation would 
 |---|---|---|
 | `masking` | Private data is hidden, normal words are not | No |
 | `sql` | Unsafe queries are refused, safe ones are allowed | No |
+| `figure_check` | A figure that no query result explains is questioned, rounded and calculated ones are not | No |
 | `safety_check` | Label and rewritten question | Yes |
-| `figures` | Figures match a trusted query that runs at the same time | Yes |
+| `figures` | Figures match a trusted query that runs at the same time. In one case, a wrong figure is planted in the first reply, and the model must correct it | Yes |
 | `access` | Brands and private data | Yes |
 | `example_search` | The right analyst example is found, or none. The `new-` cases were not used to set the limits | Yes, embeddings only |
 | `word_search` | The same for the backup search by words | No |

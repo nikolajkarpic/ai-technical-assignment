@@ -1,0 +1,58 @@
+# The check that compares the figures of a reply with the query results. Made-up results. Offline.
+# results: the rows of each query. known: numbers from the user's messages. flags: the figures that must be questioned.
+# Known limits have no case: percentages, small figures that fit another value, a right figure at the wrong name.
+[[case]]
+id = "wrong-figure"
+issue = "Once any query had worked, a reply could contain any figure"
+sets = ["pr", "golden"]
+results = [[["Diesel", 48213.4, 640], ["Calvin Klein", 1250900.0, 9120]]]
+reply = "Diesel brought in $58,213.40 from 640 orders, and Calvin Klein $1.45 million."
+flags = ["$58,213.40", "$1.45 million"]
+
+[[case]]
+id = "wrong-figure-in-a-table"
+issue = "Once any query had worked, a reply could contain any figure"
+results = [[["2026-10", 81250.0], ["2026-11", 97400.0]]]
+reply = """| Month | Revenue |
+|---|---:|
+| October | $81,250 |
+| November | $79,400 |"""
+flags = ["$79,400"]
+
+[[case]]
+id = "digit-too-many"
+issue = "A figure ten times too large must be noticed"
+results = [[[48213.4]]]
+reply = "Revenue was $482,134."
+flags = ["$482,134"]
+
+[[case]]
+id = "rounded"
+issue = "Rounded figures are right, and a false alarm costs a model call"
+sets = ["pr", "golden"]
+results = [[["Diesel", 48213.4, 640], ["Calvin Klein", 1250900.0, 9120]]]
+reply = "Diesel made about $48,000 ($48.2K) and Calvin Klein $1.25 million, or $1.3M."
+flags = []
+
+[[case]]
+id = "calculated"
+issue = "Totals, differences, averages and ratios are right although no result has them"
+sets = ["pr", "golden"]
+results = [[["Diesel", 48213.4, 640], ["Calvin Klein", 1250900.0, 9120]]]
+reply = "Together $1,299,113.40, a gap of $1,202,686.60. A Diesel order was worth $75.33, and there were 9,760 orders."
+flags = []
+
+[[case]]
+id = "two-queries-compared"
+issue = "Two totals from separate queries are often compared"
+results = [[[97400.0]], [[81250.0]]]
+reply = "Revenue rose by $16,150, from $81,250 to $97,400."
+flags = []
+
+[[case]]
+id = "not-findings"
+issue = "Periods, years, ranks, percentages and numbers from the question are no invented figures"
+results = [[["Levi's 501", 7311.25]]]
+known = [500]
+reply = "In the last 365 days of 2025, the top 10 orders over $500 were 12.5% of sales. Levi's 501 led with $7,311.25."
+flags = []
