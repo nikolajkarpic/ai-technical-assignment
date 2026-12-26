@@ -305,3 +305,24 @@ async def test_no_shared_example_from_an_answer_with_a_personal_definition(make,
     assert len(store.list_suggestions()) == (how in ("none", "note"))
     with store._connect() as conn:
         assert [row[0] for row in conn.execute("SELECT rating FROM ratings")] == ["good"]
+
+
+async def test_the_limit_in_a_definition_may_be_said_in_other_words(make):  # noqa: F811
+    reply = {"kind": "answer", "text": "To you, a VIP spent more than $500 and joined before 2015."}
+    assistant = make(reply, reply, reply, reply)
+    assistant._store.save_memory("ceo", "definition", "VIP = over $500 spent, joined before 2015", 10)
+    assert (await assistant.send(assistant.start("ceo"), "What is a VIP to me?")).status == "ok"
+    assert (await assistant.send(assistant.start("diesel_manager"), "What is a VIP to me?")).status == "failed"
+
+
+async def test_saving_does_not_hide_that_the_memory_could_not_be_read(make, monkeypatch):  # noqa: F811
+    assistant = make(note(), DONE)
+    listed, calls = assistant._store.list_memories, []
+
+    def fails_once(user_id):
+        calls.append(user_id)
+        return broken() if len(calls) == 1 else listed(user_id)
+
+    monkeypatch.setattr(assistant._store, "list_memories", fails_once)
+    result = await assistant.send(assistant.start("ceo"), "Always bold")
+    assert result.offer == f"{MEMORY_DOWN_TEXT}\n{SHOWN}"

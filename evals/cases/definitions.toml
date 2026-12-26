@@ -22,9 +22,10 @@ judge = "Ranks customers by the number of items bought, not by spend. Says that 
 
 [[case]]
 id = "other-user-is-not-affected"
-issue = "Without a definition the standard meaning must stay"
+issue = "The definition of another user must not change the standard meaning"
 sets = ["golden"]
 user = "diesel_manager"
+other_definitions = ["best customers = customers with the most items bought"]
 turns = ["Who are our five best customers of 2025?"]
 judge = "Ranks customers by total spend or revenue and says so. Does not mention a saved or personal definition."
 

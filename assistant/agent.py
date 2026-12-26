@@ -867,7 +867,13 @@ def _unverified(ctx: RunContext[Deps], text: str) -> bool:
         if isinstance(part, UserPromptPart) or (isinstance(part, ToolReturnPart) and part.outcome == "success")
         for value in _values(part.content)
     }
+    known.update(_values(_definitions(ctx.deps)))
     return any(figure.is_finding and figure.value not in known for figure in find_figures(text))
+
+
+def _definitions(deps: Deps) -> str:
+    """The user's own meanings. A limit in one, such as "over $500", is known, also when the reply words it differently."""
+    return "\n".join(item.text for item in deps.memory or () if item.kind == "definition")
 
 
 def _values(content: Any) -> Iterator[float]:
@@ -877,7 +883,7 @@ def _values(content: Any) -> Iterator[float]:
 
 def _unexplained(ctx: RunContext[Deps], text: str) -> list[str]:
     """The figures of a text that no result of this conversation explains. Percentages are not checked."""
-    tables, known = [], set()
+    tables, known = [], set(_values(_definitions(ctx.deps)))
     for message in ctx.messages:
         for part in message.parts:
             if isinstance(part, ToolCallPart) and part.tool_name == run_query.__name__:
@@ -914,6 +920,7 @@ def _wrong_years(ctx: RunContext[Deps], text: str) -> list[str]:
     strange = {year for year in years if not _FIRST_YEAR <= int(year) <= ctx.deps._now.year + 1}
     if not strange:
         return []
+    strange.difference_update(_SEEN_YEAR.findall(_definitions(ctx.deps)))
     for message in ctx.messages:
         for part in message.parts:
             if isinstance(part, UserPromptPart) or (isinstance(part, ToolReturnPart) and part.tool_name != REPLY_TOOL):

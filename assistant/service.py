@@ -1115,12 +1115,14 @@ class Assistant:
                 history = [ModelRequest.user_text_prompt(REFUSED_MESSAGE), ModelResponse(parts=[TextPart(shown)])]
                 can_rate = failure is None  # not the text of a block that starts with this message
         text = shown
+        lines = []
+        if turn.deps and turn.deps.memory is None:  # a missing definition can change the figures
+            lines.append(MEMORY_DOWN_TEXT)
         if turn.deps and turn.deps.remembered:
             # By code and after every kind of end: the user always sees exactly what was saved. An offer waits.
-            offer = "\n".join(f'I will remember: "{saved}"' for saved in turn.deps.remembered)
-            text = f"{shown}\n\n{offer}"
-        elif turn.deps and turn.deps.memory is None:  # a missing definition can change the figures
-            offer = MEMORY_DOWN_TEXT
+            lines += [f'I will remember: "{saved}"' for saved in turn.deps.remembered]
+        if lines:
+            offer = "\n".join(lines)
             text = f"{shown}\n\n{offer}"
         elif offer:  # shown even if the messages cannot be stored: it is never made again
             text, history = f"{shown}\n\n{offer}", _with_offer(history, offer)

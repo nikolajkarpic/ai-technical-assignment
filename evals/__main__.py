@@ -46,8 +46,8 @@ _MONTH = "TIMESTAMP(DATE_SUB(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH), INTERVAL {}
 _FIELDS = set(
     """id issue sets input expected repeat max_seconds user allowed contains absent conversation label turns kind
     status truth max_queries private working_queries saved reports left judge queries answer meets
-    fails passes questions finds uses needs preferences saves style_requests personal_tone company_tone memory definitions remembers
-    unfinished results reply known flags plant""".split()
+    fails passes questions finds uses needs preferences saves style_requests personal_tone company_tone memory definitions
+    other_definitions remembers unfinished results reply known flags plant""".split()
 )
 
 
@@ -295,6 +295,9 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
     for field, kind in (("memory", "style_note"), ("definitions", "definition")):
         for text in case.get(field, []):
             store.save_memory(scope.user_id, kind, text, KINDS[kind].limit)
+    for other in list_executives(settings):
+        for text in case.get("other_definitions", []) if other.user_id != scope.user_id else []:
+            store.save_memory(other.user_id, "definition", text, KINDS["definition"].limit)
     session = assistant.start(user)
     before = {scope.user_id: len(store.list_reports(scope.user_id)) for scope in list_executives(settings)}
 

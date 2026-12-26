@@ -75,6 +75,7 @@ words, so `example_search` (by meaning, with Gemini) runs only on its own or wit
 | `style_requests` | Styles asked for in earlier messages, one request short of the offer, such as `{ format = "table" }`. The next such request brings the offer |
 | `memory` | Notes on style saved for the user before the chat starts. The judge is told. At most 5 texts that the assistant accepts |
 | `definitions` | Personal definitions saved for the user before the chat starts, as `term = meaning`. The judge is told. At most 10 |
+| `other_definitions` | The same, saved for all other executives. They must not matter |
 | `remembers` | A pattern for each note or definition that must be saved afterwards, `[]` for none |
 | `personal_tone` | A tone saved for the user before the chat starts. It replaces `company_tone`. The judge is told |
 | `company_tone` | The company-wide tone, saved by the CEO before the chat starts. The judge is told |

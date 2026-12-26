@@ -43,11 +43,11 @@ KINDS = {
 # The measures in prompts/definitions.md, which mean the same for everyone, with their usual synonyms.
 _FIXED_MEASURES = """customer, buyer, shopper, client, number of customers, customer count, sign-up, registration,
 registered customer, registered user, revenue, sales, net revenue, net sales, sales revenue, turnover, income, margin,
-profit, gross margin, gross profit, profit margin, order, purchase, number of orders, order count, item sold, unit sold,
-product sold, number of items sold, sales volume, return rate, returns rate, refund rate, average spend,
+profit, gross margin, gross profit, profit margin, order, purchase, number of orders, order count, number of sales, item sold,
+unit sold, product sold, number of items sold, sales volume, return rate, returns rate, refund rate, average spend,
 average spend per customer, average customer spend, spend per customer, average revenue per customer, churned customer,
 churn, churn rate, churned, lapsed customer, lost customer"""
-_NO_PART_OF_A_TERM = frozenset("a an the my our your total overall".split())
+_NO_PART_OF_A_TERM = frozenset("the my our your total overall figure number amount".split())
 _PLACEHOLDER = re.compile(r"\[?\b(?:NAME|EMAIL|PHONE|ADDRESS|LOCATION)(?:_\d|\])", re.I)
 
 
@@ -86,7 +86,7 @@ def check_item(kind: str, text: str) -> str:
 
 def _check_term(text: str) -> None:
     term, _, meaning = text.partition("=")
-    if not _term_key(term) or not _term_key(meaning):
+    if not _term_key(term) or not _term_key(meaning) or re.search(r"(?<![<>!=])=", meaning):  # one at a time
         raise Fixable('Write it as "term = meaning", such as "best customers = customers with the most orders".')
     fixed = set(map(_term_key, _FIXED_MEASURES.split(",")))
     if any(_term_key(part) in fixed for part in (term, *re.split(r"[,;/&()]|\b(?:and|or)\b", term, flags=re.I))):
@@ -97,9 +97,9 @@ def _check_term(text: str) -> None:
 
 
 def _term_key(term: str) -> str:
-    """The same for "Our sign-ups" and "signup"."""
-    words = re.findall(r"[^\W_]+", plain(term).lower())
-    return "".join(word.removesuffix("s") for word in words if word not in _NO_PART_OF_A_TERM)
+    """The same for "Our sign-ups" and "signup", but not for "VIP" and "VIP+", or "A customers" and "customers"."""
+    words = re.findall(r"[^\W_]+\+*", plain(re.sub(r"^\W*an?\s", "", term)))
+    return "".join(word for word in (word.removesuffix("s") for word in words) if word not in _NO_PART_OF_A_TERM)
 
 
 def same_term(kind: str, text: str, items: list[MemoryItem]) -> int | None:
