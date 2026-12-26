@@ -37,10 +37,9 @@ Then copy `.env.example` to `.env` and fill in `GOOGLE_CLOUD_PROJECT` and `GEMIN
 cp .env.example .env
 ```
 
-**Tested on:** Linux and Windows with WSL, with Docker and without. On macOS, only the installation without Docker and the automatic
-tests were checked. On Windows without
-WSL, the installation worked and 2,019 of about 2,550 automatic tests ran before the time limit, none of which failed. Docker was not
-tried on macOS, or on Windows without WSL.
+**Tested on:** Linux and Windows with WSL, with Docker and without. On macOS and on Windows without WSL, only the installation without
+Docker and the automatic tests were checked. On Windows, 2,547 of these tests passed. Two failed because they expected a faster
+computer, and were changed since. Three need a function that Windows does not have.
 
 ## Set up with Docker
 

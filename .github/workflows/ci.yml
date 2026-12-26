@@ -41,7 +41,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}  # slow, and not finished within 10 minutes so far
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}  # slow: about 17 minutes
     strategy:
       fail-fast: false
       matrix:
