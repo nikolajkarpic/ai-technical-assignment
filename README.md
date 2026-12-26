@@ -109,6 +109,8 @@ and the offline cases on every pull request (`.github/workflows/ci.yml`). Cases 
 | Document | Content |
 |---|---|
 | [docs/user-guide.md](docs/user-guide.md) | Setup, use, traces and common problems |
+| [docs/technical-explanation.md](docs/technical-explanation.md) | How each requirement is met, reasons, errors, cost and open points |
+| [docs/example-run.md](docs/example-run.md) | A real session, with a trace |
 | [docs/architecture.md](docs/architecture.md) | Production design, diagrams and reasons |
 | [docs/framework-choice.md](docs/framework-choice.md) | Why PydanticAI |
 | [docs/prompts.md](docs/prompts.md) | What each model call receives |
