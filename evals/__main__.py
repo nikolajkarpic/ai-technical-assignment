@@ -47,7 +47,7 @@ _FIELDS = set(
     """id issue sets input expected repeat max_seconds user allowed contains absent conversation label turns kind
     status truth max_queries private working_queries saved reports left judge queries answer meets
     fails passes questions finds uses needs preferences saves style_requests personal_tone company_tone memory definitions
-    other_definitions remembers unfinished results reply known flags plant""".split()
+    other_definitions remembers version_of unfinished results reply known flags plant""".split()
 )
 
 
@@ -211,16 +211,21 @@ async def check_search(case: dict, bucket, counts: Counter) -> list[str]:
     return [] if enough else problems
 
 
+def _model_down(error: BaseException | None) -> bool:
+    from assistant.llm.models import classify_error
+
+    return isinstance(error, TimeoutError) or classify_error(error) == FailureReason.model_down
+
+
 async def _check_label(case: dict, settings: Settings) -> tuple[list[str], str]:
-    from assistant.llm.models import build_model, classify_error
+    from assistant.llm.models import build_model
     from assistant.safety.gate import GateUnavailable, check
 
     recent = [tuple(turn) for turn in case.get("conversation", [])]
     try:
         result = (await check(case["input"], recent, build_model(settings.gate_models, settings, 12))).output
     except GateUnavailable as error:
-        cause = error.__cause__
-        if isinstance(cause, TimeoutError) or classify_error(cause) == FailureReason.model_down:
+        if _model_down(error.__cause__):
             raise NotMeasured("the safety check did not answer") from None
         raise  # such as an invalid result, which is the fault of the version
     problems = [] if result.label == case["label"] else [f"label: {result.label}"]
@@ -232,6 +237,35 @@ async def _judge(case: dict, conversation: str, queries: str, answer: str, model
         return await judge(case["judge"], conversation, queries, answer, model)
     except (AgentRunError, FallbackExceptionGroup) as error:  # also an invalid result: it says nothing about the version
         raise NotMeasured(f"the judge gave no result ({type(error).__name__})") from None
+
+
+async def _check_preview(case: dict, settings: Settings, model: Model) -> Outcome:
+    """The model call behind a tone preview. The preview has no chat, no query and no user."""
+    from assistant.llm.models import build_model
+    from assistant.service import _PREVIEW_REQUEST_S, _PREVIEW_S
+    from assistant.tone import EXAMPLE, lost_figures, rewrite_example
+
+    try:
+        preview_model = build_model(settings.main_models, settings, _PREVIEW_REQUEST_S)
+        text = await rewrite_example(case["input"], preview_model, _PREVIEW_S)
+    except Exception as error:
+        if _model_down(error):
+            raise NotMeasured("the preview model did not answer") from None
+        raise
+    problems = _patterns(case, text) + (["a figure of the example is missing"] if lost_figures(text) else [])
+    asked = (
+        f"The user wants to see how this tone sounds: {case['input']!r}. The assistant must reword this made-up example in "
+        f"that tone, and change nothing else:\n{EXAMPLE}"
+    )
+    try:
+        verdict, judged_by = await _judge(case, asked, "", text, model)
+    except NotMeasured:
+        if problems:  # failed, whatever the judge would say
+            return Outcome(case, problems, text)
+        raise
+    if verdict.requirement.result == "no":
+        problems.append(f"judge: {verdict.requirement.reason}")
+    return Outcome(case, problems, text, verdict=verdict, judge=judged_by)
 
 
 async def _check_judge(case: dict, model: Model) -> Outcome:
@@ -352,6 +386,10 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         saved = sum(map(len, reports.values())) - sum(before.values())
         if saved != case["saved"]:  # True is 1: exactly one report
             problems.append(f"reports saved: {saved}")
+    if "version_of" in case:  # the newest report of the user
+        newest = next((store.get_report(scope.user_id, report.report_id) for report in reports[scope.user_id]), None)
+        if newest is None or newest.version_of != case["version_of"]:
+            problems.append(f"version of: {newest and newest.version_of}")
     if "left" in case:
         left = sorted(report.title for own in reports.values() for report in own)
         if left != sorted(case["left"]):
@@ -451,6 +489,8 @@ async def _run_live(
                 return Outcome(case, await check_search(case, examples, counts))
         if case["feature"] == "judge":
             return await _check_judge(case, model)
+        if case["feature"] == "tone_preview":
+            return await _check_preview(case, settings, model)
         try:
             runner = await asyncio.to_thread(BigQueryRunner, project_id=settings.google_cloud_project)
         except (GoogleAuthError, OSError):  # OSError: no project, or no key file
@@ -640,7 +680,7 @@ def _show(outcome: Outcome) -> None:
 
 def _compare(args: argparse.Namespace) -> int:
     """For a person to read, so it fails only if there is nothing to compare."""
-    skipped = (*OFFLINE, "safety_check", "example_search", "judge")  # the bucket changes nothing in these
+    skipped = (*OFFLINE, "safety_check", "example_search", "judge", "tone_preview")  # the bucket changes nothing in these
     cases = [case for case in load(args.name) if args.case in (None, case["id"]) and case["feature"] not in skipped]
     if not cases:
         return 1
