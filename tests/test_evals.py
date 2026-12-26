@@ -58,6 +58,8 @@ def test_notes_in_cases_are_accepted():
     notes = [text for case in FULL for text in case.get("memory", [])]
     assert notes and all(check_item("style_note", text) == text for text in notes)
     assert all(len(case.get("memory", [])) <= KINDS["style_note"].limit for case in FULL)
+    meanings = [text for case in FULL for text in case.get("definitions", [])]
+    assert meanings and all(check_item("definition", text) == text for text in meanings)
 
 
 @pytest.mark.parametrize(

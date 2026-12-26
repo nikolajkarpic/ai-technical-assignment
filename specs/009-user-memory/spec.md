@@ -275,6 +275,7 @@ An executive keeps asking for bold numbers, one answer at a time. After the thir
   reviewer.
 - Q: Everything at once? → A: No. Release 1 is style notes (Stories 1 to 3, for notes). After spec 006, release 2 adds personal definitions
   (Story 4) and learning (Story 5).
+- Q: Definitions before spec 006? → A: Yes. Learning (Story 5) stays for later.
 
 ## Assumptions
 

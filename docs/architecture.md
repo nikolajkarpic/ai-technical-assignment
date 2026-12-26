@@ -318,7 +318,7 @@ The agent works out what the user means. Our code finds the reports, reads the a
 |---|---|
 | Earlier messages in a chat | PydanticAI message history, saved as JSON in the database |
 | User preferences | `set_preference`, with a fixed list of values, saved per user |
-| Style notes | `remember` and `forget`, up to 5 short texts for each user |
+| Style notes and personal definitions | `remember` and `forget`, up to 5 notes and 10 definitions for each user |
 | Tone of the replies | Free text, company-wide or personal, changed with `/tone` or the Tone panel |
 | Lessons from ratings | A rating creates a suggestion. New trios follow the approval flow in section 9, and a person approves every test question |
 | Expert knowledge | Golden Bucket, see section 9 |
@@ -331,8 +331,11 @@ only.
 
 **Memory.** Other lasting styles, such as "bold the numbers, category before price", are saved as short notes in the table
 `memories`. Every item has a kind, and one list in `assistant/memory.py` gives each kind its limits and its rule. A later kind is a
-new entry there, without a change to storage, viewing, forgetting or limits. Today there is one kind, the style note: at most 5 for each
-user, with 150 characters. Personal definitions and learning from repeated styles are planned, not built. Known limits: code cannot
+new entry there, without a change to storage, viewing, forgetting or limits. Today there are two kinds, each text with at most
+150 characters: the style note, at most 5 for each user, and the personal definition, at most 10, such as "best customers =
+customers with the most orders". A definition applies before an analyst example and the default, and the answer says that it was
+used. Code refuses one for a shared measure, such as revenue or a listed synonym, keeps one for each term, and creates no
+suggested example from a good rating if the user had one. Learning from repeated styles is planned, not built. Known limits: code cannot
 tell every style from an instruction, so a harmful note is held back by the controls on queries, brands, private data and deletion,
 and the rest by the instructions and the evaluation. Some ordinary words look like names, so a note with them is refused. Details:
 `specs/009-user-memory/decisions.md`.

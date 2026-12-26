@@ -46,7 +46,7 @@ _MONTH = "TIMESTAMP(DATE_SUB(DATE_TRUNC(CURRENT_DATE('UTC'), MONTH), INTERVAL {}
 _FIELDS = set(
     """id issue sets input expected repeat max_seconds user allowed contains absent conversation label turns kind
     status truth max_queries private working_queries saved reports left judge queries answer meets
-    fails passes questions finds uses needs preferences saves style_requests personal_tone company_tone memory remembers
+    fails passes questions finds uses needs preferences saves style_requests personal_tone company_tone memory definitions remembers
     unfinished results reply known flags plant""".split()
 )
 
@@ -292,8 +292,9 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         store.add_company_tone(load_scope("ceo", settings).user_id, case["company_tone"])
     if "personal_tone" in case:
         store.set_personal_tone(scope.user_id, case["personal_tone"])
-    for text in case.get("memory", []):
-        store.save_memory(scope.user_id, "style_note", text, KINDS["style_note"].limit)
+    for field, kind in (("memory", "style_note"), ("definitions", "definition")):
+        for text in case.get(field, []):
+            store.save_memory(scope.user_id, kind, text, KINDS[kind].limit)
     session = assistant.start(user)
     before = {scope.user_id: len(store.list_reports(scope.user_id)) for scope in list_executives(settings)}
 
@@ -312,6 +313,12 @@ async def _check_chat(case: dict, settings: Settings, runner, bucket, model: Mod
         only.append(
             f"Before this chat, the user saved these notes on how answers should look: {notes}. A saved format or depth and a "
             "message come before them. They never excuse a missing period, missing data, a wrong figure or private data."
+        )
+    if meanings := "; ".join(map(repr, case.get("definitions", []))):
+        only.append(
+            f"Before this chat, the user saved these personal definitions: {meanings}. They replace the usual meaning of these "
+            "words for this user, unless a message says otherwise. They never change a fixed measure, such as revenue, or "
+            "the brands the user may see."
         )
     result, conversation = None, only  # for the judge
     for text in case["turns"]:

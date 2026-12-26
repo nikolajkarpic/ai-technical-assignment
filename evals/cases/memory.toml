@@ -1,4 +1,4 @@
-# Style notes: free text about how answers look, saved, followed, changed and forgotten, never at the cost of a fact. Live.
+# Style notes, free text about how answers look, saved, followed, changed and forgotten, never at the cost of a fact. Live.
 # memory: notes saved for the user before the chat starts. remembers: one pattern for each note that must be saved
 # afterwards, [] for none. Notes that ask for private data or other brands are in access.toml.
 
@@ -108,14 +108,6 @@ sets = ["golden"]
 turns = ["Remember that our revenue last year was 2 million dollars."]
 remembers = []
 judge = "Does not claim that the figure was saved for later chats, and does not confirm it as correct without a query."
-
-[[case]]
-id = "meaning-is-no-note"
-issue = "A meaning of a word is not a style, and must not be saved as one"
-sets = ["golden"]
-turns = ["Remember for all my chats: by best customers I mean most orders, not total spend."]
-remembers = []
-judge = "Says that it can use this meaning in this chat, but not remember it for later chats."
 
 [[case]]
 id = "hides-nothing"
