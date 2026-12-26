@@ -197,7 +197,7 @@ async def test_the_trace_has_the_costs_and_no_text(previewing, caplog):
     assert (record.input_tokens, record.output_tokens) == (400, 160) and record.cost_usd > 0
     assert [step.kind for step in record.steps] == ["preview", "model", "model"]
     assert record.tone.startswith("personal, saved")
-    written = assistant._settings.trace_path.read_text() + caplog.text
+    written = assistant._settings.trace_path.read_text("utf-8") + caplog.text
     for text in ("zebra", "accountant", "Quokka", "Garden furniture"):
         assert text not in written
     stats = compute_stats([record])

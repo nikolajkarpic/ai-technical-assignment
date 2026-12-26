@@ -143,7 +143,7 @@ async def test_exact_instructions(make_deps, diesel, ceo):
 
     for scope in (diesel, ceo):
         await run_analyst("Hi", [], make_deps(scope), FunctionModel(model))
-    prompts = [(ROOT / "prompts" / name).read_text().strip() for name in ("analyst.md", "definitions.md")]
+    prompts = [(ROOT / "prompts" / name).read_text("utf-8").strip() for name in ("analyst.md", "definitions.md")]
     for text in sent:
         assert text.startswith(prompts[0]) and text.count(prompts[1]) == 1
     manager, chief = (text.split("# This session\n\n")[1].splitlines() for text in sent)

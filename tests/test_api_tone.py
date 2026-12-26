@@ -267,7 +267,7 @@ async def test_a_preview_saves_nothing_and_logs_no_text(make, signed, diesel, ca
         for body in ({}, {"text": None}, {"text": [PRIVATE]}):
             assert_plain(await preview(client, **body), 422, caplog)
         assert await get(client, "/tone") == NOTHING | {"can_change_company": False}
-    logged = caplog.text + assistant._settings.trace_path.read_text()
+    logged = caplog.text + assistant._settings.trace_path.read_text("utf-8")
     assert not any(text in logged for text in ("Quokka", "Zebra", "Smith"))
 
 

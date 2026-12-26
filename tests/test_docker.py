@@ -51,7 +51,7 @@ def test_a_password_that_langfuse_refuses_is_not_used(folder):
 
 
 def test_every_setting_reaches_the_assistant_in_docker():
-    text = (ROOT / "compose.yml").read_text()
+    text = (ROOT / "compose.yml").read_text("utf-8")
     created = {"LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "WEB_JWT_SECRET"}
     in_image = {"EXECUTIVES_PATH", "TRIOS_PATH"}
     names = set(re.findall(r"^ +([A-Z_]+):", text, re.M))
@@ -70,6 +70,6 @@ def test_a_missing_google_file_is_explained(tmp_path):
 
 def test_ports_are_only_open_on_this_computer():
     for path in ("compose.yml", "deploy/langfuse/compose.yml"):
-        ports = re.findall(r'(\S+):3000"?\]?$', (ROOT / path).read_text(), re.M)
+        ports = re.findall(r'(\S+):3000"?\]?$', (ROOT / path).read_text("utf-8"), re.M)
         ports = [port for port in ports if "http" not in port]
         assert ports and all(port.lstrip('["').startswith("127.0.0.1:") for port in ports)

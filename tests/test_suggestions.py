@@ -1,5 +1,6 @@
 """Suggestions from ratings, through `Assistant.rate`, and what a person decides about them."""
 
+import os
 import sqlite3
 import tomllib
 from datetime import date
@@ -353,7 +354,8 @@ def test_an_approved_example_is_a_draft_that_is_not_used(suggest, bucket_file, s
     assert str(bucket_file) in decide.approve(store, settings, 1)
 
     content = bucket_file.read_bytes()
-    assert content.startswith(TRIOS) and bucket_file.stat().st_mode & 0o777 == 0o640
+    assert content.startswith(TRIOS)
+    assert os.name == "nt" or bucket_file.stat().st_mode & 0o777 == 0o640  # Windows has no such rights
     mine, draft = tomllib.loads(content.decode())["trio"]
     assert mine == {"id": "mine", "status": "draft"}
     assert draft == {
@@ -372,7 +374,7 @@ def test_the_draft_says_what_to_make_general(suggest, bucket_file, settings):
     store, add = suggest
     add(question="Diesel sales for customer\n12?")
     decide.approve(store, settings, 1)
-    assert "# Make general: Diesel; customer 12\n" in bucket_file.read_text()
+    assert "# Make general: Diesel; customer 12\n" in bucket_file.read_text("utf-8")
 
 
 def test_approved_tests_are_unfinished_cases(suggest, bucket_file, settings, monkeypatch):

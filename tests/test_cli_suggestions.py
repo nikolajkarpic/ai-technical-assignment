@@ -108,4 +108,4 @@ def test_executives_cannot_reach_it(run, suggest, bucket_file, settings):  # noq
     assert "suggest" not in out.partition("Type your question")[2]
     paths = str(create_app(settings).openapi()["paths"]).lower()
     assert "/rating" in paths and not any(word in paths for word in ("suggestion", "approve", "reject"))
-    assert store.get_suggestion(1).status == "open" and tomllib.loads(bucket_file.read_text())["trio"][0]["id"] == "mine"
+    assert store.get_suggestion(1).status == "open" and tomllib.loads(bucket_file.read_text("utf-8"))["trio"][0]["id"] == "mine"

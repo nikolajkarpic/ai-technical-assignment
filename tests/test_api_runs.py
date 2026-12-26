@@ -4,6 +4,7 @@ import asyncio
 import gc
 import json
 import logging
+import sys
 import tempfile
 from contextlib import asynccontextmanager
 
@@ -47,8 +48,10 @@ class Hold:
 async def serve_live(assistant):
     """Over a real server, because httpx.ASGITransport returns a stream only when it has ended.
 
-    On a Unix socket, which the network guard allows.
+    On a Unix socket, which the network guard allows. Python has no server for these on Windows.
     """
+    if sys.platform == "win32":
+        pytest.skip("needs a Unix socket")
     async with serve(assistant) as (app, _):
         with tempfile.TemporaryDirectory() as folder:
             path = f"{folder}/api"

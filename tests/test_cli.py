@@ -260,7 +260,7 @@ def test_nothing_logged_to_the_screen(run, settings):
     fake.check_setup = check_setup
     _, out, _ = run("a", fake=fake)  # `run` also asserts that stderr is empty
     assert "client error" not in out and "Initializing" not in out
-    log = (settings.trace_path.parent / "assistant.log").read_text()
+    log = (settings.trace_path.parent / "assistant.log").read_text("utf-8")
     assert "client error" in log and "storage module missing" in log and "Initializing" not in log
 
 

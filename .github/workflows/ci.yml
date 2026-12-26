@@ -55,7 +55,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Tests
-        run: python -m pytest -q
+        run: python -m pytest -q -o faulthandler_timeout=60  # shows where a test hangs
       - name: Evaluation cases that need no model
         run: python -m evals full --offline
 

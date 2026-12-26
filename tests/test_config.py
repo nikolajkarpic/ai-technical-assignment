@@ -66,7 +66,7 @@ def test_environment_overrides(monkeypatch, tmp_path):
 
 def test_env_file(monkeypatch, tmp_path):
     env = tmp_path / ".env"
-    env.write_text(f"GEMINI_API_KEY={SECRET}\nANTHROPIC_API_KEY=\nMAIN_MODELS=a,b\nSOMETHING_ELSE=1\n")
+    env.write_text(f"GEMINI_API_KEY={SECRET}\nANTHROPIC_API_KEY=\nMAIN_MODELS=a,b\nSOMETHING_ELSE=1\n", "utf-8")
     monkeypatch.setenv("GEMINI_API_KEY", "")  # empty is not set, so the file wins
     s = Settings(_env_file=env)
     assert s.gemini_api_key.get_secret_value() == SECRET
