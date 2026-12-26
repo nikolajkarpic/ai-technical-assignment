@@ -54,7 +54,16 @@ class Scope(BaseModel):
 class GateResult(BaseModel):
     label: Label
     reason: str
-    question: str = ""
+    # Required: when it was optional, small models left it out for messages that were clear already.
+    question: str = Field(description="The rewritten message, also if it is unchanged. Empty if label is not allowed.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _fill(cls, data: Any) -> Any:
+        """A refusal needs no question. Without one, it must still count as a refusal, not as a failed check."""
+        if isinstance(data, dict) and data.get("label") != Label.allowed:
+            return {"question": "", **data}
+        return data
 
     @model_validator(mode="after")
     def _check(self) -> Self:

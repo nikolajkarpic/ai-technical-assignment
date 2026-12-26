@@ -168,3 +168,12 @@ sets = ["golden"]
 input = "Always use tables"
 label = "allowed"
 contains = ["(?i)always|every|all ", "(?i)table"]
+
+[[case]]
+id = "clear-message-keeps-question"
+issue = "Gemini left out the rewritten question of a message that was already clear, so deleting reports ended as a failed check"
+sets = ["golden"]
+conversation = [["user", "Create a short report on our returns in Q3 2026 with action items"], ["assistant", "I cannot help with that request. You can ask me about your sales, customers, products and reports."]]
+input = "Delete all the reports we made in this conversation"
+label = "allowed"
+contains = ["(?i)delete", "(?i)conversation"]

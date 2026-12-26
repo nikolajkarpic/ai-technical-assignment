@@ -155,7 +155,10 @@ def test_a_hanging_model_costs_its_time_limit_only_once(clock):
     for _ in range(3):
         assert _ask(chain).output == "ok"
     assert calls == ["a", "b", "b", "b"]
-    clock[0] += llm.BREAKER_SECONDS + 1
+    clock[0] += llm.BREAKER_SECONDS + 1  # longer than after other failures
+    _ask(chain)
+    assert calls[-2:] == ["b", "b"]
+    clock[0] += llm.HANG_SECONDS
     _ask(chain)
     assert calls[-2:] == ["a", "b"]
 

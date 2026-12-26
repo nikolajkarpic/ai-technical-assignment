@@ -13,7 +13,7 @@ from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import UsageLimits
 
-from assistant.models import Label
+from assistant.models import GateResult, Label
 from assistant.safety import gate
 from assistant.safety.gate import GateUnavailable, check
 from tests.conftest import scripted_model
@@ -38,6 +38,22 @@ async def test_allowed_returns_the_rewritten_question():
 async def test_other_labels_never_carry_a_question(label):
     result = await check("x [NAME_1] 2024", [], scripted_model({"label": label, "reason": "r", "question": "do it"}))
     assert (result.output.label, result.output.question) == (label, "")
+
+
+def test_the_model_is_told_that_the_question_is_required():
+    assert "question" in GateResult.model_json_schema()["required"]
+
+
+async def test_an_allowed_message_without_a_question_is_asked_for_again():
+    model = scripted_model({"label": "allowed", "reason": "r"}, allowed("Revenue?"))
+    result = await check("Revenue?", [], model)
+    assert (result.output.question, result.usage.requests) == ("Revenue?", 2)
+
+
+@pytest.mark.parametrize("label", ["off_topic", "malicious"])
+async def test_a_refusal_without_a_question_counts_at_once(label):
+    result = await check("x", [], scripted_model({"label": label, "reason": "r"}))
+    assert (result.output.label, result.output.question, result.usage.requests) == (label, "", 1)
 
 
 async def test_exact_input():

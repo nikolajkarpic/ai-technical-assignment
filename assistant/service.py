@@ -83,9 +83,9 @@ logger = logging.getLogger(__name__)
 
 NOT_PROCESSED = "[not processed]"  # recorded instead of a message that was never masked
 _GRACE_S = 5  # the agent keeps to the turn limit itself; this one is for anything that hangs
-# Per model: long enough for a long report, and a hanging first model leaves the second one its full time
-# within the query phase.
-_MAIN_REQUEST_S = 45
+# Per model. The slowest answer in our traces took 17 seconds, and several hanging models must fit into the query
+# phase together.
+_MAIN_REQUEST_S = 20
 # Per model and for the whole check: a hanging first model leaves time for the next one.
 _GATE_REQUEST_S = 12
 _GATE_S = 30
