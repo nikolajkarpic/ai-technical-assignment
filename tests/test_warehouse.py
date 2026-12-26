@@ -401,7 +401,7 @@ async def test_hanging_calls_open_the_breaker(warehouse, fake_runner, diesel, ha
 
 async def test_all_threads_busy_fails_quickly(warehouse, fake_runner, diesel, hanging):
     for _ in range(module._THREADS):
-        await problem(warehouse, diesel, QueryTimeout, timeout_s=0.02)
+        await problem(warehouse, diesel, QueryTimeout, timeout_s=0.2)  # enough to get past the dry run
     started = time.monotonic()
     await problem(warehouse, diesel, DatabaseDown, timeout_s=10)
     assert time.monotonic() - started < 1

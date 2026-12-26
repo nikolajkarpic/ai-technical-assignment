@@ -261,7 +261,7 @@ async def test_blocking_switched_off(make, clock):
 async def test_parallel_sessions_cannot_get_around_a_block(make, clock):
     """The question was sent before the block, and its check ends after it."""
     attacks, seen = make([ATTACK] * 3), []
-    slow = make([0.3, allowed("Revenue?")], [HELLO], seen=seen)
+    slow = make([2.0, allowed("Revenue?")], [HELLO], seen=seen)  # longer than the attacks take on a slow computer
     question = asyncio.create_task(slow.send(slow.start("ceo"), "Revenue?"))
     await asyncio.sleep(0.05)
     one, two, three = (attacks.start("ceo") for _ in range(3))

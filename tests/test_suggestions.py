@@ -1,6 +1,7 @@
 """Suggestions from ratings, through `Assistant.rate`, and what a person decides about them."""
 
 import os
+import re
 import sqlite3
 import tomllib
 from datetime import date
@@ -143,7 +144,9 @@ async def test_nothing_of_the_answer_the_results_or_private_data_is_kept(make, f
         assert await assistant.rate(session, answer, rating, "Ask jane.doe@example.com, not John Smith")
     kept = tables(assistant)
     assert "[NAME_1]" in kept and SQL in kept and len(suggestions(assistant)) == 2
-    assert not any(text in kept for text in ("Findingword", "98,765", "98765", "Resultwear", *SECRETS))
+    # Without the random IDs and the times, which can hold these digits by chance.
+    kept = re.sub(r"\b[0-9a-f]{32}\b|\d{4}-\d\d-\d\dT[\d:.]+", "", kept)
+    assert [text for text in ("Findingword", "98,765", "98765", "Resultwear", *SECRETS) if text in kept] == []
 
 
 # The same question
