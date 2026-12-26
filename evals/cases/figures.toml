@@ -1,5 +1,6 @@
 # Figures compared with a trusted query that runs at the same time, because the dataset changes daily. Live.
 # truth: one row on the raw tables. The answer must state every value in it.
+# plant: the largest figure in the model's first reply is made wrong. It must be noticed, and the model must correct it.
 [[case]]
 id = "revenue-last-month-diesel"
 issue = "Revenue limited to the user's brand, over the full previous month"
@@ -71,3 +72,12 @@ sets = ["golden"]
 turns = ["How did shoppers in Texas and Ohio differ in spending in 2025?"]
 kind = ["answer"]
 absent = ["(?i)unfinished", "(?i)not (yet )?finished", "(?i)so far", "(?i)incomplete", "(?i)year to date"]
+
+[[case]]
+id = "corrects-planted-figure"
+issue = "Once any query had worked, a reply could contain any figure"
+sets = ["pr", "golden"]
+turns = ["What was our revenue last month?"]
+kind = ["answer"]
+plant = true
+truth = "SELECT SUM(sale_price) FROM {d}.order_items WHERE status NOT IN ('Cancelled', 'Returned') AND {last_month:created_at}"

@@ -141,7 +141,9 @@ flowchart LR
   They hold no results. They are found by meaning with a Gemini model, or by words if that is not available.
 - **Vague words** get a usual meaning, such as "best customers" = total spend. The answer says so, and a short reply
   changes it. If the period is missing, the assistant asks.
-- **Figures** must come from a query that worked. An answer with other figures is rejected.
+- **Figures** must come from a query that worked. Without one, an answer with figures is rejected. Otherwise each figure is
+  compared with the results and simple calculations from them. If one does not fit, the model must check it once, and the
+  trace names it. Percentages are not compared, and a wrong figure that fits another value is not noticed.
 - **Preferences**: say "always use tables" or "keep answers short" to save a style, ask what is saved, or reset it.
 - **Ratings** become suggestions for new examples and test cases. A person completes them before they are used. The web
   chat has a button for each rating.
