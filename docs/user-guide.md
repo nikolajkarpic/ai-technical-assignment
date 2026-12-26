@@ -8,6 +8,7 @@ How to set up, use and check the retail data assistant. What it is and how it wo
 - [Executives](#executives)
 - [Web chat](#web-chat)
 - [Command line chat](#command-line-chat)
+- [What the assistant remembers](#what-the-assistant-remembers)
 - [Change the tone](#change-the-tone)
 - [Traces: what happened behind an answer](#traces-what-happened-behind-an-answer)
 - [Evaluation](#evaluation)
@@ -145,6 +146,14 @@ Choose an executive by number, then ask. In Docker, start it with `docker compos
 | `/switch` | Choose another executive |
 | `/help`, `/quit` | Help, close |
 | Ctrl+C | Stop the running question, or cancel a waiting deletion |
+
+## What the assistant remembers
+
+Say it in the chat. It applies to you only, in every chat, until you change it.
+
+- **Style**: "always use tables", "keep answers short" or "always bold the numbers"
+- **Your own meanings**: "remember that by best customers I mean most orders"
+- **See or remove it**: "what do you remember?", "forget the one about bold numbers" or "forget everything"
 
 ## Change the tone
 
