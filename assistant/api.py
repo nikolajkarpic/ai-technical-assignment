@@ -59,7 +59,7 @@ from assistant.tracing.trace import CODE_ALPHABET
 
 logger = logging.getLogger("assistant.api")  # __name__ is "__main__" when run as a program
 
-HOST, PORT = "127.0.0.1", 8000
+PORT = 8000
 MAX_BODY_BYTES = 64 * 1024
 _STREAMS_S = 2  # open event streams would otherwise hold up the shutdown for as long as a page is open
 _STOP_S = 5  # for stopped questions to be recorded
@@ -570,11 +570,11 @@ def create_app(settings: Settings, assistant: Assistant | None = None) -> FastAP
     return app
 
 
-async def _serve(app: FastAPI, exit_now: Callable[[int], None] | None) -> int:
+async def _serve(app: FastAPI, host: str, exit_now: Callable[[int], None] | None) -> int:
     """`exit_now`: see `_run` in cli.py."""
     # log_config=None: uvicorn logs to our file and not to the screen.
     config = uvicorn.Config(
-        app, HOST, PORT, access_log=False, log_config=None, timeout_graceful_shutdown=_STREAMS_S
+        app, host, PORT, access_log=False, log_config=None, timeout_graceful_shutdown=_STREAMS_S
     )
     code = 0
     try:
@@ -597,8 +597,8 @@ def main(*, exit_now: Callable[[int], None] | None = None) -> int:
     _quiet_logging(settings)
     try:
         app = create_app(settings)
-        print(f"Starting the agent API on http://{HOST}:{PORT}. Press Ctrl+C to stop it.", flush=True)
-        return asyncio.run(_serve(app, exit_now))
+        print(f"Starting the agent API on http://{settings.api_host}:{PORT}. Press Ctrl+C to stop it.", flush=True)
+        return asyncio.run(_serve(app, settings.api_host, exit_now))
     except SecretError as error:
         print(error)
     except KeyboardInterrupt:

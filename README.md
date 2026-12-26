@@ -11,117 +11,40 @@ they are responsible for. Data: `bigquery-public-data.thelook_ecommerce`.
 > Delete all reports mentioning Client X
 ```
 
-## Set up
+## Start
 
-You need Python 3.11 or newer, a Google Cloud project with BigQuery, and a Gemini API key.
-
-1. Install the packages:
-
-   ```bash
-   python3 -m venv .venv && source .venv/bin/activate
-   pip install -r requirements.txt
-   ```
-
-2. Log in to Google Cloud, so that the assistant can query BigQuery:
-
-   ```bash
-   gcloud auth application-default login
-   ```
-
-3. Copy `.env.example` to `.env` and fill in `GOOGLE_CLOUD_PROJECT` and `GEMINI_API_KEY`
-   ([create a key](https://aistudio.google.com/apikey)). `ANTHROPIC_API_KEY` is optional: with it, Claude
-   answers first and Gemini is the backup.
-
-4. Start the chat and choose an executive:
-
-   ```bash
-   python -m assistant
-   ```
-
-If something is missing, the assistant says what it is and how to fix it.
-
-### Web chat (optional)
-
-The web chat uses the same assistant, chats and reports as the command line. It also needs Node.js 20.18.1 or newer.
-
-1. Add a secret to `.env`. It signs who is asking between the web app and the assistant:
-
-   ```bash
-   echo "WEB_JWT_SECRET=$(openssl rand -hex 32)" >> .env
-   ```
-
-2. Start the assistant's API, with the virtual environment active:
-
-   ```bash
-   python -m assistant.api
-   ```
-
-3. In a second terminal, build and start the web app, then open <http://localhost:3000>:
-
-   ```bash
-   cd web && npm ci && npm run build && npm start
-   ```
-
-Both listen only on your own computer.
-
-### Langfuse (optional)
-
-Langfuse shows every step of every answer, and compares evaluation runs. The assistant works the same without it. It needs
-Docker with Compose, about 3 GB of memory, and several minutes the first time.
+You need a Google Cloud project with BigQuery, a [Gemini API key](https://aistudio.google.com/apikey), and the
+[gcloud CLI](https://cloud.google.com/sdk/docs/install) or a service account key.
 
 ```bash
-python -m assistant langfuse          # start it, and print the address and the login
-python -m assistant langfuse --stop   # stop it, the data stays
+gcloud auth application-default login   # so that the assistant can query BigQuery
+cp .env.example .env                    # then fill in GOOGLE_CLOUD_PROJECT and GEMINI_API_KEY
 ```
 
-It runs only on your own computer, at <http://localhost:3100>. The command writes random passwords to `.env.langfuse`, which
-is not in Git. Then restart the assistant, ask something, and search in Langfuse for the code below the answer.
-Private data is hidden before a trace is sent. Sales figures are not hidden.
+**With Docker**, this starts the web chat and Langfuse, which shows the steps behind every answer:
 
-**Free Gemini keys have daily limits.** In our tests, `gemini-helium` allowed 20 requests a day, and one
-question needs several. There is also a limit per minute: after three or four quick questions, wait a minute. The assistant then continues with the next Gemini model, which can make answers slower
-or simpler.
+```bash
+docker compose up
+```
 
-## Use
+- Web chat: <http://localhost:3000>. Choose an executive, there is no login.
+- Langfuse: <http://localhost:3100>, with `developer@example.com` and `retail-demo`.
+- Command line chat: `docker compose run --rm cli`
+- With little memory: `docker compose up chat` starts only the web chat.
 
-| Executive | Sees |
-|---|---|
-| `ceo` | All brands |
-| `calvin_klein_manager` | Calvin Klein, Calvin Klein Jeans, Calvin Klein Performance |
-| `diesel_manager` | Diesel |
+**Without Docker**, this starts the command line chat, with Python 3.11 or newer:
 
-The executives are made up and defined in `executives.toml`. **There is no login in this prototype**: anyone
-who starts it can choose any executive, in the command line and in the web chat. The web app signs a token with the
-brands of the chosen executive, and the API checks it. In production, the company sign-on issues that token.
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python -m assistant
+```
 
-| Command | Effect |
-|---|---|
-| `/reports`, `/report 3` | List your saved reports, read one |
-| `/chats`, `/open 3` | List your earlier chats, go on with one |
-| `/good`, `/bad` | Rate the last answer, with an optional comment, such as `/bad the period is wrong` |
-| `/tone` | See and change the tone of the replies, see below |
-| `/switch` | Choose another executive |
-| `/help`, `/quit` | Help, close |
-| Ctrl+C | Stop the running question, or cancel a waiting deletion |
-| `python -m assistant trace <code>` | Show every step behind one answer. The code is below each answer |
-| `python -m assistant langfuse` | Start Langfuse, to see the same steps in the browser |
-| `python -m assistant stats` | Success rate, failures, time, tokens and cost, also per turn, user and model |
-| `python -m assistant gaps` | Questions for which no analyst example was found |
-| `python -m assistant suggestions` | For developers: what ratings suggest. `approve <number>` or `reject <number>` |
+Everything else is in the **[user guide](docs/user-guide.md)**: Windows, the web chat without Docker, commands, tone, traces,
+evaluation and common problems.
 
-### Change the tone
-
-The tone is how replies are worded, such as formal or warm. Describe it in your own words, in up to 500 characters.
-Use the **Tone** button in the web chat, or `/tone` in the command line. It applies to answers and reports from the next
-message. A chat message never changes a saved tone.
-
-- Your own tone: `/tone set <text>`, `/tone remove`. It replaces the company-wide tone for you.
-- Company-wide tone, CEO only: `/tone company set <text>`. `/tone company history` lists the versions, and
-  `/tone company restore <number>` makes one live again (`0` is the built-in tone).
-- To try a tone first, use Preview in the panel or `/tone preview <text>`. This is optional.
-
-**Everyone can read the company-wide tone, and replies may repeat it. Do not put results in it**, such as "celebrate
-that Diesel grew": managers of other brands would see them.
+**There is no login in this prototype**: anyone who starts it can choose any executive. In production, the company sign-on
+issues a token with the brands of the user.
 
 ## How it works
 
@@ -185,6 +108,7 @@ and the offline cases on every pull request (`.github/workflows/ci.yml`). Cases 
 
 | Document | Content |
 |---|---|
+| [docs/user-guide.md](docs/user-guide.md) | Setup, use, traces and common problems |
 | [docs/architecture.md](docs/architecture.md) | Production design, diagrams and reasons |
 | [docs/framework-choice.md](docs/framework-choice.md) | Why PydanticAI |
 | [docs/prompts.md](docs/prompts.md) | What each model call receives |

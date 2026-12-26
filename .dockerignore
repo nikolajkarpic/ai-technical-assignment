@@ -1,0 +1,18 @@
+# Only what the images need. A new file with a secret is then left out too.
+*
+!assistant
+!bigquery_runner.py
+!deploy/start.sh
+!evals
+!executives.toml
+!golden_bucket
+!prompts
+!requirements.txt
+!web
+**/__pycache__
+**/.env*
+**/node_modules
+**/.next
+**/test-results
+**/playwright-report
+**/*.tsbuildinfo

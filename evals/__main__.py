@@ -710,7 +710,7 @@ def main(argv: list[str] | None = None) -> int:
     warnings.filterwarnings("ignore", message="BigQuery Storage module not found")
     features = sorted(path.stem for path in CASES.glob("*.toml"))
     parser = argparse.ArgumentParser(prog="python -m evals", description="Run an evaluation set.")
-    commands = ["history", "review", "agreement"]
+    commands = ["history", "review", "agreement", "copy"]
     parser.add_argument("name", choices=["pr", "golden", "full", *features, *commands], help="a set, a feature, or a command")
     parser.add_argument("--case", help="only the case with this id")
     parser.add_argument("--offline", action="store_true", help="only the cases without models and BigQuery")
@@ -720,6 +720,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.name == "history":
         return _history()
+    if args.name == "copy":
+        from evals.langfuse_runs import copy
+
+        problem = copy(Settings(), load("full"))
+        print(f"The cases were not copied to Langfuse: {problem}" if problem else "The cases are in Langfuse.")
+        return int(problem is not None)
     if args.name == "review":
         return ask_person()
     if args.name == "agreement":

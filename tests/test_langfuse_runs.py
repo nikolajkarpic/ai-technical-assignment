@@ -5,6 +5,7 @@ import re
 from types import SimpleNamespace
 
 import pytest
+from pydantic import SecretStr
 
 from assistant.tracing.trace import TurnRecorder
 from evals import langfuse_runs
@@ -134,3 +135,14 @@ def test_only_a_finished_run_has_a_result(make):
 def test_not_set_up(settings, monkeypatch):
     monkeypatch.setattr(langfuse_runs, "Langfuse", None)  # is not even created
     assert start(settings, CASES, "pr", {}) is None
+
+
+def test_the_cases_can_be_copied_alone(monkeypatch, settings):
+    client, sender = Client(), Sender()
+    monkeypatch.setattr(langfuse_runs, "Langfuse", lambda **values: client)
+    monkeypatch.setattr(langfuse_runs, "build_sender", lambda settings: sender)
+    changed = settings.model_copy(update={"langfuse_secret_key": SecretStr("x")})
+    assert langfuse_runs.copy(changed, CASES) is None
+    assert len(client.written) == len(CASES) and sender.sent == [] and sender.closed
+    client.fails = "dataset"
+    assert langfuse_runs.copy(changed, CASES) == "ConnectionError"

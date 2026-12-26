@@ -33,7 +33,7 @@ flowchart LR
 | 003 Preferences and ratings | R4 | 002, because good ratings suggest new trios | Built, see `specs/003-preferences-ratings/validation.md` |
 | 004 Langfuse and evaluation | R6, R7 (Langfuse) | 001. The comparison with and without trios needs 002 | Built, see `specs/004-langfuse-evaluation/validation.md`. Missing: a usable judgment of the 20 answers by a person |
 | 005 Agent API and web chat | R9 | 001. Rating buttons need 003 | Built: all 23 tasks, see `specs/005-agent-api-web-chat/validation.md` |
-| 006 Docker and user guide | R10 | 003, 004, 005 | Not started |
+| 006 Docker and user guide | R10 | 003, 004, 005 | Built, see `specs/006-docker-user-guide/validation.md` |
 | 007 Tone changes | R8 | 003, 005 | Built, see `specs/007-tone-changes/validation.md`. Built before 006, by decision of the project owner |
 | 008 Prompt caching | R7 (cost) | 004 | Built and measured, see `specs/008-prompt-caching/validation.md` |
 | 009 User memory | R4 (extended) | 007, because both change the same files | Planned in two releases, see `specs/009-user-memory/plan.md`. Release 1 (style notes) is built, see `specs/009-user-memory/validation.md`. Personal definitions are built too, before 006 by decision of the project owner. Learning from repeated styles is not started |
