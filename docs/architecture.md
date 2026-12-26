@@ -58,8 +58,8 @@ passwords and keys to the services and is left out of the diagram to keep it rea
 
 ### Localhost (prototype)
 
-The CLI, web chat, Agent API, agent core, sample trios, preferences, ratings, tones and Langfuse are built. Still planned: one
-Docker Compose setup for everything.
+Everything in this diagram is built. `docker compose up` starts the web chat, the Agent API and Langfuse, and the CLI can run in
+Docker too. See the [user guide](user-guide.md).
 
 ```mermaid
 flowchart LR
@@ -133,7 +133,7 @@ A tone is changed with `/tone` in the CLI or the Tone panel in the web chat. The
 | Golden Bucket | Cloud Storage, searched with pgvector | Six trios in a file, compared in memory | A large number of trios, automatic approval, review by analysts |
 | Traces and evaluation | Langfuse on GKE | Langfuse in Docker Compose, and a local file | High availability |
 | Alerts | Cloud Monitoring | `stats` and `trace` commands | Automatic alerts |
-| Secrets | Secret Manager | `.env` file, not in git | Rotation and access control |
+| Secrets | Secret Manager | `.env` file, not in git. In Docker, internal passwords are created on the first start | Rotation and access control |
 
 Chats, reports and traces are stored with PII masked in both versions.
 

@@ -148,6 +148,15 @@ def _record(case: dict, shown: str, seconds: float) -> TurnRecord:
     )
 
 
+def copy(settings: Settings, cases: list[dict]) -> str | None:
+    """Only copy the cases, for a new Langfuse. Returns the problem, if there is one."""
+    run = start(settings, cases, "", {})
+    if run is None:
+        return "Langfuse is not set up"
+    run._sender.close(0)  # nothing was sent
+    return run.problem
+
+
 def start(settings: Settings, cases: list[dict], name: str, details: dict[str, str]) -> Run | None:
     """None if Langfuse is not set up."""
     sender = build_sender(settings)

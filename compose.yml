@@ -1,0 +1,122 @@
+# Starts the web chat, the assistant and Langfuse: `docker compose up`. See docs/user-guide.md.
+# Settings come from .env or from the environment, which wins. Ports are only open on this computer.
+name: retail-langfuse  # as before there was a web chat in it, so that the data of Langfuse is found again
+
+include: [deploy/langfuse/compose.yml]
+
+x-assistant: &assistant
+  build: .
+  image: retail-assistant
+  environment: &settings
+    # Without a value here: passed on if it is set. All settings are in assistant/config.py.
+    GOOGLE_CLOUD_PROJECT:
+    GEMINI_API_KEY:
+    ANTHROPIC_API_KEY:
+    MAIN_MODELS:
+    GATE_MODELS:
+    MAX_QUERIES:
+    MAX_CORRECTIONS:
+    MAX_BYTES_PER_QUERY:
+    MAX_TOKENS_PER_QUESTION:
+    TURN_TIMEOUT_S:
+    QUERY_PHASE_S:
+    MAX_MESSAGE_CHARS:
+    HISTORY_TURNS:
+    ATTACKS_BEFORE_BLOCK:
+    ATTACK_WINDOW_MINUTES:
+    BLOCK_MINUTES:
+    OFF_TOPIC_BEFORE_PAUSE:
+    PAUSE_MINUTES:
+    BLOCKING_ENABLED:
+    REQUESTS_BEFORE_OFFER:
+    USE_GOLDEN_BUCKET:
+    MAX_EXAMPLES:
+    MIN_SIMILARITY:
+    MIN_WORD_SIMILARITY:
+    EMBEDDING_MODEL:
+    EXAMPLES_TIMEOUT_S:
+    GOOGLE_APPLICATION_CREDENTIALS: /google.json
+    GOOGLE_LOGIN_FILE: &google ${GOOGLE_APPLICATION_CREDENTIALS:-${HOME}/.config/gcloud/application_default_credentials.json}
+    DATABASE_PATH: /data/assistant.db
+    TRACE_PATH: /data/traces.jsonl
+    LANGFUSE_BASE_URL: http://web:3000
+    # A proxy in Docker's own settings is for the internet only. The health check and the traces must not go there.
+    NO_PROXY: &direct localhost,127.0.0.1,web
+    no_proxy: *direct
+  volumes:
+    - app-data:/data
+    - app-secret:/secrets/app:ro
+    - langfuse-keys:/secrets/langfuse:ro
+    - type: bind
+      source: *google
+      target: /google.json
+      read_only: true
+      bind: { create_host_path: false }  # Docker Desktop creates a folder anyway, see `_login_help` in assistant/service.py
+  depends_on:
+    setup: { condition: service_completed_successfully }
+  # The Google file can be read by its owner only, who is another user than the one in the container.
+  cap_drop: [ALL]
+  cap_add: [DAC_OVERRIDE]
+  # label: with SELinux, such as on Fedora, the Google file could not be read either. No effect on other systems.
+  security_opt: ["no-new-privileges:true", "label=disable"]
+  dns_search: .  # without Langfuse, `web` could otherwise be found as web.<company domain>, and get the traces
+
+services:
+  api:
+    <<: *assistant
+    restart: unless-stopped
+    attach: false
+    command: ["python", "-m", "assistant.api"]
+    environment:
+      <<: *settings
+      API_HOST: 0.0.0.0  # for the other containers. No port is opened on the computer
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  chat:
+    build: { context: ., dockerfile: web/Dockerfile }
+    image: retail-web
+    restart: unless-stopped
+    environment:
+      AGENT_API_URL: http://api:8000
+      WEB_PORT: ${WEB_PORT:-3000}  # for the message at the start
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
+    volumes: ["app-secret:/secrets/app:ro"]
+    depends_on:
+      api: { condition: service_healthy }
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # The chat in the terminal: docker compose run --rm cli
+  cli:
+    <<: *assistant
+    profiles: [cli]
+    entrypoint: ["sh", "/start.sh", "python", "-m", "assistant"]
+
+  # Copies the evaluation cases to Langfuse, once it is ready.
+  cases:
+    build: .
+    image: retail-assistant
+    restart: on-failure:5
+    attach: false
+    command: ["python", "-m", "evals", "copy"]
+    environment:
+      LANGFUSE_BASE_URL: http://web:3000
+      NO_PROXY: *direct
+      no_proxy: *direct
+    volumes:
+      - langfuse-keys:/secrets/langfuse:ro
+      - ./evals/cases:/app/evals/cases:ro,z  # not those in an older image, which would undo newer ones in Langfuse
+    dns_search: .
+    depends_on:
+      setup: { condition: service_completed_successfully }
+      web: { condition: service_healthy, required: false }
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]  # to read these files of another user
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  app-data:

@@ -7,6 +7,7 @@ storage, trace. A step that cannot run ends the turn. The answer to a deletion l
 
 import asyncio
 import logging
+import os
 import re
 import sqlite3
 import threading
@@ -143,6 +144,18 @@ _LOGIN_HELP = (
     "Run `gcloud auth application-default login`, or set GOOGLE_APPLICATION_CREDENTIALS in the .env file to the "
     "path of a key file."
 )
+_DOCKER_AGAIN = "Then run `docker compose down` and `docker compose up`."
+
+
+def _login_help(settings: Settings) -> str:
+    if not (path := settings.google_login_file):
+        return _LOGIN_HELP
+    if os.path.isdir(settings.google_application_credentials or ""):  # Docker Desktop does that if the file is missing
+        return (
+            f"There was no login file at {path}, so Docker created an empty folder there. Run `docker compose down`, "
+            f"delete that folder, and then: {_LOGIN_HELP} {_DOCKER_AGAIN}"
+        )
+    return f"{_LOGIN_HELP} {_DOCKER_AGAIN}"
 
 
 def _clock() -> datetime:  # tests replace it
@@ -408,14 +421,14 @@ class Assistant:
             except DatabaseDown as error:
                 text = str(error)
                 if "login is missing" in text:
-                    problems.append(f"{text} {_LOGIN_HELP}")
+                    problems.append(f"{text} {_login_help(self._settings)}")
                 elif "GOOGLE_CLOUD_PROJECT" in text:  # names what to correct
                     problems.append(text)
                 else:
                     warnings.append(f"{text} {_NO_DATA_TEXT}")
             except Exception as error:
                 logger.error("Connecting to BigQuery failed: %s", type(error).__name__)
-                problems.append(f"Google Cloud could not be used with the current login. {_LOGIN_HELP}")
+                problems.append(f"Google Cloud could not be used with the current login. {_login_help(self._settings)}")
         try:
             # The first use loads the word lists.
             await self._mask(Masker(), "ready")

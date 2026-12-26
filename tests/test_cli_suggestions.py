@@ -89,6 +89,15 @@ def test_a_broken_file(run, suggest, bucket_file):  # noqa: F811
     assert code == 1 and "not valid TOML" in words(out) and store.get_suggestion(1).status == "open"
 
 
+def test_in_docker_an_approval_would_be_lost(run, suggest, bucket_file, settings):  # noqa: F811
+    settings.google_login_file = "/home/me/login.json"
+    store, add = suggest
+    add()
+    code, out, _ = run(argv=("suggestions", "approve", "1"))
+    assert code == 1 and "Nothing was changed" in words(out)
+    assert store.get_suggestion(1).status == "open" and bucket_file.read_bytes() == TRIOS
+
+
 def test_executives_cannot_reach_it(run, suggest, bucket_file, settings):  # noqa: F811
     settings.web_jwt_secret = WEB_SECRET
     store, add = suggest

@@ -59,6 +59,7 @@ class Settings(BaseSettings):
 
     google_cloud_project: str = ""
     google_application_credentials: OptionalStr = None
+    google_login_file: OptionalStr = None  # in Docker only: where that file is on the computer, for messages
     gemini_api_key: OptionalSecret = None
     anthropic_api_key: OptionalSecret = None
 
@@ -67,6 +68,7 @@ class Settings(BaseSettings):
     langfuse_public_key: OptionalStr = None
     langfuse_secret_key: OptionalSecret = None
     web_jwt_secret: OptionalSecret = None  # web chat only, checked when the API starts
+    api_host: NonEmptyStr = "127.0.0.1"  # only this computer. Docker needs another one, without opening the port
 
     main_models: ModelList = [
         "claude-sonnet-5-6",

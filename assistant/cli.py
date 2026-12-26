@@ -691,6 +691,9 @@ def _show_suggestions(console: Console, store: Store, settings: Settings) -> Non
 def _suggestions(console: Console, settings: Settings, action: str | None, number: int | None) -> int:
     from assistant.golden.suggestions import SuggestionError, approve, reject
 
+    if action == "approve" and settings.google_login_file:  # only set in Docker
+        console.print("This changes files of the project, and in Docker they would be lost. Nothing was changed.")
+        return 1
     store = Store(settings.database_path)
     try:
         if action == "approve":
