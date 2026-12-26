@@ -201,7 +201,7 @@ export function Chat({ executive, chatId, initialMessages, initialRun, chats, on
         ...log,
         items: log.items.map((item) =>
           "result" in item && item.result.pending_deletion
-            ? { result: { ...CANCELLED, saved_report_id: item.result.saved_report_id } }
+            ? { result: { ...CANCELLED, saved_report_id: item.result.saved_report_id, offer: item.result.offer } }
             : item,
         ),
       }));
@@ -232,12 +232,12 @@ export function Chat({ executive, chatId, initialMessages, initialRun, chats, on
         ...log,
         items: log.items.map((item, i) => {
           if (i !== index || !("result" in item)) return item;
-          // The question can also have saved a report. The API's answer does not repeat that.
+          // The question can also have saved a report or a note (`offer`). The API's answer does not repeat that.
           const { saved_report_id: saved, pending_deletion: list } = item.result;
           const deleted =
             answer !== "no" && result.status === "ok" && list?.reports.some((report) => report.report_id === saved);
           return {
-            result: { ...result, saved_report_id: deleted ? null : saved },
+            result: { ...result, saved_report_id: deleted ? null : saved, offer: item.result.offer },
             tries: result.pending_deletion ? (item.tries ?? 0) + 1 : 0,
           };
         }),

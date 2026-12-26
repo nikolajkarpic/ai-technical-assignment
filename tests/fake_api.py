@@ -112,6 +112,8 @@ def _main_model(slow_s: float) -> FunctionModel:
             example = question.partition("<text>\n")[2].removesuffix("\n</text>")
             return ModelResponse(parts=[TextPart(f"Said this way: {tone}\n\n{example}")])
         if _said("delete all", question):
+            if _said("memorize", question) and "remember" not in done:
+                return call("remember", {"kind": "style_note", "text": "Bold the totals"})
             if _said("save", question) and "save_report" not in done:
                 return keep()
             if "find_reports" not in done:

@@ -1,6 +1,6 @@
 // Spec 009: the exact text of a saved note is shown below every kind of reply.
 import { expect, test } from "@playwright/test";
-import { answers, ask, choose } from "./helpers";
+import { answers, ask, choose, makeReport } from "./helpers";
 
 const SAVED = 'I will remember: "Bold the totals"';
 
@@ -20,4 +20,14 @@ test("a saved note is shown below an answer and a declined reply, also after reo
 
   await page.reload();
   await expect(page.getByText(SAVED)).toHaveCount(2);
+});
+
+test("a saved note stays below a deletion card after the answer", async ({ page }) => {
+  await choose(page, "Calvin Klein");
+  await makeReport(page); // the tests of deletion may have left none
+  await ask(page, "Please memorize this and delete all reports");
+  await expect(page.getByText(SAVED)).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(answers(page).last()).toContainText("Nothing was deleted");
+  await expect(page.getByText(SAVED)).toBeVisible();
 });

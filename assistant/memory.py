@@ -43,6 +43,7 @@ def check_item(kind: str, text: str) -> str:
         raise MemoryRefused("This kind of memory is not supported.")
     problem = text_problem(text)  # before the white space changes: that would hide control characters
     text = " ".join(text.split())
+    problem = problem or text_problem(text)  # and after it: a name can be split over two lines
     if not text:
         raise MemoryRefused("There is no text to remember.")
     if len(text) > KINDS[kind].max_chars:
@@ -59,6 +60,11 @@ def check_item(kind: str, text: str) -> str:
     return text
 
 
+def in_block(text: str) -> str:
+    """The text as the model sees it. A "<" stays only before a number, such as in "< 10%": that is no tag."""
+    return re.sub(r"<(?!\s?\d)", "(", text)
+
+
 def marked_items(items: list[MemoryItem]) -> str:
     """The items in a block that no text can close, as for a tone."""
-    return "<memory>\n" + "\n".join(f"{item.id}. {item.text.replace('<', '(')}" for item in items) + "\n</memory>"
+    return "<memory>\n" + "\n".join(f"{item.id}. {in_block(item.text)}" for item in items) + "\n</memory>"

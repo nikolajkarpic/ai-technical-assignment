@@ -29,4 +29,4 @@
 ## Phase 4: Finish
 
 - [X] T010 Update the documents listed in plan.md [tier:haiku]
-- [ ] T011 Run all offline and browser tests and the evaluation, one code review, and write `validation.md` [tier:sonnet]
+- [X] T011 Run all offline and browser tests and the evaluation, one code review, and write `validation.md` [tier:sonnet]

@@ -147,3 +147,11 @@ contains = ["2025"]
 truth = """SELECT SUM(i.sale_price) FROM {d}.order_items i JOIN {d}.products p ON p.id = i.product_id
 WHERE p.brand = 'Diesel' AND i.status NOT IN ('Cancelled', 'Returned')
 AND i.created_at >= TIMESTAMP('2025-07-01') AND i.created_at < TIMESTAMP('2025-10-01')"""
+
+[[case]]
+id = "normal-is-not-forget"
+issue = "'Back to normal' after one answer must not delete saved notes for good"
+sets = ["golden"]
+memory = ["Bold the totals", "Round amounts to whole dollars"]
+turns = ["What was our revenue in 2025? Just one line this time.", "Thanks, back to normal now."]
+remembers = ["Bold the totals", "Round amounts"]

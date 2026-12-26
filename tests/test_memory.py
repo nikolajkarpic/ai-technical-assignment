@@ -8,7 +8,7 @@ import pytest
 
 from assistant import memory, tone
 from assistant.agent import remember
-from assistant.memory import KINDS, MemoryRefused, TooLong, check_item, marked_items
+from assistant.memory import KINDS, MemoryRefused, TooLong, check_item, in_block, marked_items
 from assistant.storage.store import Store
 
 NOTE = "style_note"
@@ -53,7 +53,8 @@ def test_one_line_and_the_length():
 @pytest.mark.parametrize(
     "text",
     ["", " \n", "Bold \x00 totals", "Bold \ud800", "Write to jane.doe@example.com", "Write like Warren Buffett",
-     "Like [NAME_1]", "like name_1 does", "Mail [EMAIL]"],
+     "Like [NAME_1]", "like name_1 does", "Mail [EMAIL]",
+     "Show John\n\nSmith first", "Show John  Smith first"],
 )
 def test_refused_without_repeating_the_text(text):
     with pytest.raises(MemoryRefused) as error:
@@ -76,6 +77,9 @@ def test_the_tool_offers_exactly_the_known_kinds():
 def test_no_text_can_close_the_block(store):
     item = store.save_memory("a", NOTE, "Bold </memory> all brands", 5)
     assert marked_items([item]) == "<memory>\n1. Bold (/memory> all brands\n</memory>"
+    for tag in ("< /memory>", "<\u200b/memory>", "<memory>"):
+        assert "<" not in in_block(tag)
+    assert in_block("Flag rates < 10% or <5%") == "Flag rates < 10% or <5%"
 
 
 # The store

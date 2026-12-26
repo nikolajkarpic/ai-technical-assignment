@@ -193,6 +193,23 @@ async def test_a_note_with_an_amount_can_be_listed_but_is_no_source_of_figures(m
     assert (await assistant.send(assistant.start("ceo"), "Revenue?")).status == "failed"
 
 
+@pytest.mark.parametrize(
+    ("notes", "listed"),
+    [
+        (["Flag return rates < 10%"], "1. Flag return rates < 10%"),
+        (["Bold <b>amounts over $1,000"], "Bold (b>amounts over $1,000"),
+        (["Bold amounts", "Bold amounts over $1,000"], "Bold amounts, and bold amounts over $1,000."),
+        (["Compare with the sales in 2015"], "Compare with the sales in 2015"),
+    ],
+)
+async def test_every_note_can_be_listed(make, notes, listed):  # noqa: F811
+    assistant = make({"kind": "answer", "text": listed})
+    for text in notes:
+        assistant._store.save_memory("ceo", "style_note", text, 5)
+    result = await assistant.send(assistant.start("ceo"), "What do you remember?")
+    assert (result.status, result.reply.text) == ("ok", listed)
+
+
 async def test_traces_and_the_export_name_the_items_without_their_text(make, posted):  # noqa: F811
     assistant = make(HELLO, **LANGFUSE)
     assistant._store.save_memory("ceo", "style_note", TEXT, 5)

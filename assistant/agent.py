@@ -49,7 +49,7 @@ from assistant.data.sql_guard import TABLES, ForbiddenQuery
 from assistant.data.warehouse import DatabaseDown, FixableQuery, QueryTimeout, Warehouse
 from assistant.golden.bucket import Trio
 from assistant.llm.models import classify_error, estimate_cost
-from assistant.memory import KINDS, MemoryRefused, TooLong, check_item, marked_items
+from assistant.memory import KINDS, MemoryRefused, TooLong, check_item, in_block, marked_items
 from assistant.models import (
     AnswerFormat,
     Depth,
@@ -931,9 +931,10 @@ def _saving_tool(message: ModelMessage) -> str | None:
 
 
 def _without_items(deps: Deps, text: str) -> str:
-    """Without the exact texts of the memory, so that a list of them is no claim, such as "bold amounts over $1,000"."""
-    for saved in [*(item.text for item in deps.memory or ()), *deps.remembered]:
-        text = text.replace(saved, "")
+    """Without the texts of the memory, so that a list of them is no claim, such as "bold amounts over $1,000"."""
+    saved = [*(item.text for item in deps.memory or ()), *deps.remembered]
+    for known in sorted({*saved, *map(in_block, saved)}, key=len, reverse=True):  # one can be a part of another
+        text = re.sub(re.escape(known), "", text, flags=re.I)
     return text
 
 
@@ -948,7 +949,7 @@ def _check_reply(ctx: RunContext[Deps], reply: Reply) -> Reply:
     if kinds := sorted({kind for text in shown for kind in deps.masker.find_private(text)}):
         deps.recorder.add_step("check", "private data in the reply", kinds=kinds)
         raise ModelRetry(f"The reply contains private data ({', '.join(kinds)}). Remove it. Use customer IDs only.")
-    _check_years(ctx, "\n".join(shown))
+    _check_years(ctx, _without_items(deps, "\n".join(shown)))
     # The choices are left out: they can hold a limit to pick from, such as "over $500".
     unfounded = reply.kind == "report" and not _used_data(ctx) and not _changes_opened_report(ctx, reply)
     if unfounded or _unverified(ctx, _without_items(deps, "\n".join(shown[:3]))):
