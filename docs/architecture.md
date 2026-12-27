@@ -232,6 +232,16 @@ Chats, reports and traces are stored with PII masked in both versions.
 | **Cloud Storage** for trios | Simple files with versions, and the search index can be rebuilt from them | Only in the database: harder to review and restore |
 | **Langfuse, self-hosted on GKE** | Traces, evaluation and versioned prompts in one tool. Self-hosted because even masked traces contain sales figures. GKE because Langfuse consists of several services, including ClickHouse | Langfuse Cloud: less work, but the data leaves the company's cloud |
 
+### Trade-offs we accept
+
+| Choice | What it costs us | Why we still choose it | When we would change it |
+|---|---|---|---|
+| **Langfuse on GKE** | A Kubernetes cluster only for traces, about $290 a month with one copy of each part. If a part fails, traces are missing from Langfuse until it is back. The chat goes on | Even masked traces hold sales figures, and they stay in the company's cloud | If the company allows this data at an outside provider: Langfuse Cloud has plans from $29 a month and needs no cluster |
+| **Two tool servers** | Two more services to run, and a network call for each tool | If the agent is compromised, it has no direct access to BigQuery or to the reports | The data server stays separate. The reports server could move into the agent if two are too much work |
+| **All models through Vertex AI** | If Vertex AI is down, Claude and Gemini are both down | One contract, no API keys, and the same place as the data. Saved reports and chats still open | If the company needs answers during such a failure: direct access to a provider as the last model in the list |
+
+The monthly cost of all services is in the [technical explanation](technical-explanation.md#6-cost-and-speed).
+
 ## 2. What happens to a message
 
 ```mermaid
