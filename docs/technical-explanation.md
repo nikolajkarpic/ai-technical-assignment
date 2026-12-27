@@ -35,6 +35,10 @@ Gemini key alone is enough.
 - **Why not the cheapest model for answers?** We measured it. Claude Haiku cost $0.002 per message, but only 10 of its 14 checked
   answers were fully supported by the data. For example, it wrote that 2 customers had returns when it was 3. With Claude Sonnet it
   was 15 of 15. The two runs had different judges, so this is an indication and not an exact comparison.
+- **Why Claude first, when Gemini was preferred?** Reliability in our tests. The two larger Gemini models did not respond in time on
+  26 and 27 December, while Claude Sonnet completed its evaluation runs. We have not compared the quality of their answers. With only
+  a Gemini key, Gemini is used for everything, and the order is a setting.
+- **Why not Claude Opus?** Its price. Sonnet's answers were good enough in our evaluation.
 - **Why Gemini second?** If one provider is down, the backup should come from another one. Haiku is last, for the case that all of
   Gemini fails too.
 - **In production**, both come from Vertex AI: one contract, Google Cloud identities instead of API keys, and the same place
@@ -304,7 +308,8 @@ $0.036 per message, the models cost about $130 to $380 a month. This does not in
 
 ## 7. What is not proven yet
 
-- **Gemini has only been checked by hand.** All saved evaluation runs used Claude. On 26 December we ran the messages of the
+- **Gemini is only partly evaluated.** The one saved run with Gemini, the small set on 27 December, had no failed case, but 19 of its 45
+  cases could not be measured, because the models stopped answering. All other saved runs used Claude. On 26 December we ran the messages of the
   [example run](example-run.md) with Gemini only. The first run showed two problems: overloaded models were given too much time, and
   the safety check refused a valid message. Both are fixed. In the second run, the revenue figures, the report, the refusals of
   private data and of another brand, and the deletion were right. Two limits remain:
