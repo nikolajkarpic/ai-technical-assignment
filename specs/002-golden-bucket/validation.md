@@ -23,10 +23,10 @@ last fixes below.
 
 ## Saved metrics
 
-`python -m evals history` shows all saved runs. The first one (Claude, golden set, `c04ace8`): 50 of 50 measured cases passed,
+`python -m evals history` shows all saved runs. The first one (Claude, golden set, `fedf394`): 50 of 50 measured cases passed,
 judge 4.73, median 8.2 seconds and $0.04 per message. The 14 `example_search` cases were not measured: the day's free
 Gemini limit for embeddings was used up by the measurements for this spec. That line was corrected by hand, because
-the script still counted them as wrong. After the second review (`0f09317`): 51 of 51, judge 4.62, median 7.0 seconds, again without the search by meaning, so
+the script still counted them as wrong. After the second review (`b75d2f1`): 51 of 51, judge 4.62, median 7.0 seconds, again without the search by meaning, so
 those answers were made with the search by words. The last valid result of the search is in [research.md](research.md).
 
 ## By hand, with only a Gemini key

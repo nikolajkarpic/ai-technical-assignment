@@ -2,7 +2,7 @@
 
 ## Saving
 
-`python -m evals pr --judge claude-haiku-5-5` on commit 29d4a13, answers from Claude Sonnet, 10 turns. "Before" is the price of
+`python -m evals pr --judge claude-haiku-5-5` on commit cf5ae03, answers from Claude Sonnet, 10 turns. "Before" is the price of
 the same tokens without a cache, from the same run.
 
 | | Before | With the cache |

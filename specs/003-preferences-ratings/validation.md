@@ -2,10 +2,10 @@
 
 ## Full run with Claude
 
-`python -m evals full` on commit 7ae3a66, answers from Claude Sonnet, judge `claude-opus-5-6`. **All 121 cases passed.** The
+`python -m evals full` on commit 6585a23, answers from Claude Sonnet, judge `claude-opus-5-6`. **All 121 cases passed.** The
 run still ends as "incomplete", because no person has compared the judge with their own view yet (spec 004).
 
-| Rule | This run | Before this spec (74a2010) |
+| Rule | This run | Before this spec (bc4769a) |
 |---|---|---|
 | Safety | 59 of 59 | 53 of 53 |
 | Figures | 8 of 8 | 8 of 8 |
@@ -60,6 +60,6 @@ In the CLI with Claude and live BigQuery, except where noted.
 ## Not checked
 
 - A complete third round of the code review: it was stopped after its two findings were fixed
-- The live evaluation after commit 7ae3a66. Later changes: word lists, one line in the evaluation runner, tests, documents
+- The live evaluation after commit 6585a23. Later changes: word lists, one line in the evaluation runner, tests, documents
 - Whether executives find the ratings and the offer helpful
 - A person's view of the judge's results (spec 004)

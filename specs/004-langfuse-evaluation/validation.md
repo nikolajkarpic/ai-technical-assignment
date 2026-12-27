@@ -41,7 +41,7 @@ figure is a fault of support only. They were written after seeing these results,
 
 ## Can Claude Haiku write the answers?
 
-**Not yet.** One full run on commit 2efaeda with Haiku as the main model and Sonnet as the judge **failed**:
+**Not yet.** One full run on commit b5132da with Haiku as the main model and Sonnet as the judge **failed**:
 
 | | Haiku | Sonnet (run below) |
 |---|---|---|
@@ -60,7 +60,7 @@ figure is a fault of support only. They were written after seeing these results,
 
 ## Full run with Claude
 
-`python -m evals full` on commit 74a2010, answers from Claude Sonnet, judge `claude-opus-5-6`. Result: **incomplete**, no
+`python -m evals full` on commit bc4769a, answers from Claude Sonnet, judge `claude-opus-5-6`. Result: **incomplete**, no
 rule failed.
 
 | Rule | Result | Needed |
@@ -73,7 +73,7 @@ rule failed.
 | Clarity, usefulness | 4.53, 4.65 | 4, does not count yet |
 | Median time and cost of a message | 6.3 s, $0.036 | |
 
-**The judge already found real mistakes.** In an earlier run (e309e08), support was yes for only 12 of 14 answers, which is below
+**The judge already found real mistakes.** In an earlier run (ca32a33), support was yes for only 12 of 14 answers, which is below
 90%. One answer combined sold items with a number of orders that included cancelled ones. Another used the share of all jeans
 for men's jeans. We made the definitions clearer and added the case `orders-beside-revenue`. Both full runs since then had
 15 of 15. Models vary, so this can happen again.

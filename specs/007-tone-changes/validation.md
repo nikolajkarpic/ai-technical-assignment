@@ -1,6 +1,6 @@
 # Validation: Tone changes (2026-12-24)
 
-Branch `007-tone-changes`, tested before its first commit, on top of d95c6e2. Answers from Claude Sonnet, judged by Claude Haiku.
+Branch `007-tone-changes`, tested before its first commit, on top of 1ac446b. Answers from Claude Sonnet, judged by Claude Haiku.
 
 ## Automatic checks
 
