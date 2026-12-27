@@ -17,9 +17,12 @@ You need a Google Cloud project with BigQuery, a [Gemini API key](https://aistud
 [gcloud CLI](https://cloud.google.com/sdk/docs/install) or a service account key.
 
 ```bash
+git clone https://github.com/nikolajkarpic/ai-technical-assignment.git && cd ai-technical-assignment
 gcloud auth application-default login   # so that the assistant can query BigQuery
 cp .env.example .env                    # then fill in GOOGLE_CLOUD_PROJECT and GEMINI_API_KEY
 ```
+
+A Gemini key is enough. With an `ANTHROPIC_API_KEY` as well, Claude answers first and Gemini is the backup.
 
 **With Docker**, this starts the web chat and Langfuse, which shows the steps behind every answer:
 
@@ -80,7 +83,7 @@ flowchart LR
 
 ```bash
 pytest                          # no keys or network needed
-cd web && npx playwright install chromium && npm test && npm run test:e2e   # the web chat, no keys needed
+(cd web && npm ci && npx playwright install chromium && npm test && npm run test:e2e)  # the web chat, no keys needed
 python -m evals full --offline  # evaluation cases that need no model
 python -m evals pr              # a small set with real models and BigQuery
 python -m evals golden --compare  # answers with and without the analyst examples
@@ -99,7 +102,8 @@ and the offline cases on every pull request (`.github/workflows/ci.yml`). Cases 
   frank", so these are refused too. A tone does not pass the safety check that chat messages pass.
 - A confirmed deletion is permanent. The production design adds a recovery period of 30 days.
 - A query that has already started in BigQuery may finish in the background after Ctrl+C.
-
+- With only a free Gemini key, the first answer can take about a minute, because the larger Gemini models are often overloaded.
+  After that, the assistant skips them for five minutes. If you send messages quickly, it may ask you to try again in a minute.
 - In the web chat, one question can run at a time for each executive. It goes on if you close the page. If the API is
   restarted, a running question is lost.
 - The API runs as one process. Several copies would need shared state, which is design only.

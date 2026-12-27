@@ -160,7 +160,7 @@ def test_setup_problems(run, settings):
     fake = Fake(settings)
     fake.setup = Setup(problems=["No project is set.", "No key."])
     code, out, _ = run(fake=fake)
-    assert "specs/001-cli-assistant/quickstart.md" in out and "README" not in out
+    assert "docs/user-guide.md" in out and "README" not in out
     assert code == 1 and "1. No project is set." in out and "2. No key." in out and fake.started == []
 
 
