@@ -24,7 +24,7 @@ from assistant.service import (
     Assistant,
 )
 from tests.conftest import scripted_model
-from tests.test_service import ANSWER, HELLO, QUERY, broken, everything_on_disk, frame, stop_after, stored, traces
+from tests.test_service import ANSWER, HELLO, QUERY, broken, everything_on_disk, frame, stop_after, stop_when, stored, traces
 
 PRIVATE = "Did John Smith (jane.doe@example.com, 555-123-4567, 12 Sunset Street) buy jeans?"
 MASKED = "Did [NAME_1] ([EMAIL_1], [PHONE_1], [ADDRESS_1]) buy jeans?"
@@ -286,7 +286,7 @@ async def test_a_stop_during_the_check_counts_nothing(make):
 
 async def test_a_stop_after_the_check_keeps_the_count(make):
     assistant = make([allowed("Hi")], [5.0, HELLO])
-    _, result = await stop_after(assistant, assistant.start("ceo"), 0.3, "Hi")
+    _, result = await stop_when(assistant, assistant.start("ceo"), lambda: count(assistant, "allowed"), "Hi")
     assert result.status == "stopped" and count(assistant, "allowed") == 1
 
 

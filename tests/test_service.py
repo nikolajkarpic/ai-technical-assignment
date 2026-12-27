@@ -100,6 +100,15 @@ async def stop_after(assistant, session, seconds, text="Revenue?"):
     return assistant.stop(session), await task
 
 
+async def stop_when(assistant, session, happened, text="Revenue?"):
+    """Stops as soon as something has happened, however slow the computer is."""
+    task = asyncio.create_task(assistant.send(session, text))
+    async with asyncio.timeout(10):
+        while not happened():
+            await asyncio.sleep(0.01)
+    return assistant.stop(session), await task
+
+
 def broken(*args, **kwargs):
     raise sqlite3.OperationalError("locked John Smith")
 
@@ -420,7 +429,7 @@ async def test_stop_during_a_query(make, fake_runner, monkeypatch):
 async def test_stop_keeps_what_was_saved_before(make):
     assistant = make(SAVE, 5.0, HELLO)
     session = assistant.start("ceo")
-    _, result = await stop_after(assistant, session, 0.15)
+    _, result = await stop_when(assistant, session, lambda: reports(assistant, session))
     assert (result.status, result.saved_report_id) == ("stopped", 1)
 
 
