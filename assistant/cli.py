@@ -479,7 +479,7 @@ async def _chat(console: Console, assistant, setup, executives: list[Scope], use
         console.print("The assistant cannot start yet:\n")
         for number, problem in enumerate(setup.problems, 1):
             console.print(Text(f"  {number}. {clean_text(problem)}"))
-        console.print("\nHow to set it up: see specs/001-cli-assistant/quickstart.md.")
+        console.print("\nHow to set it up: see docs/user-guide.md.")
         return 1
     for warning in setup.warnings:
         console.print(Text(f"Please note: {clean_text(warning)}", "yellow"))
