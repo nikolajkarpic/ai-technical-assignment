@@ -304,7 +304,29 @@ The sets have different questions, so the rows cannot be compared exactly. In th
 seconds, and the first question the most expensive with $0.036, because the cache was still empty.
 
 **An estimate for production:** 50 executives with 10 questions on each of 21 working days are 10,500 messages a month. With $0.012 to
-$0.036 per message, the models cost about $130 to $380 a month. This does not include the Google Cloud services.
+$0.036 per message, the models cost about $130 to $380 a month. The Google Cloud services cost about twice as much or more, because most
+of them run all the time:
+
+| Service | Assumed size | Per month |
+|---|---|---|
+| Models | 10,500 messages | $130 to $380 |
+| Agent service, Cloud Run | 2 instances that always run, each 1 vCPU and 2 GiB | $116 |
+| Web chat and two tool servers, Cloud Run | 1 warm instance each, 1 vCPU and 0.5 GiB | $38 |
+| Cloud SQL for PostgreSQL | 2 vCPU, 8 GiB, 50 GiB of storage, with a standby | $219 |
+| Langfuse on GKE | One copy of each part, together 7 vCPU and 17.5 GiB. Its PostgreSQL data is in Cloud SQL | $290 |
+| BigQuery queries | Usually within the free 1 TiB. At most 2 queries of 500 MB for each message | $0 to $53 |
+| Cloud Storage, logs, secrets, nightly jobs | A guess, not calculated | $25 |
+| **Total** | | **About $820 to $1,120** |
+
+This is a calculation and not a measurement. It uses the list prices for Iowa (us-central1) of 27 December 2026, without discounts, and
+730 hours a month. It leaves out network traffic, the disks of Langfuse, storage of the sales data, evaluation runs, taxes and the work of people. It
+assumes that the free GKE credit for one cluster is not used elsewhere. Sources: prices of [Cloud Run](https://cloud.google.com/run/pricing),
+[Cloud SQL](https://cloud.google.com/sql/docs/postgres/pricing), [GKE](https://cloud.google.com/kubernetes-engine/pricing) and
+[BigQuery](https://cloud.google.com/bigquery/pricing), and the
+[smallest sizes that Langfuse recommends](https://langfuse.com/self-hosting/configuration/scaling).
+
+More users mainly raise the cost of the models. The largest fixed cost is Langfuse, see the
+[trade-offs](architecture.md#trade-offs-we-accept).
 
 ## 7. What is not proven yet
 
